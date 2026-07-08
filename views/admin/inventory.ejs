@@ -1,5 +1,8 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
+<%
+  const purchaseOptions = Array.isArray(typeof purchaseEntries !== 'undefined' ? purchaseEntries : []) ? purchaseEntries : [];
+%>
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <%- include('partials/theme_init') %>
@@ -162,6 +165,7 @@
                 <th>SN</th>
                 <th>Tipe</th>
                 <th class="num">Qty</th>
+                <th>Pembukuan</th>
                 <th>Petugas</th>
                 <th>Catatan</th>
               </tr>
@@ -178,6 +182,14 @@
                     </span>
                   </td>
                   <td class="num fw6"><%= log.quantity > 0 ? '+' : '' %><%= log.quantity %></td>
+                  <td>
+                    <% if (log.bookkeeping_entry_id) { %>
+                      <div class="fw6">#<%= log.bookkeeping_entry_id %></div>
+                      <div class="text-muted fs11"><%= log.bookkeeping_category || '-' %> - Rp <%= Number(log.bookkeeping_amount || 0).toLocaleString('id-ID') %></div>
+                    <% } else { %>
+                      <span class="text-muted">-</span>
+                    <% } %>
+                  </td>
                   <td><%= log.actor %></td>
                   <td class="text-muted"><%= log.note %></td>
                 </tr>
@@ -230,6 +242,17 @@
       <div class="mbody">
         <div class="fg"><label class="fl">Nama Barang</label><input class="fc" id="s_item_name" readonly></div>
         <div class="fg"><label class="fl">Serial Number (Opsional)</label><input class="fc" name="serial_number" placeholder="Contoh: SN12345678"></div>
+        <div class="fg">
+          <label class="fl">Terkait Pembukuan Pembelian (Opsional)</label>
+          <select class="fs" name="bookkeeping_entry_id">
+            <option value="">Tidak ditautkan</option>
+            <% purchaseOptions.forEach((entry) => { %>
+              <option value="<%= entry.id %>">
+                #<%= entry.id %> - <%= entry.entryDate || '-' %> - <%= entry.category || 'Pengeluaran' %> - Rp <%= Number(entry.amount || 0).toLocaleString('id-ID') %><%= entry.linkedStockCount ? ` (${entry.linkedStockCount} stok)` : '' %>
+              </option>
+            <% }) %>
+          </select>
+        </div>
         <div class="form-row">
           <div class="fg"><label class="fl">Jumlah (Qty)</label><input class="fc" type="number" name="quantity" value="1" min="1" required></div>
           <div class="fg">
@@ -240,6 +263,11 @@
             </select>
           </div>
         </div>
+        <div class="form-row">
+          <div class="fg"><label class="fl">Supplier (Opsional)</label><input class="fc" name="supplier_name" placeholder="Nama toko/supplier"></div>
+          <div class="fg"><label class="fl">Tanggal Beli (Opsional)</label><input class="fc" type="date" name="purchase_date"></div>
+        </div>
+        <div class="fg"><label class="fl">Harga Satuan (Opsional)</label><input class="fc" type="number" name="unit_cost" min="0" placeholder="Contoh: 150000"></div>
         <div class="fg"><label class="fl">Lokasi Penyimpanan</label><input class="fc" name="location" value="Gudang Utama"></div>
         <div class="fg"><label class="fl">Catatan</label><textarea class="fc" name="note" placeholder="Contoh: Pembelian dari Supplier X"></textarea></div>
       </div>

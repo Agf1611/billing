@@ -15,9 +15,15 @@ const ticketSvc = require('../services/ticketService');
 const techSvc = require('../services/techService');
 const usageSvc = require('../services/usageService');
 const crypto = require('crypto');
+const multer = require('multer');
+const path = require('path');
 const db = require('../config/database');
 const { isStrongXenditCallbackToken } = require('../config/security');
 const { normalizePhoneDigits } = require('../services/phoneService');
+const {
+  DEFAULT_MAX_BYTES,
+  persistCompressedImageUpload
+} = require('../services/imageUploadService');
 const {
   resolveCustomerLookup,
   parsePublicInvoiceCode,
@@ -63,6 +69,71 @@ let customerPaymentChannelsCache = {
 const packageChangeAttemptStore = new Map();
 const PACKAGE_CHANGE_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const PACKAGE_CHANGE_RATE_LIMIT_MAX_ATTEMPTS = 6;
+const TICKET_IMAGE_MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const TICKET_IMAGE_MAX_STORED_BYTES = DEFAULT_MAX_BYTES;
+const ticketUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: TICKET_IMAGE_MAX_UPLOAD_BYTES },
+  fileFilter: (req, file, cb) => {
+    const extOk = /\.(jpe?g|png|webp)$/i.test(String(file.originalname || ''));
+    const mimeOk = /^image\/(jpeg|png|webp)$/i.test(String(file.mimetype || ''));
+    if (!extOk || !mimeOk) return cb(new Error('Format gambar harus JPG, PNG, atau WebP.'));
+    cb(null, true);
+  }
+});
+
+function isAjaxRequest(req) {
+  return String(req.headers.accept || '').includes('application/json')
+    || String(req.headers['x-requested-with'] || '').toLowerCase() === 'xmlhttprequest';
+}
+
+function ticketImageUpload(req, res, next) {
+  ticketUpload.single('image')(req, res, (error) => {
+    if (!error) return next();
+    const message = error.code === 'LIMIT_FILE_SIZE'
+      ? 'Ukuran gambar maksimal 8 MB sebelum dikompres.'
+      : (error.message || 'Gagal membaca gambar.');
+    if (isAjaxRequest(req)) {
+      return res.status(400).json({ ok: false, error: message });
+    }
+    req.session._msg = { type: 'danger', text: message };
+    return res.redirect('/customer/dashboard#ticketing');
+  });
+}
+
+async function saveTicketChatImage(file) {
+  if (!file) return null;
+  const saved = await persistCompressedImageUpload(file, 'ticket-chat', {
+    maxBytes: TICKET_IMAGE_MAX_STORED_BYTES,
+    maxDimension: 1600,
+    uploadDir: path.join(__dirname, '..', 'public', 'uploads', 'ticket-chat'),
+    publicUrlPrefix: '/uploads/ticket-chat'
+  });
+  return {
+    image_url: saved.publicUrl,
+    image_original_name: String(file.originalname || '').slice(0, 260),
+    image_size: saved.size
+  };
+}
+
+function notifyTelegramTicketMessage({ ticketId, messageId, baseUrl }) {
+  try {
+    const telegram = require('../services/telegramBot');
+    if (!telegram || typeof telegram.notifyTicketMessage !== 'function') return;
+    telegram.notifyTicketMessage({ ticketId, messageId, baseUrl }).catch((error) => {
+      logger.warn(`[TicketTelegram] Gagal kirim notifikasi tiket #${ticketId}: ${error.message || error}`);
+    });
+  } catch (error) {
+    logger.warn(`[TicketTelegram] Service Telegram tidak siap: ${error.message || error}`);
+  }
+}
+
+function attachTicketMessages(tickets = []) {
+  return (Array.isArray(tickets) ? tickets : []).map((ticket) => ({
+    ...ticket,
+    messages: ticketSvc.getTicketMessages(ticket.id).map(ticketSvc.serializeMessage)
+  }));
+}
 
 router.use((req, res, next) => {
   res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
@@ -1110,6 +1181,29 @@ async function primePortalDeviceCache(req, loginId) {
   }
 }
 
+async function syncPendingPortalWifiPassword(req, profile, loginId) {
+  const customer = profile?.id ? (customerSvc.getCustomerById(profile.id) || profile) : profile;
+  const lastPassword = String(customer?.wifi_password_last || '').trim();
+  const syncStatus = String(customer?.wifi_password_sync_status || '').trim().toLowerCase();
+  if (!customer?.id || !lastPassword || !['pending', 'failed'].includes(syncStatus)) {
+    return { attempted: false, ok: false };
+  }
+
+  const target = resolveCustomerSessionLoginId(customer) || loginId;
+  const ok = await updatePassword(target, lastPassword);
+  customerSvc.updateCustomerWifiPasswordState(customer.id, {
+    password: lastPassword,
+    status: ok ? 'synced' : 'pending',
+    message: ok
+      ? 'Password berhasil disinkronkan ke perangkat.'
+      : 'Perangkat belum merespons ACS. Silakan coba perbarui lagi saat perangkat online.'
+  });
+  if (ok) {
+    patchPortalDeviceCache(req, { wifiPasswordSyncedAt: new Date().toISOString() });
+  }
+  return { attempted: true, ok };
+}
+
 registerPublicPortalRoutes(router, {
   getSettingsWithCache,
   customerSvc,
@@ -1792,7 +1886,7 @@ router.get('/dashboard', async (req, res) => {
   // Ambil tiket keluhan pelanggan
   let tickets = [];
   if (refreshedProfile) {
-    tickets = ticketSvc.getTicketsByCustomerId(refreshedProfile.id);
+    tickets = attachTicketMessages(ticketSvc.getTicketsByCustomerId(refreshedProfile.id));
   }
 
   if (routerId) {
@@ -2073,28 +2167,83 @@ router.post('/change-ssid', async (req, res) => {
   res.redirect('/customer/dashboard#settings');
 });
 
+router.post('/refresh-device', async (req, res) => {
+  const loginId = req.session && req.session.phone;
+  if (!loginId) return res.redirect('/customer/login');
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.redirect('/customer/login');
+
+  const target = resolveCustomerSessionLoginId(profile) || loginId;
+  const deviceData = await primePortalDeviceCache(req, target);
+  const passwordSync = await syncPendingPortalWifiPassword(req, profile, target);
+
+  if (passwordSync.attempted && passwordSync.ok) {
+    req.session._msg = {
+      type: 'success',
+      text: 'Perangkat sudah diperbarui dari ACS dan password pending berhasil disinkronkan.',
+      target: 'password'
+    };
+  } else if (passwordSync.attempted) {
+    req.session._msg = {
+      type: 'warning',
+      text: 'Perangkat belum merespons ACS. Password tetap tersimpan dan akan dicoba lagi saat Anda menekan Perbarui.',
+      target: 'password'
+    };
+  } else if (deviceData) {
+    req.session._msg = {
+      type: 'success',
+      text: 'Data perangkat berhasil diperbarui dari ACS.',
+      target: 'password'
+    };
+  } else {
+    req.session._msg = {
+      type: 'warning',
+      text: 'Perangkat belum terhubung ke ACS. Coba lagi setelah modem online beberapa menit.',
+      target: 'password'
+    };
+  }
+
+  res.redirect('/customer/dashboard#settings');
+});
+
 router.post('/change-password', async (req, res) => {
   const phone = req.session && req.session.phone;
   if (!phone) return res.redirect('/customer/login');
-  const { password } = req.body;
+  const password = String(req.body.password || '').trim();
   const profile = getSessionCustomer(req);
   if (isPortalServiceActionRestricted(profile)) {
     return blockInactiveServiceAction(req, res, 'Ubah password WiFi');
   }
+  if (!password || password.length < 8) {
+    req.session._msg = { type: 'danger', text: 'Password WiFi minimal 8 karakter.', target: 'password' };
+    return res.redirect('/customer/dashboard#settings');
+  }
   const ok = await updatePassword(phone, password);
 
-  if (ok && profile?.id) {
+  if (profile?.id) {
+    customerSvc.updateCustomerWifiPasswordState(profile.id, {
+      password,
+      status: ok ? 'synced' : 'pending',
+      message: ok
+        ? 'Password berhasil dikirim ke perangkat.'
+        : 'Menunggu perangkat online atau tersambung ke ACS.'
+    });
+  }
+
+  if (profile?.id) {
     customerSvc.addPortalNotification(profile.id, {
       kind: 'password',
       tab: 'settings',
-      title: 'Password WiFi berhasil diubah',
-      body: `Password WiFi baru Anda: ${password}. Jika password belum berubah di perangkat, coba restart modem / router Anda.`
+      title: ok ? 'Password WiFi berhasil disinkronkan' : 'Password WiFi menunggu sinkron',
+      body: ok
+        ? 'Password WiFi baru sudah dikirim ke perangkat.'
+        : 'Password WiFi baru sudah disimpan di portal, tetapi perangkat belum merespons ACS. Tekan Perbarui dari ACS untuk mencoba sinkron ulang.'
     }, { dedupeWindowMs: 60 * 1000 });
   }
 
   req.session._msg = ok
-    ? { type: 'success', text: 'Password WiFi berhasil diubah. Jika perangkat belum ikut berubah, coba restart modem / router Anda.', target: 'password' }
-    : { type: 'danger', text: 'Gagal mengubah password. Pastikan minimal 8 karakter.', target: 'password' };
+    ? { type: 'success', text: 'Password WiFi berhasil dikirim ke perangkat.', target: 'password' }
+    : { type: 'warning', text: 'Password baru sudah disimpan, tetapi perangkat belum merespons ACS. Tekan Perbarui dari ACS saat modem online.', target: 'password' };
 
   res.redirect('/customer/dashboard#settings');
 });
@@ -2135,7 +2284,7 @@ router.post('/change-tag', async (req, res) => {
       customer: dashboardCustomer,
       profile: profile || null,
       invoices: invoices || [],
-      tickets: profile ? ticketSvc.getTicketsByCustomerId(profile.id) : [],
+      tickets: profile ? attachTicketMessages(ticketSvc.getTicketsByCustomerId(profile.id)) : [],
       settings,
       paymentChannels: [],
       connectedUsers: Array.isArray(dashboardCustomer?.connectedUsers) ? dashboardCustomer.connectedUsers : [],
@@ -2186,7 +2335,7 @@ router.post('/change-tag', async (req, res) => {
     const cleanDb = (c.phone || '').replace(/\D/g, '');
     return cleanDb === cleanLogin || c.phone === resolvedPhone || c.pppoe_username === (deviceData ? deviceData.pppoeUsername : null);
   });
-  const tickets = profile ? ticketSvc.getTicketsByCustomerId(profile.id) : [];
+  const tickets = profile ? attachTicketMessages(ticketSvc.getTicketsByCustomerId(profile.id)) : [];
   const dashboardCustomer = buildPortalCustomerViewModel(
     profile || fallbackCustomer(resolvedPhone),
     deviceData || null,
@@ -2680,24 +2829,29 @@ router.get('/public/payment/static/:invoiceId/status', async (req, res) => {
 });
 
 // â”€â”€â”€ TICKETS / KELUHAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-router.post('/tickets/create', async (req, res) => {
+router.post('/tickets/create', ticketImageUpload, async (req, res) => {
   const profile = getSessionCustomer(req);
   if (!profile) return res.redirect('/customer/login');
   
   const { subject, message, customerId } = req.body;
-  if (!subject || !message || !customerId) {
-    req.session._msg = { type: 'danger', text: 'Semua field harus diisi.' };
-    return res.redirect('/customer/dashboard');
+  if (!subject || (!String(message || '').trim() && !req.file) || !customerId) {
+    req.session._msg = { type: 'danger', text: 'Judul dan detail/gambar keluhan wajib diisi.' };
+    return res.redirect('/customer/dashboard#ticketing');
   }
 
   if (Number(customerId) !== Number(profile.id)) {
     req.session._msg = { type: 'danger', text: 'Data pelanggan tidak valid.' };
-    return res.redirect('/customer/dashboard');
+    return res.redirect('/customer/dashboard#ticketing');
   }
 
   try {
-    const result = ticketSvc.createTicket(customerId, subject, message);
-    const ticketId = result.lastInsertRowid;
+    const uploadedImage = await saveTicketChatImage(req.file);
+    const result = ticketSvc.createTicket(customerId, subject, message, {
+      sender_name: profile.name || 'Pelanggan',
+      ...(uploadedImage || {})
+    });
+    const ticketId = result.ticketId || result.lastInsertRowid;
+    const firstMessageId = result.firstMessageId;
     customerSvc.addPortalNotification(profile.id, {
       kind: 'ticket',
       tab: 'ticketing',
@@ -2710,6 +2864,11 @@ router.post('/tickets/create', async (req, res) => {
       baseUrl: resolveRequestBaseUrl(req)
     }).catch((notifyErr) => {
       logger.warn(`[Ticket] Notifikasi tiket gagal: ${notifyErr.message || notifyErr}`);
+    });
+    notifyTelegramTicketMessage({
+      ticketId,
+      messageId: firstMessageId,
+      baseUrl: resolveRequestBaseUrl(req)
     });
     
     req.session._msg = { type: 'success', text: 'Keluhan berhasil dikirim. Tim teknisi akan segera mengeceknya.' };
@@ -2766,7 +2925,69 @@ router.post('/tickets/create', async (req, res) => {
   } catch (error) {
     req.session._msg = { type: 'danger', text: 'Gagal mengirim keluhan: ' + error.message };
   }
-  res.redirect('/customer/dashboard');
+  res.redirect('/customer/dashboard#ticketing');
+});
+
+router.post('/tickets/:id/messages', ticketImageUpload, async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan tidak ditemukan.' });
+
+  try {
+    const ticket = ticketSvc.getTicketById(req.params.id);
+    if (!ticket || Number(ticket.customer_id) !== Number(profile.id)) {
+      return res.status(404).json({ ok: false, error: 'Tiket tidak ditemukan.' });
+    }
+    if (['resolved', 'closed', 'done'].includes(String(ticket.status || '').toLowerCase())) {
+      return res.status(400).json({ ok: false, error: 'Tiket ini sudah selesai. Silakan buat tiket baru.' });
+    }
+
+    const message = String(req.body?.message || '').trim();
+    if (!message && !req.file) {
+      return res.status(400).json({ ok: false, error: 'Tulis pesan atau lampirkan gambar.' });
+    }
+
+    const uploadedImage = await saveTicketChatImage(req.file);
+    const row = ticketSvc.addTicketMessage(ticket.id, {
+      sender_type: 'customer',
+      sender_name: profile.name || 'Pelanggan',
+      message,
+      ...(uploadedImage || {})
+    });
+
+    notifyTelegramTicketMessage({
+      ticketId: ticket.id,
+      messageId: row.id,
+      baseUrl: resolveRequestBaseUrl(req)
+    });
+
+    return res.json({ ok: true, message: ticketSvc.serializeMessage(row) });
+  } catch (error) {
+    logger.warn(`[Ticket] Gagal kirim pesan pelanggan: ${error.message || error}`);
+    return res.status(400).json({ ok: false, error: error.message || 'Gagal mengirim pesan.' });
+  }
+});
+
+router.get('/tickets/:id/messages', (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan tidak ditemukan.' });
+
+  const ticket = ticketSvc.getTicketById(req.params.id);
+  if (!ticket || Number(ticket.customer_id) !== Number(profile.id)) {
+    return res.status(404).json({ ok: false, error: 'Tiket tidak ditemukan.' });
+  }
+
+  const afterId = Math.max(0, Number(req.query.after || 0) || 0);
+  const messages = ticketSvc.getTicketMessages(ticket.id, { afterId }).map(ticketSvc.serializeMessage);
+  return res.json({
+    ok: true,
+    ticket: {
+      id: ticket.id,
+      subject: ticket.subject,
+      status: ticket.status,
+      updated_at: ticket.updated_at
+    },
+    messages
+  });
 });
 
 // â”€â”€â”€ PAYMENT ROUTES â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

@@ -1083,3 +1083,147 @@ html[data-theme="light"] .bottom-nav {
   height: 32px !important;
   max-height: 32px !important;
 }
+
+/* MSS co-brand lockup for agent surfaces. */
+.mss-partner-lockup,
+.mss-partner-badge {
+  display: inline-flex !important;
+  align-items: center !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  gap: 8px !important;
+  padding: 7px 10px !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(7, 61, 204, 0.14) !important;
+  background: rgba(255, 255, 255, 0.84) !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+}
+
+.mss-partner-logo-wrap {
+  width: 42px !important;
+  min-width: 42px !important;
+  height: 26px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 42px !important;
+  padding: 3px !important;
+  border-radius: 8px !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  background: #ffffff !important;
+  overflow: hidden !important;
+}
+
+.mss-partner-logo {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  object-fit: contain !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+
+.mss-partner-copy span,
+.mss-partner-eyebrow {
+  color: var(--muted) !important;
+  font-size: 8px !important;
+  line-height: 1 !important;
+}
+
+.mss-partner-copy strong {
+  color: #073dcc !important;
+  font-size: 11.5px !important;
+}
+
+.mss-partner-lockup--topbar,
+.mss-partner-badge--topbar,
+.topbar .mss-partner-lockup--topbar,
+.topbar .mss-partner-badge--topbar {
+  padding: 3px 7px !important;
+  border-radius: 999px !important;
+  background: rgba(7, 61, 204, 0.055) !important;
+  border-color: rgba(7, 61, 204, 0.14) !important;
+}
+
+.mss-partner-lockup--topbar .mss-partner-logo-wrap,
+.mss-partner-badge--topbar .mss-partner-logo-wrap,
+.topbar .mss-partner-lockup--topbar .mss-partner-logo-wrap,
+.topbar .mss-partner-badge--topbar .mss-partner-logo-wrap {
+  width: 30px !important;
+  min-width: 30px !important;
+  height: 18px !important;
+  flex-basis: 30px !important;
+  padding: 2px !important;
+  border-radius: 6px !important;
+}
+
+.mss-partner-lockup--topbar .mss-partner-copy strong,
+.mss-partner-badge--topbar .mss-partner-copy strong,
+.topbar .mss-partner-lockup--topbar .mss-partner-copy strong,
+.topbar .mss-partner-badge--topbar .mss-partner-copy strong {
+  max-width: 104px !important;
+  font-size: 9.5px !important;
+}
+
+/* Last-resort guard for agent partner logo: keep co-branding compact on mobile. */
+.agent-brand-meta {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+}
+
+.agent-brand-meta .mss-partner-lockup,
+.agent-brand-meta .mss-partner-badge,
+.topbar .agent-brand-meta .mss-partner-lockup,
+.topbar .agent-brand-meta .mss-partner-badge {
+  max-width: min(150px, 48vw) !important;
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+}
+
+.agent-brand-meta .mss-partner-logo-wrap,
+.topbar .agent-brand-meta .mss-partner-logo-wrap {
+  width: 30px !important;
+  min-width: 30px !important;
+  max-width: 30px !important;
+  height: 18px !important;
+  min-height: 18px !important;
+  max-height: 18px !important;
+  flex: 0 0 30px !important;
+  overflow: hidden !important;
+}
+
+.agent-brand-meta .mss-partner-logo,
+.topbar .agent-brand-meta .mss-partner-logo {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  object-fit: contain !important;
+  object-position: center !important;
+  display: block !important;
+}
+
+.agent-brand-meta .mss-partner-copy,
+.topbar .agent-brand-meta .mss-partner-copy {
+  min-width: 0 !important;
+  max-width: 105px !important;
+  overflow: hidden !important;
+}
+
+.agent-brand-meta .mss-partner-copy strong,
+.agent-brand-meta .mss-partner-copy span,
+.topbar .agent-brand-meta .mss-partner-copy strong,
+.topbar .agent-brand-meta .mss-partner-copy span {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}

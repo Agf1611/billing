@@ -313,7 +313,10 @@ router.post('/vouchers/:id/sold', requireAgentSession, express.json({ limit: '16
   }
 });
 
-router.get('/vouchers/batches/:id/print', requireAgentSession, (req, res) => {
+router.get('/vouchers/batches/:id/print', requireAgentSession, async (req, res) => {
+  try {
+    await agentSvc.syncAgentVoucherBatch(req.session.agentId, req.params.id);
+  } catch (_error) {}
   let printResult = null;
   try {
     printResult = agentSvc.markAgentVoucherBatchPrinted(req.session.agentId, req.params.id);

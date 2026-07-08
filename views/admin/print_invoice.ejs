@@ -252,27 +252,26 @@
     }
     .partner-print-card{
       display:grid;
-      grid-template-columns:54px 1fr;
-      gap:10px;
+      grid-template-columns:42px 1fr;
+      gap:9px;
       align-items:center;
-      max-width:430px;
-      border:1px solid #cbd5e1;
-      border-left:4px solid var(--accent);
-      border-radius:10px;
-      background:linear-gradient(135deg,#f8fbff 0%,#ffffff 62%,#eef6ff 100%);
-      padding:8px 10px;
+      max-width:360px;
+      border:1px solid #dbe3f0;
+      border-radius:8px;
+      background:#f8fbff;
+      padding:7px 9px;
       color:#0f172a;
-      box-shadow:0 8px 20px rgba(15,23,42,.05);
+      box-shadow:none;
     }
     .partner-print-logo{
-      width:54px;
-      height:54px;
-      border-radius:10px;
+      width:42px;
+      height:30px;
+      border-radius:7px;
       background:#fff;
       border:1px solid #dbe3f0;
       display:grid;
       place-items:center;
-      padding:5px;
+      padding:4px;
     }
     .partner-print-logo img{
       width:100%;
@@ -287,7 +286,7 @@
       margin:0 0 3px;
       color:#475569;
       font-family:"Segoe UI", Arial, sans-serif;
-      font-size:8.8px;
+      font-size:8px;
       font-weight:900;
       letter-spacing:.12em;
       text-transform:uppercase;
@@ -295,7 +294,7 @@
     .partner-print-name{
       display:block;
       color:#073dcc;
-      font-size:14px;
+      font-size:12px;
       font-weight:900;
       line-height:1.1;
     }
@@ -303,15 +302,15 @@
       display:block;
       margin-top:3px;
       color:#475569;
-      font-size:10px;
+      font-size:9px;
       font-weight:700;
       line-height:1.25;
     }
     .partner-print-note{
       display:block;
       margin-top:4px;
-      color:#0f172a;
-      font-size:9px;
+      color:#475569;
+      font-size:8px;
       font-weight:700;
       letter-spacing:.04em;
       text-transform:uppercase;
@@ -991,7 +990,7 @@
                 <% } %>
               </div>
               <div>
-                <div class="partner-print-kicker">Mitra Resmi ISP</div>
+                <div class="partner-print-kicker">Mitra Resmi MSS</div>
                 <strong class="partner-print-name"><%= partnerPrintCaption %></strong>
                 <% if (partnerLegalName) { %><small class="partner-print-legal"><%= partnerLegalName %></small><% } %>
                 <span class="partner-print-note">Terdaftar sebagai mitra layanan <%= companyLegalName || companyName %></span>
@@ -1027,7 +1026,7 @@
             </div>
           </div>
           <div class="status-pill">
-            <span>â—</span>
+            <span>&bull;</span>
             <span><%= statusText %></span>
           </div>
         </div>

@@ -88,6 +88,19 @@
   const appNotif = (typeof notif !== 'undefined' ? notif : null) || null;
   const settingsLocalNotif = (typeof settingsActionNotif !== 'undefined' && settingsActionNotif) ? settingsActionNotif : null;
   const profileLocalNotif = (typeof profileActionNotif !== 'undefined' && profileActionNotif) ? profileActionNotif : null;
+  const wifiPasswordLast = String(profileData.wifi_password_last || customerData.wifi_password_last || '').trim();
+  const wifiPasswordSyncStatus = String(profileData.wifi_password_sync_status || customerData.wifi_password_sync_status || '').trim().toLowerCase();
+  const wifiPasswordSyncMessage = String(profileData.wifi_password_sync_message || customerData.wifi_password_sync_message || '').trim();
+  const wifiPasswordRequestedAt = profileData.wifi_password_requested_at || customerData.wifi_password_requested_at || null;
+  const wifiPasswordSyncedAt = profileData.wifi_password_synced_at || customerData.wifi_password_synced_at || null;
+  const wifiPasswordStatusTone = wifiPasswordSyncStatus === 'synced' ? 'success' : wifiPasswordSyncStatus ? 'warning' : 'neutral';
+  const wifiPasswordStatusText = wifiPasswordSyncStatus === 'synced'
+    ? 'Tersinkron ke perangkat'
+    : wifiPasswordSyncStatus === 'pending'
+      ? 'Menunggu perangkat online / ACS'
+      : wifiPasswordSyncStatus === 'failed'
+        ? 'Belum tersinkron'
+        : 'Belum ada perubahan password';
   const notificationItems = Array.isArray(typeof notifications !== 'undefined' ? notifications : []) ? (typeof notifications !== 'undefined' ? notifications : []) : [];
   const notificationUnread = Math.max(0, Number(typeof notificationUnreadCount !== 'undefined' ? notificationUnreadCount : 0) || 0);
   const pushFeatureEnabled = Boolean(settings?.onesignal_enabled && settings?.onesignal_app_id);
@@ -144,6 +157,10 @@
       hour: '2-digit',
       minute: '2-digit'
     });
+  }
+
+  function safeJson(value) {
+    return JSON.stringify(value).replace(/</g, '\\u003c');
   }
 
   (unpaidInvoices || []).slice(0, 2).forEach((inv) => {
@@ -558,6 +575,8 @@
     body[data-theme="dark"] .content-card,
     html[data-theme="dark"] .traffic-panel,
     body[data-theme="dark"] .traffic-panel,
+    html[data-theme="dark"] .ticket-card,
+    body[data-theme="dark"] .ticket-card,
     html[data-theme="dark"] .traffic-period-item,
     body[data-theme="dark"] .traffic-period-item,
     html[data-theme="dark"] .app-bottom-nav,
@@ -1138,13 +1157,29 @@
       box-shadow: 0 10px 24px rgba(18, 47, 102, .08);
     }
 
-    .mss-partner-logo {
-      width: 40px;
-      height: 22px;
-      object-fit: contain;
-      flex: 0 0 auto;
-      border-radius: 7px;
+    .mss-partner-logo-wrap {
+      width: 42px;
+      min-width: 42px;
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 42px;
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid rgba(15, 23, 42, .08);
       background: #fff;
+      overflow: hidden;
+    }
+
+    .mss-partner-logo {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
     }
 
     .mss-partner-copy {
@@ -1192,13 +1227,13 @@
       flex: 0 1 auto;
     }
 
-    .mss-partner-badge--topbar .mss-partner-logo {
-      width: 22px;
-      height: 14px;
-      max-width: 22px;
-      max-height: 14px;
-      border-radius: 4px;
-      flex: 0 0 22px;
+    .mss-partner-badge--topbar .mss-partner-logo-wrap {
+      width: 30px;
+      min-width: 30px;
+      height: 18px;
+      flex: 0 0 30px;
+      padding: 2px;
+      border-radius: 6px;
     }
 
     .mss-partner-badge--topbar .mss-partner-copy {
@@ -3928,6 +3963,303 @@
       font-weight: 700;
     }
 
+    .ticket-chat-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    .ticket-thread-list {
+      display: grid;
+      gap: 9px;
+      align-content: start;
+    }
+
+    .ticket-thread-button {
+      width: 100%;
+      border: 1px solid rgba(47, 107, 255, 0.1);
+      border-radius: 18px;
+      padding: 12px;
+      text-align: left;
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--app-text);
+      display: grid;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .ticket-thread-button.is-active {
+      background: linear-gradient(135deg, rgba(7, 61, 204, 0.98), rgba(18, 92, 240, 0.92));
+      border-color: rgba(255, 255, 255, 0.22);
+      color: #fff;
+      box-shadow: 0 14px 26px rgba(7, 61, 204, 0.2);
+    }
+
+    .ticket-thread-button strong {
+      display: block;
+      font-size: 13px;
+      line-height: 1.3;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ticket-thread-button span {
+      display: block;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--app-text-soft);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ticket-thread-button.is-active span {
+      color: rgba(255, 255, 255, 0.78);
+    }
+
+    .ticket-chat-pane {
+      min-width: 0;
+      display: grid;
+      gap: 12px;
+    }
+
+    .ticket-chat-panes {
+      min-width: 0;
+    }
+
+    .ticket-chat-pane[hidden] {
+      display: none !important;
+    }
+
+    .ticket-chat-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px;
+      border-radius: 20px;
+      background: rgba(47, 107, 255, 0.06);
+      border: 1px solid rgba(47, 107, 255, 0.08);
+    }
+
+    .ticket-chat-head strong {
+      display: block;
+      font-size: 14px;
+      line-height: 1.35;
+      margin-bottom: 5px;
+    }
+
+    .ticket-chat-head span {
+      display: block;
+      color: var(--app-text-soft);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .ticket-chat-thread {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 260px;
+      max-height: 48vh;
+      overflow: auto;
+      padding: 12px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.68);
+      border: 1px solid rgba(47, 107, 255, 0.08);
+      scroll-behavior: smooth;
+    }
+
+    .ticket-chat-bubble {
+      width: min(86%, 310px);
+      align-self: flex-end;
+      display: grid;
+      gap: 7px;
+      padding: 11px 12px;
+      border-radius: 18px 18px 6px 18px;
+      background: linear-gradient(135deg, var(--app-blue), #125cf0);
+      color: #fff;
+      box-shadow: 0 12px 22px rgba(7, 61, 204, 0.18);
+    }
+
+    .ticket-chat-bubble.admin {
+      align-self: flex-start;
+      border-radius: 18px 18px 18px 6px;
+      background: rgba(255, 255, 255, 0.96);
+      color: var(--app-text);
+      border: 1px solid rgba(47, 107, 255, 0.1);
+      box-shadow: 0 10px 20px rgba(54, 86, 152, 0.08);
+    }
+
+    .ticket-chat-bubble.system {
+      align-self: center;
+      width: auto;
+      max-width: 92%;
+      border-radius: 999px;
+      background: rgba(236, 154, 54, 0.13);
+      color: #9a5b12;
+      border: 1px solid rgba(236, 154, 54, 0.16);
+      box-shadow: none;
+      text-align: center;
+    }
+
+    .ticket-chat-bubble p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.45;
+      font-weight: 700;
+      word-break: break-word;
+    }
+
+    .ticket-chat-meta {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      font-size: 10px;
+      line-height: 1.3;
+      font-weight: 800;
+      color: rgba(255, 255, 255, 0.74);
+    }
+
+    .ticket-chat-bubble.admin .ticket-chat-meta {
+      color: var(--app-text-soft);
+    }
+
+    .ticket-chat-image {
+      display: block;
+      overflow: hidden;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .ticket-chat-image img {
+      display: block;
+      width: 100%;
+      max-height: 210px;
+      object-fit: cover;
+    }
+
+    .ticket-chat-form {
+      display: grid;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.78);
+      border: 1px solid rgba(47, 107, 255, 0.08);
+    }
+
+    .ticket-chat-form textarea,
+    .ticket-chat-form input[type="file"] {
+      width: 100%;
+      border: 1px solid rgba(47, 107, 255, 0.12);
+      border-radius: 16px;
+      padding: 12px 13px;
+      background: rgba(255, 255, 255, 0.96);
+      color: var(--app-text);
+      font-size: 13px;
+      font-weight: 700;
+      outline: none;
+    }
+
+    .ticket-chat-form textarea:focus,
+    .ticket-chat-form input[type="file"]:focus {
+      border-color: rgba(47, 107, 255, 0.34);
+      box-shadow: 0 0 0 4px rgba(47, 107, 255, 0.1);
+    }
+
+    .ticket-chat-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .ticket-chat-note,
+    .ticket-chat-alert {
+      color: var(--app-text-soft);
+      font-size: 11px;
+      line-height: 1.45;
+      font-weight: 700;
+    }
+
+    .ticket-chat-alert {
+      display: none;
+      padding: 9px 11px;
+      border-radius: 14px;
+      background: rgba(224, 93, 109, 0.1);
+      color: var(--app-danger);
+    }
+
+    .ticket-chat-alert.is-visible {
+      display: block;
+    }
+
+    .ticket-chat-submit {
+      border: 0;
+      border-radius: 16px;
+      padding: 11px 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: var(--app-blue);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 900;
+      min-width: 112px;
+    }
+
+    .ticket-chat-submit:disabled {
+      opacity: 0.68;
+    }
+
+    .ticket-chat-closed {
+      padding: 12px;
+      border-radius: 18px;
+      background: rgba(28, 165, 111, 0.1);
+      color: var(--app-success);
+      font-size: 12px;
+      line-height: 1.45;
+      font-weight: 800;
+      border: 1px solid rgba(28, 165, 111, 0.14);
+    }
+
+    html[data-theme="dark"] .ticket-thread-button,
+    body[data-theme="dark"] .ticket-thread-button,
+    html[data-theme="dark"] .ticket-chat-head,
+    body[data-theme="dark"] .ticket-chat-head,
+    html[data-theme="dark"] .ticket-chat-thread,
+    body[data-theme="dark"] .ticket-chat-thread,
+    html[data-theme="dark"] .ticket-chat-bubble.admin,
+    body[data-theme="dark"] .ticket-chat-bubble.admin,
+    html[data-theme="dark"] .ticket-chat-form,
+    body[data-theme="dark"] .ticket-chat-form,
+    html[data-theme="dark"] .ticket-chat-form textarea,
+    body[data-theme="dark"] .ticket-chat-form textarea,
+    html[data-theme="dark"] .ticket-chat-form input[type="file"],
+    body[data-theme="dark"] .ticket-chat-form input[type="file"] {
+      background: rgba(20, 31, 50, 0.94) !important;
+      border-color: rgba(120, 150, 210, 0.16) !important;
+      color: var(--app-text) !important;
+      box-shadow: none;
+    }
+
+    html[data-theme="dark"] .ticket-chat-bubble,
+    body[data-theme="dark"] .ticket-chat-bubble {
+      background: linear-gradient(135deg, #0b55f4, #1d6bff);
+    }
+
+    html[data-theme="dark"] .ticket-chat-bubble.system,
+    body[data-theme="dark"] .ticket-chat-bubble.system {
+      background: rgba(255, 179, 77, 0.14) !important;
+      color: #ffd08d !important;
+    }
+
     .empty-card {
       padding: 22px 18px;
       border-radius: 24px;
@@ -4184,6 +4516,65 @@
       background: rgba(245, 158, 11, 0.12);
       border-color: rgba(245, 158, 11, 0.18);
       color: #a7660b;
+    }
+
+    .wifi-password-status {
+      margin-top: 12px;
+      display: grid;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 18px;
+      background: rgba(47, 107, 255, 0.06);
+      border: 1px solid rgba(47, 107, 255, 0.12);
+    }
+
+    .wifi-password-status-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .wifi-password-status-head strong {
+      color: var(--app-text);
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .wifi-password-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(104, 129, 182, 0.12);
+      color: var(--app-text-soft);
+      font-size: 10px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .wifi-password-pill.success {
+      background: rgba(28, 165, 111, 0.12);
+      color: #128052;
+    }
+
+    .wifi-password-pill.warning {
+      background: rgba(245, 158, 11, 0.14);
+      color: #a7660b;
+    }
+
+    .wifi-password-readonly input {
+      font-family: "Manrope", sans-serif;
+      letter-spacing: 0;
+    }
+
+    .wifi-password-meta {
+      color: var(--app-text-soft);
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1.45;
     }
 
     .settings-inline-note {
@@ -5301,8 +5692,8 @@
         <div class="ticket-card">
           <div class="ticket-card-top">
             <div>
-              <h4>Keluhan & Bantuan</h4>
-              <div class="soft-muted">Pantau status tiket dan kirim keluhan baru.</div>
+              <h4>Live Chat & Bantuan</h4>
+              <div class="soft-muted">Chat dengan admin melalui tiket. Balasan admin akan masuk otomatis di sini.</div>
             </div>
             <button class="ticket-trigger" type="button" onclick="openTicketModal()">
               <i class="bi bi-plus-circle"></i> Tiket Baru
@@ -5316,26 +5707,94 @@
               <div>Kalau koneksi bermasalah atau butuh bantuan, Anda bisa buat tiket dari sini.</div>
             </div>
           <% } else { %>
-            <div class="ticket-list">
-              <% tickets.forEach((ticket) => { const ticketStatus = String(ticket.status || 'open').toLowerCase(); %>
-                <div class="ticket-item">
-                  <div class="item-icon"><i class="bi bi-life-preserver"></i></div>
-                  <div class="item-text">
-                    <div class="ticket-card-top" style="margin:0 0 10px;">
-                      <strong><%= ticket.subject || `Tiket #${ticket.id}` %></strong>
-                      <span class="ticket-status <%= ticketStatus === 'closed' || ticketStatus === 'done' ? 'closed' : ticketStatus === 'pending' ? 'pending' : 'open' %>">
-                        <i class="bi <%= ticketStatus === 'closed' || ticketStatus === 'done' ? 'bi-check-circle' : ticketStatus === 'pending' ? 'bi-hourglass-split' : 'bi-lightning-charge' %>"></i>
+            <div class="ticket-chat-layout" data-ticket-chat-layout>
+              <div class="ticket-thread-list" role="list" aria-label="Daftar tiket">
+                <% tickets.forEach((ticket, index) => {
+                  const ticketStatus = String(ticket.status || 'open').toLowerCase();
+                  const ticketMessages = Array.isArray(ticket.messages) ? ticket.messages : [];
+                  const latestMessage = ticketMessages[ticketMessages.length - 1] || {};
+                %>
+                  <button
+                    class="ticket-thread-button <%= index === 0 ? 'is-active' : '' %>"
+                    type="button"
+                    data-ticket-thread="<%= ticket.id %>"
+                    aria-pressed="<%= index === 0 ? 'true' : 'false' %>">
+                    <strong><%= ticket.subject || `Tiket #${ticket.id}` %></strong>
+                    <span><%= latestMessage.message || ticket.message || `#${ticket.id} - ${String(ticket.status || 'open').toUpperCase()}` %></span>
+                    <span><i class="bi bi-clock-history"></i> <%= formatDateTime(ticket.last_message_at || latestMessage.created_at || ticket.created_at) %></span>
+                  </button>
+                <% }) %>
+              </div>
+
+              <div class="ticket-chat-panes">
+                <% tickets.forEach((ticket, index) => {
+                  const ticketStatus = String(ticket.status || 'open').toLowerCase();
+                  const isTicketClosed = ['resolved', 'closed', 'done'].includes(ticketStatus);
+                  const statusClass = isTicketClosed ? 'closed' : ['pending', 'in_progress', 'progress'].includes(ticketStatus) ? 'pending' : 'open';
+                  const statusIcon = isTicketClosed ? 'bi-check-circle' : ['pending', 'in_progress', 'progress'].includes(ticketStatus) ? 'bi-hourglass-split' : 'bi-lightning-charge';
+                  const ticketMessages = Array.isArray(ticket.messages) ? ticket.messages : [];
+                  const lastMessageId = ticketMessages.length ? ticketMessages[ticketMessages.length - 1].id : 0;
+                %>
+                  <div class="ticket-chat-pane" data-ticket-pane="<%= ticket.id %>" <%= index === 0 ? '' : 'hidden' %>>
+                    <div class="ticket-chat-head">
+                      <div>
+                        <strong><%= ticket.subject || `Tiket #${ticket.id}` %></strong>
+                        <span>#<%= ticket.id %> - Dibuat <%= formatDateTime(ticket.created_at) %></span>
+                      </div>
+                      <span class="ticket-status <%= statusClass %>" data-ticket-status-badge="<%= ticket.id %>">
+                        <i class="bi <%= statusIcon %>"></i>
                         <%= String(ticket.status || 'open').toUpperCase() %>
                       </span>
                     </div>
-                    <p><%= ticket.message || 'Tidak ada detail pesan.' %></p>
-                    <div class="ticket-meta">
-                      <span><i class="bi bi-hash"></i> #<%= ticket.id %></span>
-                      <span><i class="bi bi-clock-history"></i> <%= formatDateTime(ticket.created_at) %></span>
+
+                    <div class="ticket-chat-thread" data-ticket-messages="<%= ticket.id %>" data-last-id="<%= lastMessageId %>">
+                      <% if (!ticketMessages.length) { %>
+                        <div class="ticket-chat-bubble system" data-message-id="0">
+                          <p>Belum ada pesan di tiket ini.</p>
+                        </div>
+                      <% } %>
+                      <% ticketMessages.forEach((msg) => {
+                        const senderType = String(msg.sender_type || 'customer').toLowerCase();
+                        const bubbleClass = senderType === 'admin' ? 'admin' : senderType === 'system' ? 'system' : 'customer';
+                      %>
+                        <div class="ticket-chat-bubble <%= bubbleClass %>" data-message-id="<%= msg.id %>">
+                          <% if (msg.message) { %><p><%= msg.message %></p><% } %>
+                          <% if (msg.image_url) { %>
+                            <a class="ticket-chat-image" href="<%= msg.image_url %>" target="_blank" rel="noopener">
+                              <img src="<%= msg.image_url %>" alt="<%= msg.image_original_name || 'Lampiran tiket' %>" loading="lazy">
+                            </a>
+                          <% } %>
+                          <div class="ticket-chat-meta">
+                            <span><%= msg.sender_name || (senderType === 'admin' ? 'Admin' : 'Pelanggan') %></span>
+                            <span><%= formatDateTime(msg.created_at) %></span>
+                          </div>
+                        </div>
+                      <% }) %>
                     </div>
+
+                    <% if (isTicketClosed) { %>
+                      <div class="ticket-chat-closed" data-ticket-closed-note="<%= ticket.id %>">
+                        <i class="bi bi-check-circle"></i> Tiket ini sudah selesai. Buat tiket baru jika masih membutuhkan bantuan.
+                      </div>
+                    <% } else { %>
+                      <div class="ticket-chat-closed" data-ticket-closed-note="<%= ticket.id %>" hidden>
+                        <i class="bi bi-check-circle"></i> Tiket ini sudah selesai. Buat tiket baru jika masih membutuhkan bantuan.
+                      </div>
+                      <form class="ticket-chat-form" data-ticket-id="<%= ticket.id %>" data-ticket-reply-form="<%= ticket.id %>" enctype="multipart/form-data">
+                        <div class="ticket-chat-alert" data-ticket-alert="<%= ticket.id %>"></div>
+                        <textarea name="message" rows="3" placeholder="Tulis balasan atau info tambahan..."></textarea>
+                        <input type="file" name="image" accept="image/jpeg,image/png,image/webp">
+                        <div class="ticket-chat-actions">
+                          <div class="ticket-chat-note">Format JPG, PNG, atau WebP. Gambar dikompres maksimal 500 KB.</div>
+                          <button class="ticket-chat-submit" type="submit">
+                            <i class="bi bi-send"></i> Kirim
+                          </button>
+                        </div>
+                      </form>
+                    <% } %>
                   </div>
-                </div>
-              <% }) %>
+                <% }) %>
+              </div>
             </div>
           <% } %>
         </div>
@@ -5724,6 +6183,33 @@
                   </button>
                 </div>
                 <div class="settings-field-note">Jika password belum berubah di perangkat setelah disimpan, coba restart modem / router Anda.</div>
+                <div class="wifi-password-status">
+                  <div class="wifi-password-status-head">
+                    <strong>Status Password WiFi</strong>
+                    <span class="wifi-password-pill <%= wifiPasswordStatusTone %>">
+                      <i class="bi <%= wifiPasswordSyncStatus === 'synced' ? 'bi-check-circle-fill' : wifiPasswordSyncStatus ? 'bi-clock-history' : 'bi-shield-lock' %>"></i>
+                      <%= wifiPasswordStatusText %>
+                    </span>
+                  </div>
+                  <% if (wifiPasswordLast) { %>
+                    <div class="password-input-wrap wifi-password-readonly">
+                      <input id="currentWifiPasswordField" type="password" value="<%= wifiPasswordLast %>" readonly>
+                      <button class="password-toggle-btn" type="button" aria-label="Lihat password terakhir" onclick="togglePasswordVisibility('currentWifiPasswordField', this)">
+                        <i class="bi bi-eye"></i>
+                      </button>
+                    </div>
+                    <div class="wifi-password-meta">
+                      <%= wifiPasswordSyncMessage || (wifiPasswordSyncStatus === 'synced' ? 'Password terakhir sudah dikirim ke perangkat.' : 'Password tersimpan di portal dan menunggu sinkron perangkat.') %>
+                      <% if (wifiPasswordSyncStatus === 'synced' && wifiPasswordSyncedAt) { %>
+                        <br>Tersinkron: <%= formatDateTime(wifiPasswordSyncedAt) %>
+                      <% } else if (wifiPasswordRequestedAt) { %>
+                        <br>Diajukan: <%= formatDateTime(wifiPasswordRequestedAt) %>
+                      <% } %>
+                    </div>
+                  <% } else { %>
+                    <div class="wifi-password-meta">Password terakhir belum tersedia. Setelah pelanggan mengganti password, password akan tampil tersembunyi dan bisa dibuka dengan ikon mata.</div>
+                  <% } %>
+                </div>
               </div>
               <button class="settings-submit" type="submit" <%= portalServiceActionLocked ? 'disabled' : '' %>>
                 <i class="bi bi-shield-lock"></i> Update Password
@@ -5734,6 +6220,16 @@
                   <span><%= settingsLocalNotif.text %></span>
                 </div>
               <% } %>
+            </form>
+
+            <form class="settings-form" method="POST" action="/customer/refresh-device">
+              <div class="settings-field">
+                <label>Sinkron Perangkat</label>
+                <div class="settings-field-note">Perbarui data dari ACS dan coba kirim ulang password yang masih menunggu sinkron.</div>
+              </div>
+              <button class="settings-submit secondary" type="submit" <%= portalServiceActionLocked ? 'disabled' : '' %>>
+                <i class="bi bi-arrow-clockwise"></i> Perbarui dari ACS
+              </button>
             </form>
           </div>
 
@@ -5886,7 +6382,7 @@
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
         </div>
         <div class="modal-body">
-          <form class="settings-form" method="POST" action="/customer/tickets/create">
+          <form class="settings-form" method="POST" action="/customer/tickets/create" enctype="multipart/form-data">
             <input type="hidden" name="customerId" value="<%= profileData.id || '' %>">
             <div class="settings-field">
               <label for="ticketSubject">Judul Keluhan</label>
@@ -5894,7 +6390,12 @@
             </div>
             <div class="settings-field">
               <label for="ticketMessage">Detail Keluhan</label>
-              <textarea id="ticketMessage" name="message" rows="5" placeholder="Tuliskan kronologi, jam kejadian, dan gejala yang Anda rasakan." required></textarea>
+              <textarea id="ticketMessage" name="message" rows="5" placeholder="Tuliskan kronologi, jam kejadian, dan gejala yang Anda rasakan."></textarea>
+            </div>
+            <div class="settings-field">
+              <label for="ticketImage">Lampiran Gambar</label>
+              <input id="ticketImage" type="file" name="image" accept="image/jpeg,image/png,image/webp">
+              <div class="settings-field-note">Opsional. Format JPG, PNG, atau WebP. Gambar dikompres maksimal 500 KB.</div>
             </div>
             <button class="settings-submit" type="submit">
               <i class="bi bi-send"></i> Kirim Tiket
@@ -6054,6 +6555,7 @@
     let ticketModal = null;
     let notificationModal = null;
     let trafficTimer = null;
+    let ticketChatTimer = null;
     const trafficHistory = {
       rx: Array(8).fill(0),
       tx: Array(8).fill(0)
@@ -6368,6 +6870,7 @@
         }
       }
       scheduleTrafficRefresh(nextTab);
+      scheduleTicketChatPolling(nextTab);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -6379,6 +6882,262 @@
     function openTicketModal() {
       if (!ticketModal) return;
       ticketModal.show();
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatTicketChatTime(value) {
+      if (!value) return '';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return String(value);
+      return date.toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+
+    function getActiveTicketId() {
+      const activeButton = document.querySelector('[data-ticket-thread].is-active');
+      return activeButton?.dataset?.ticketThread || '';
+    }
+
+    function scrollTicketThreadToBottom(ticketId) {
+      const thread = document.querySelector(`[data-ticket-messages="${CSS.escape(String(ticketId))}"]`);
+      if (!thread) return;
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    function focusTicketConversation(ticketId, options = {}) {
+      const pane = document.querySelector(`[data-ticket-pane="${CSS.escape(String(ticketId))}"]`);
+      if (!pane) return;
+      const behavior = options.instant ? 'auto' : 'smooth';
+      const target = pane.querySelector('.ticket-chat-thread') || pane;
+      window.setTimeout(() => {
+        target.scrollIntoView({ behavior, block: 'start', inline: 'nearest' });
+        scrollTicketThreadToBottom(ticketId);
+        const textarea = pane.querySelector(`[data-ticket-reply-form="${CSS.escape(String(ticketId))}"]:not([hidden]) textarea[name="message"]`);
+        if (textarea && !textarea.disabled) {
+          window.setTimeout(() => textarea.focus({ preventScroll: true }), 260);
+        } else {
+          const thread = pane.querySelector('.ticket-chat-thread');
+          if (thread) thread.setAttribute('tabindex', '-1');
+          thread?.focus?.({ preventScroll: true });
+        }
+      }, options.delayMs ?? 60);
+    }
+
+    function updateTicketThreadPreview(ticketId, message) {
+      const button = document.querySelector(`[data-ticket-thread="${CSS.escape(String(ticketId))}"]`);
+      if (!button || !message) return;
+      const previewNodes = button.querySelectorAll('span');
+      if (previewNodes[0]) {
+        previewNodes[0].textContent = message.message || (message.image_url ? 'Mengirim gambar' : 'Pesan baru');
+      }
+      if (previewNodes[1]) {
+        previewNodes[1].replaceChildren();
+        const icon = document.createElement('i');
+        icon.className = 'bi bi-clock-history';
+        previewNodes[1].appendChild(icon);
+        previewNodes[1].appendChild(document.createTextNode(` ${formatTicketChatTime(message.created_at)}`));
+      }
+    }
+
+    function resolveTicketStatusMeta(status) {
+      const raw = String(status || 'open').toLowerCase();
+      const closed = ['resolved', 'closed', 'done'].includes(raw);
+      const progress = ['pending', 'in_progress', 'progress'].includes(raw);
+      return {
+        raw,
+        closed,
+        className: closed ? 'closed' : progress ? 'pending' : 'open',
+        icon: closed ? 'bi-check-circle' : progress ? 'bi-hourglass-split' : 'bi-lightning-charge',
+        label: (status || 'open').toString().replace(/_/g, ' ').toUpperCase()
+      };
+    }
+
+    function updateTicketStatusUi(ticket) {
+      if (!ticket?.id) return;
+      const meta = resolveTicketStatusMeta(ticket.status);
+      const badge = document.querySelector(`[data-ticket-status-badge="${CSS.escape(String(ticket.id))}"]`);
+      if (badge) {
+        badge.className = `ticket-status ${meta.className}`;
+        badge.replaceChildren();
+        const icon = document.createElement('i');
+        icon.className = `bi ${meta.icon}`;
+        badge.appendChild(icon);
+        badge.appendChild(document.createTextNode(` ${meta.label}`));
+      }
+      const closedNote = document.querySelector(`[data-ticket-closed-note="${CSS.escape(String(ticket.id))}"]`);
+      const replyForm = document.querySelector(`[data-ticket-reply-form="${CSS.escape(String(ticket.id))}"]`);
+      if (closedNote) closedNote.hidden = !meta.closed;
+      if (replyForm) replyForm.hidden = meta.closed;
+      if (meta.closed && replyForm) {
+        replyForm.querySelectorAll('textarea, input, button').forEach((node) => {
+          node.disabled = true;
+        });
+      }
+    }
+
+    function renderTicketMessageNode(message) {
+      const senderType = String(message?.sender_type || 'customer').toLowerCase();
+      const bubble = document.createElement('div');
+      bubble.className = `ticket-chat-bubble ${senderType === 'admin' ? 'admin' : senderType === 'system' ? 'system' : 'customer'}`;
+      bubble.dataset.messageId = String(message?.id || '');
+
+      if (message?.message) {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = message.message;
+        bubble.appendChild(paragraph);
+      }
+
+      if (message?.image_url) {
+        const link = document.createElement('a');
+        link.className = 'ticket-chat-image';
+        link.href = message.image_url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        const img = document.createElement('img');
+        img.src = message.image_url;
+        img.alt = message.image_original_name || 'Lampiran tiket';
+        img.loading = 'lazy';
+        link.appendChild(img);
+        bubble.appendChild(link);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'ticket-chat-meta';
+      const sender = document.createElement('span');
+      sender.textContent = message?.sender_name || (senderType === 'admin' ? 'Admin' : senderType === 'system' ? 'Sistem' : 'Pelanggan');
+      const time = document.createElement('span');
+      time.textContent = formatTicketChatTime(message?.created_at);
+      meta.appendChild(sender);
+      meta.appendChild(time);
+      bubble.appendChild(meta);
+
+      return bubble;
+    }
+
+    function appendTicketMessage(ticketId, message) {
+      if (!ticketId || !message) return false;
+      const thread = document.querySelector(`[data-ticket-messages="${CSS.escape(String(ticketId))}"]`);
+      if (!thread) return false;
+      const messageId = Number(message.id || 0);
+      const lastId = Number(thread.dataset.lastId || 0);
+      if (messageId && messageId <= lastId && thread.querySelector(`[data-message-id="${CSS.escape(String(messageId))}"]`)) {
+        return false;
+      }
+      thread.querySelectorAll('.ticket-chat-bubble.system[data-message-id="0"]').forEach((node) => node.remove());
+      thread.appendChild(renderTicketMessageNode(message));
+      if (messageId > lastId) thread.dataset.lastId = String(messageId);
+      updateTicketThreadPreview(ticketId, message);
+      scrollTicketThreadToBottom(ticketId);
+      return true;
+    }
+
+    function showTicketAlert(ticketId, text = '') {
+      const alertNode = document.querySelector(`[data-ticket-alert="${CSS.escape(String(ticketId))}"]`);
+      if (!alertNode) return;
+      alertNode.textContent = text;
+      alertNode.classList.toggle('is-visible', Boolean(text));
+    }
+
+    async function pollActiveTicketMessages() {
+      if (document.hidden) return;
+      const activeScreen = document.querySelector('.app-screen.is-active');
+      if (activeScreen?.dataset?.tab !== 'ticketing') return;
+      const ticketId = getActiveTicketId();
+      if (!ticketId) return;
+      const thread = document.querySelector(`[data-ticket-messages="${CSS.escape(String(ticketId))}"]`);
+      if (!thread) return;
+      const after = Number(thread.dataset.lastId || 0);
+      try {
+        const response = await fetch(`/customer/tickets/${encodeURIComponent(ticketId)}/messages?after=${encodeURIComponent(after)}`, {
+          headers: { 'Accept': 'application/json' }
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || !payload?.ok) return;
+        updateTicketStatusUi(payload.ticket);
+        (payload.messages || []).forEach((message) => appendTicketMessage(ticketId, message));
+      } catch (_) {}
+    }
+
+    function scheduleTicketChatPolling(tabName) {
+      if (ticketChatTimer) {
+        clearInterval(ticketChatTimer);
+        ticketChatTimer = null;
+      }
+      if (tabName !== 'ticketing') return;
+      pollActiveTicketMessages();
+      ticketChatTimer = window.setInterval(pollActiveTicketMessages, 5000);
+    }
+
+    function selectTicketThread(ticketId, options = {}) {
+      document.querySelectorAll('[data-ticket-thread]').forEach((button) => {
+        const active = String(button.dataset.ticketThread) === String(ticketId);
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-ticket-pane]').forEach((pane) => {
+        pane.hidden = String(pane.dataset.ticketPane) !== String(ticketId);
+      });
+      scrollTicketThreadToBottom(ticketId);
+      pollActiveTicketMessages();
+      if (options.focus !== false) {
+        focusTicketConversation(ticketId, options);
+      }
+    }
+
+    function initTicketChat() {
+      document.querySelectorAll('[data-ticket-thread]').forEach((button) => {
+        button.addEventListener('click', () => selectTicketThread(button.dataset.ticketThread, { focus: true }));
+      });
+      document.querySelectorAll('[data-ticket-messages]').forEach((thread) => {
+        scrollTicketThreadToBottom(thread.dataset.ticketMessages);
+      });
+      document.querySelectorAll('.ticket-chat-form').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const ticketId = form.dataset.ticketId;
+          const textarea = form.querySelector('textarea[name="message"]');
+          const fileInput = form.querySelector('input[type="file"][name="image"]');
+          const hasMessage = Boolean(String(textarea?.value || '').trim());
+          const hasFile = Boolean(fileInput?.files && fileInput.files.length > 0);
+          if (!hasMessage && !hasFile) {
+            showTicketAlert(ticketId, 'Tulis pesan atau pilih gambar dulu.');
+            return;
+          }
+          const submitButton = form.querySelector('button[type="submit"]');
+          showTicketAlert(ticketId, '');
+          if (submitButton) submitButton.disabled = true;
+          try {
+            const response = await fetch(`/customer/tickets/${encodeURIComponent(ticketId)}/messages`, {
+              method: 'POST',
+              body: new FormData(form),
+              headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || !payload?.ok) {
+              throw new Error(payload?.error || 'Pesan belum berhasil dikirim.');
+            }
+            appendTicketMessage(ticketId, payload.message);
+            form.reset();
+          } catch (error) {
+            showTicketAlert(ticketId, error?.message || 'Pesan belum berhasil dikirim.');
+          } finally {
+            if (submitButton) submitButton.disabled = false;
+          }
+        });
+      });
     }
 
     function toggleAccountMenu(forceOpen = null) {
@@ -7170,6 +7929,7 @@
         setSpeedMeter('rx', 0);
         setSpeedMeter('tx', 0);
         initPortalBannerSlider();
+        initTicketChat();
         renderNotificationUI();
         scheduleNotificationPolling();
         window.setTimeout(() => maybeAutoOpenLatestNotification('load'), 450);
@@ -7203,7 +7963,10 @@
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) {
             const active = document.querySelector('.app-screen.is-active');
-            if (active) scheduleTrafficRefresh(active.dataset.tab);
+            if (active) {
+              scheduleTrafficRefresh(active.dataset.tab);
+              scheduleTicketChatPolling(active.dataset.tab);
+            }
             fetchNotificationState();
           }
         });

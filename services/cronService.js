@@ -10,6 +10,7 @@ const packageChangeSvc = require('./packageChangeService');
 const mikrotikService = require('./mikrotikService');
 const usageSvc = require('./usageService');
 const databaseMaintenanceSvc = require('./databaseMaintenanceService');
+const agentVoucherCleanupSvc = require('./agentVoucherCleanupService');
 const whatsappGateway = require('./whatsappGatewayService');
 const whatsappTemplateMedia = require('./whatsappTemplateMediaService');
 const isolationWhatsappNotificationSvc = require('./isolationWhatsappNotificationService');
@@ -30,6 +31,7 @@ const {
 
 let usageTrackingRunning = false;
 let fupCheckRunning = false;
+let agentVoucherCleanupRunning = false;
 
 function getEffectiveCustomerBillingDay(rawDay, month, year) {
   const day = Number(rawDay || 0) || Number(getSetting('isolir_day', 10) || 10) || 10;
@@ -697,6 +699,31 @@ function startCronJobs() {
       logger.error(`[CRON] Error FUP Check: ${e.message}`);
     } finally {
       fupCheckRunning = false;
+    }
+  });
+
+  // 9. Cleanup voucher agent expired - Setiap jam
+  cron.schedule('17 * * * *', async () => {
+    const enabled = getSetting('agent_voucher_cleanup_enabled', true);
+    if (!enabled) return;
+    if (agentVoucherCleanupRunning) {
+      logger.warn('[CRON] Cleanup voucher agent dilewati karena proses sebelumnya belum selesai.');
+      return;
+    }
+
+    agentVoucherCleanupRunning = true;
+    try {
+      const result = await agentVoucherCleanupSvc.cleanupExpiredAgentVouchers({
+        limit: Number(getSetting('agent_voucher_cleanup_limit', 120) || 120),
+        lookupTimeoutMs: Number(getSetting('agent_voucher_cleanup_lookup_timeout_ms', 2500) || 2500)
+      });
+      if (result?.deleted || result?.usedMarked || result?.expired) {
+        logger.info(`[CRON] Cleanup voucher agent selesai: checked=${result.checked || 0}, expired=${result.expired || 0}, deleted=${result.deleted || 0}, usedMarked=${result.usedMarked || 0}, missing=${result.missing || 0}`);
+      }
+    } catch (e) {
+      logger.error(`[CRON] Error cleanup voucher agent: ${e.message || e}`);
+    } finally {
+      agentVoucherCleanupRunning = false;
     }
   });
 

@@ -601,6 +601,16 @@ function genCodeExact(len, charset) {
   return out;
 }
 
+function hasPositiveUsageMetric(value) {
+  if (value === null || value === undefined) return false;
+  if (typeof value === 'number') return Number.isFinite(value) && value > 0;
+  const raw = String(value || '').trim();
+  if (!raw || raw === '-' || raw === '0') return false;
+  const normalized = raw.replace(',', '.').replace(/[^0-9.]/g, '');
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed > 0;
+}
+
 function normalizeAgentVoucherOptions(options = {}) {
   const qty = Math.max(1, Math.min(200, Number(options.qty || 1) || 1));
   const prefix = String(options.prefix || '').trim().replace(/\s+/g, '').slice(0, 8);
@@ -926,13 +936,21 @@ async function syncAgentVoucherBatch(agentId, batchId) {
   if (!batch) throw new Error('Batch voucher tidak ditemukan');
 
   const routerId = batch.router_id ?? null;
-  const users = await mikrotikSvc.getHotspotUsers(routerId, { bypassCache: true });
+  const list = db.prepare('SELECT id, code, comment, sold_at, used_at FROM vouchers WHERE batch_id = ?').all(bId);
+  let users = [];
+  let usedTargetedLookup = false;
+  if (typeof mikrotikSvc.getHotspotUsersByNames === 'function') {
+    usedTargetedLookup = true;
+    users = await mikrotikSvc.getHotspotUsersByNames(list.map((v) => v.code), routerId, { timeoutMs: 3500 });
+  }
+  if (!usedTargetedLookup) {
+    users = await mikrotikSvc.getHotspotUsers(routerId, { bypassCache: true });
+  }
   const byName = new Map();
   for (const u of Array.isArray(users) ? users : []) {
     if (u?.name) byName.set(String(u.name), u);
   }
 
-  const list = db.prepare('SELECT id, code, comment, sold_at, used_at FROM vouchers WHERE batch_id = ?').all(bId);
   const updSeen = db.prepare(`
     UPDATE vouchers
     SET status = CASE
@@ -984,6 +1002,10 @@ async function syncAgentVoucherBatch(agentId, batchId) {
       const uptime = String(u.uptime || '');
       const normalizedUptime = uptime.trim().toLowerCase();
       const isUsedByUptime = normalizedUptime && !['0s', '0', '00:00:00'].includes(normalizedUptime);
+      const hasTraffic = hasPositiveUsageMetric(u.bytesIn || u['bytes-in']) ||
+        hasPositiveUsageMetric(u.bytesOut || u['bytes-out']) ||
+        hasPositiveUsageMetric(u.packetsIn || u['packets-in']) ||
+        hasPositiveUsageMetric(u.packetsOut || u['packets-out']);
       const storedComment = String(v.comment || '').trim();
       const lowerComment = comment.trim().toLowerCase();
       const commentChangedAfterLogin = comment.trim() &&
@@ -991,7 +1013,7 @@ async function syncAgentVoucherBatch(agentId, batchId) {
         !lowerComment.startsWith('ag-') &&
         !lowerComment.startsWith('vc-') &&
         !lowerComment.startsWith('up-');
-      const usedNow = isUsedByUptime || commentChangedAfterLogin;
+      const usedNow = isUsedByUptime || hasTraffic || commentChangedAfterLogin;
       if (usedNow && !v.used_at) {
         markUsed.run(comment, uptime, v.id);
         usedNew += 1;

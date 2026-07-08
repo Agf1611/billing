@@ -5,17 +5,25 @@
   const partnerName = String(partnerSettings.partner_brand_name || '').trim();
   const partnerLegalName = String(partnerSettings.partner_legal_name || '').trim();
   const partnerLogoUrl = String(partnerSettings.partner_logo_url || '').trim();
-  const partnerLabelText = typeof label !== 'undefined' && label ? String(label) : 'Mitra Resmi MSS';
+  const rawPartnerLabel = typeof label !== 'undefined' && label ? String(label) : 'Mitra Resmi MSS';
+  const partnerLabelText = /mss/i.test(rawPartnerLabel) ? rawPartnerLabel : `${rawPartnerLabel} MSS`;
   const partnerVariant = typeof variant !== 'undefined' && variant ? String(variant) : 'inline';
   const partnerShowLegal = typeof showLegal !== 'undefined' ? Boolean(showLegal) : false;
+  const isCompactPartnerBadge = ['topbar', 'sidebar-brand'].includes(partnerVariant);
+  const partnerLogoWrapStyle = isCompactPartnerBadge
+    ? 'width:30px!important;min-width:30px!important;max-width:30px!important;height:18px!important;min-height:18px!important;max-height:18px!important;flex:0 0 30px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;overflow:hidden!important;'
+    : 'width:42px!important;min-width:42px!important;max-width:42px!important;height:26px!important;min-height:26px!important;max-height:26px!important;flex:0 0 42px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;overflow:hidden!important;';
+  const partnerLogoStyle = 'width:100%!important;min-width:0!important;max-width:100%!important;height:100%!important;min-height:0!important;max-height:100%!important;object-fit:contain!important;object-position:center!important;display:block!important;flex:0 0 auto!important;padding:0!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;';
 %>
 <% if (partnerEnabled && (partnerName || partnerLogoUrl)) { %>
-  <div class="mss-partner-badge mss-partner-badge--<%= partnerVariant %>">
+  <div class="mss-partner-badge mss-partner-lockup mss-partner-badge--<%= partnerVariant %> mss-partner-lockup--<%= partnerVariant %>">
     <% if (partnerLogoUrl) { %>
-      <img class="mss-partner-logo" src="<%= partnerLogoUrl %>" alt="Logo <%= partnerName || partnerLabelText %>" onerror="this.style.display='none'">
+      <span class="mss-partner-logo-wrap" style="<%= partnerLogoWrapStyle %>">
+        <img class="mss-partner-logo" src="<%= partnerLogoUrl %>" alt="Logo <%= partnerName || partnerLabelText %>" style="<%= partnerLogoStyle %>" onerror="this.closest('.mss-partner-logo-wrap')?.remove()">
+      </span>
     <% } %>
     <div class="mss-partner-copy">
-      <span><%= partnerLabelText %></span>
+      <span class="mss-partner-eyebrow"><%= partnerLabelText %></span>
       <% if (partnerName) { %>
         <strong><%= partnerName %></strong>
       <% } %>

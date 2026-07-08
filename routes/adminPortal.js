@@ -50,6 +50,7 @@ const monitoringSvc = require('../services/monitoringService');
 const inventorySvc = require('../services/inventoryService');
 const bookkeepingSvc = require('../services/bookkeepingService');
 const cashLedgerSvc = require('../services/cashLedgerService');
+const accountingAttachmentSvc = require('../services/accountingAttachmentService');
 const auditSvc = require('../services/auditTrailService');
 const diagnosticsSvc = require('../services/diagnosticsService');
 const employeeLocationSvc = require('../services/employeeLocationService');
@@ -5863,13 +5864,70 @@ router.get('/tickets', requireAdminSession, (req, res) => {
   });
 });
 
+router.get('/tickets/:id', requireAdminSession, (req, res) => {
+  const ticket = ticketSvc.getTicketById(req.params.id);
+  if (!ticket) {
+    req.session._msg = { type: 'error', text: 'Tiket tidak ditemukan.' };
+    return res.redirect('/admin/tickets');
+  }
+  const messages = ticketSvc.getTicketMessages(ticket.id).map(ticketSvc.serializeMessage);
+  res.render('admin/ticket_detail', {
+    title: `Tiket #${ticket.id}`,
+    company: company(),
+    activePage: 'tickets',
+    ticket,
+    messages,
+    msg: flashMsg(req)
+  });
+});
+
+router.post('/tickets/:id/messages', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const ticket = ticketSvc.getTicketById(req.params.id);
+    if (!ticket) throw new Error('Tiket tidak ditemukan.');
+    const message = String(req.body.message || '').trim();
+    if (!message) throw new Error('Pesan balasan wajib diisi.');
+    const senderName = (req.session && (req.session.adminUsername || req.session.username))
+      || (req.session && req.session.isCashier ? 'Kasir' : 'Admin');
+    const row = ticketSvc.addTicketMessage(ticket.id, {
+      sender_type: 'admin',
+      sender_name: senderName,
+      message
+    });
+    customerSvc.addPortalNotification(ticket.customer_id, {
+      kind: 'ticket',
+      tab: 'ticketing',
+      title: `Balasan admin untuk tiket #${ticket.id}`,
+      body: String(row.message || '').slice(0, 160)
+    }, { dedupeWindowMs: 30 * 1000 });
+    req.session._msg = { type: 'success', text: 'Balasan berhasil dikirim ke portal pelanggan.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal kirim balasan: ' + (e.message || e) };
+  }
+  return redirectBack(res, `/admin/tickets/${req.params.id}`);
+});
+
 router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const { status } = req.body;
     const ticketId = req.params.id;
+    const beforeTicket = ticketSvc.getTicketById(ticketId);
     
     ticketSvc.updateTicketStatus(ticketId, status);
     const ticket = ticketSvc.getTicketById(ticketId);
+    const normalizedStatus = String(ticket?.status || status || 'open').toLowerCase();
+    if (ticket && beforeTicket && String(beforeTicket.status || '').toLowerCase() !== normalizedStatus) {
+      const statusMessage = normalizedStatus === 'resolved'
+        ? 'Tiket ditandai selesai oleh admin.'
+        : normalizedStatus === 'in_progress'
+          ? 'Tiket sedang diproses oleh admin.'
+          : 'Status tiket diperbarui oleh admin.';
+      ticketSvc.addTicketMessage(ticket.id, {
+        sender_type: 'system',
+        sender_name: 'Sistem',
+        message: statusMessage
+      });
+    }
     if (ticket?.customer_id) {
       const statusLabel = String(status || 'open').replace(/_/g, ' ').toUpperCase();
       customerSvc.addPortalNotification(ticket.customer_id, {
@@ -5887,11 +5945,11 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
         const settings = getSettings();
         if (settings.whatsapp_enabled) {
           if (ticket) {
-            const waMsg = `âœ… *TIKET KELUHAN SELESAI*\n\n` +
-                         `ðŸŽ« *ID Tiket:* #${ticket.id}\n` +
-                         `ðŸ‘¤ *Pelanggan:* ${ticket.customer_name}\n` +
-                         `ðŸ“ *Subjek:* ${ticket.subject}\n` +
-                         `ðŸ› ï¸ *Petugas:* Admin\n\n` +
+            const waMsg = `*TIKET KELUHAN SELESAI*\n\n` +
+                         `*ID Tiket:* #${ticket.id}\n` +
+                         `*Pelanggan:* ${ticket.customer_name}\n` +
+                         `*Subjek:* ${ticket.subject}\n` +
+                         `*Petugas:* Admin\n\n` +
                          `Keluhan Anda telah selesai dikerjakan. Terima kasih atas kesabarannya.`;
 
             // Kirim ke Pelanggan
@@ -5901,11 +5959,11 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
 
             // Kirim ke Admin Numbers
             if (settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) {
-              const adminMsg = `âœ… *LAPORAN TIKET SELESAI (OLEH ADMIN)*\n\n` +
-                               `ðŸŽ« *ID Tiket:* #${ticket.id}\n` +
-                               `ðŸ‘¤ *Pelanggan:* ${ticket.customer_name}\n` +
-                               `ðŸ“ *Subjek:* ${ticket.subject}\n` +
-                               `ðŸ’¬ *Pesan:* ${ticket.message}`;
+              const adminMsg = `*LAPORAN TIKET SELESAI (OLEH ADMIN)*\n\n` +
+                               `*ID Tiket:* #${ticket.id}\n` +
+                               `*Pelanggan:* ${ticket.customer_name}\n` +
+                               `*Subjek:* ${ticket.subject}\n` +
+                               `*Pesan:* ${ticket.message}`;
               const seen = new Set();
               for (const adminPhone of settings.whatsapp_admin_numbers) {
                 let digits = String(adminPhone || '').replace(/\D/g, '');
@@ -6251,6 +6309,8 @@ function renderBookkeepingFormPage(req, res, formData = {}, msg = null, options 
     customCategory = selectedCategory;
     selectedCategory = '';
   }
+  const entryId = Number(formData.id || 0) || 0;
+  const attachments = entryId ? accountingAttachmentSvc.listBookkeepingAttachments(entryId) : [];
   return res.render('admin/bookkeeping_form', {
     title: isEdit ? 'Edit Pembukuan' : 'Tambah Pembukuan',
     company: company(),
@@ -6270,10 +6330,53 @@ function renderBookkeepingFormPage(req, res, formData = {}, msg = null, options 
       payment_method: String(formData.payment_method || 'cash').trim(),
       month: String(formData.month || (now.getMonth() + 1)).trim(),
       year: String(formData.year || now.getFullYear()).trim(),
-      source_type: String(formData.source_type || '').trim()
+      source_type: String(formData.source_type || '').trim(),
+      status: String(formData.status || 'posted').trim() || 'posted',
+      void_reason: String(formData.void_reason || '').trim()
+    },
+    attachments,
+    attachmentLimits: {
+      maxFiles: accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY,
+      maxPdfBytes: accountingAttachmentSvc.MAX_PDF_BYTES
     },
     msg: msg || flashMsg(req)
   });
+}
+
+function resolveAccountingActor(req, fallbackName = 'Admin') {
+  const actor = resolvePaymentActor(req, fallbackName) || {};
+  return {
+    role: actor.type || (req.session?.isCashier ? 'cashier' : 'admin'),
+    type: actor.type || (req.session?.isCashier ? 'cashier' : 'admin'),
+    id: actor.id || null,
+    name: actor.name || resolvePaidByName(req, fallbackName),
+    ip: actor.ip || req.ip,
+    userAgent: actor.userAgent || req.headers['user-agent'] || ''
+  };
+}
+
+function logAccountingAudit(req, action, entityType, entityId, details = {}) {
+  const actor = resolveAccountingActor(req);
+  auditSvc.logAuditTrail({
+    action,
+    entity_type: entityType,
+    entity_id: entityId ? String(entityId) : null,
+    actor_type: actor.type,
+    actor_id: actor.id ? String(actor.id) : null,
+    actor_name: actor.name,
+    details,
+    ip_address: actor.ip,
+    user_agent: actor.userAgent
+  });
+}
+
+function bookkeepingLedgerRedirect(month = '', year = '') {
+  const monthValue = String(month || '').trim();
+  const yearValue = String(year || '').trim();
+  if (monthValue && yearValue) {
+    return `/admin/bookkeeping?month=${encodeURIComponent(monthValue)}&year=${encodeURIComponent(yearValue)}&view=ledger`;
+  }
+  return '/admin/bookkeeping?view=ledger';
 }
 
 router.get('/bookkeeping', requireAdminSession, (req, res) => {
@@ -6372,7 +6475,10 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
 });
 
 router.get('/bookkeeping/new', requireAdminSession, restrictToAdmin, (req, res) => {
-  renderBookkeepingFormPage(req, res);
+  renderBookkeepingFormPage(req, res, {
+    month: req.query.month,
+    year: req.query.year
+  });
 });
 
 router.get('/bookkeeping/:id/edit', requireAdminSession, restrictToAdmin, (req, res) => {
@@ -6394,17 +6500,36 @@ router.get('/bookkeeping/:id/edit', requireAdminSession, restrictToAdmin, (req, 
   }
 });
 
-router.post('/bookkeeping/new', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/bookkeeping/new', requireAdminSession, restrictToAdmin, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
   try {
     const createdByRole = req.session?.isCashier ? 'cashier' : 'admin';
     const createdByName = resolvePaidByName(req, 'Admin');
-    bookkeepingSvc.createEntry({
+    const preparedAttachments = await accountingAttachmentSvc.prepareAttachmentFiles(req.files || []);
+    const result = bookkeepingSvc.createEntry({
       ...req.body,
       created_by_role: createdByRole,
       created_by_name: createdByName
     });
+    const entryId = Number(result.lastInsertRowid || 0);
+    if (preparedAttachments.length) {
+      const attachmentIds = accountingAttachmentSvc.insertPreparedAttachments({
+        bookkeepingEntryId: entryId,
+        prepared: preparedAttachments,
+        actor: resolveAccountingActor(req)
+      });
+      logAccountingAudit(req, 'UPLOAD_ATTACHMENT', 'bookkeeping_entry', entryId, {
+        attachment_ids: attachmentIds,
+        attachment_count: attachmentIds.length
+      });
+    }
+    logAccountingAudit(req, 'CREATE', 'bookkeeping_entry', entryId, {
+      type: req.body.type || 'expense',
+      category: req.body.custom_category || req.body.category || '',
+      amount: Number(req.body.amount || 0),
+      attachment_count: preparedAttachments.length
+    });
     req.session._msg = { type: 'success', text: 'Pembukuan berhasil ditambahkan.' };
-    return res.redirect('/admin/bookkeeping');
+    return res.redirect(bookkeepingLedgerRedirect(req.body.month, req.body.year));
   } catch (e) {
     return renderBookkeepingFormPage(req, res, req.body, {
       type: 'error',
@@ -6413,13 +6538,32 @@ router.post('/bookkeeping/new', requireAdminSession, restrictToAdmin, express.ur
   }
 });
 
-router.post('/bookkeeping/:id/update', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/bookkeeping/:id/update', requireAdminSession, restrictToAdmin, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
   try {
+    accountingAttachmentSvc.assertBookkeepingAttachmentLimit(req.params.id, (req.files || []).length);
+    const preparedAttachments = await accountingAttachmentSvc.prepareAttachmentFiles(req.files || []);
     bookkeepingSvc.updateEntry(req.params.id, req.body);
+    if (preparedAttachments.length) {
+      const attachmentIds = accountingAttachmentSvc.insertPreparedAttachments({
+        bookkeepingEntryId: req.params.id,
+        prepared: preparedAttachments,
+        actor: resolveAccountingActor(req)
+      });
+      logAccountingAudit(req, 'UPLOAD_ATTACHMENT', 'bookkeeping_entry', req.params.id, {
+        attachment_ids: attachmentIds,
+        attachment_count: attachmentIds.length
+      });
+    }
+    logAccountingAudit(req, 'UPDATE', 'bookkeeping_entry', req.params.id, {
+      type: req.body.type || 'expense',
+      category: req.body.custom_category || req.body.category || '',
+      amount: Number(req.body.amount || 0),
+      attachment_count: preparedAttachments.length
+    });
     req.session._msg = { type: 'success', text: 'Pembukuan berhasil diperbarui.' };
     const month = String(req.body.month || '').trim();
     const year = String(req.body.year || '').trim();
-    return res.redirect(`/admin/bookkeeping${month && year ? `?month=${encodeURIComponent(month)}&year=${encodeURIComponent(year)}&view=ledger` : '?view=ledger'}`);
+    return res.redirect(bookkeepingLedgerRedirect(month, year));
   } catch (e) {
     return renderBookkeepingFormPage(req, res, { ...req.body, id: req.params.id }, {
       type: 'error',
@@ -6431,20 +6575,39 @@ router.post('/bookkeeping/:id/update', requireAdminSession, restrictToAdmin, exp
   }
 });
 
-router.post('/bookkeeping', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/bookkeeping', requireAdminSession, restrictToAdmin, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
   try {
     const createdByRole = req.session?.isCashier ? 'cashier' : 'admin';
     const createdByName = resolvePaidByName(req, 'Admin');
-    bookkeepingSvc.createEntry({
+    const preparedAttachments = await accountingAttachmentSvc.prepareAttachmentFiles(req.files || []);
+    const result = bookkeepingSvc.createEntry({
       ...req.body,
       created_by_role: createdByRole,
       created_by_name: createdByName
+    });
+    const entryId = Number(result.lastInsertRowid || 0);
+    if (preparedAttachments.length) {
+      const attachmentIds = accountingAttachmentSvc.insertPreparedAttachments({
+        bookkeepingEntryId: entryId,
+        prepared: preparedAttachments,
+        actor: resolveAccountingActor(req)
+      });
+      logAccountingAudit(req, 'UPLOAD_ATTACHMENT', 'bookkeeping_entry', entryId, {
+        attachment_ids: attachmentIds,
+        attachment_count: attachmentIds.length
+      });
+    }
+    logAccountingAudit(req, 'CREATE', 'bookkeeping_entry', entryId, {
+      type: req.body.type || 'expense',
+      category: req.body.custom_category || req.body.category || '',
+      amount: Number(req.body.amount || 0),
+      attachment_count: preparedAttachments.length
     });
     req.session._msg = { type: 'success', text: 'Pembukuan berhasil ditambahkan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menambah pembukuan: ' + (e.message || String(e)) };
   }
-  res.redirect('/admin/bookkeeping');
+  res.redirect(bookkeepingLedgerRedirect(req.body.month, req.body.year));
 });
 
 router.post('/bookkeeping/settlements', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
@@ -6508,15 +6671,58 @@ router.get('/bookkeeping/export', requireAdminSession, (req, res) => {
   }
 });
 
-router.post('/bookkeeping/:id/delete', requireAdminSession, restrictToAdmin, (req, res) => {
+router.get('/accounting-attachments/:id/download', requireAdminSession, (req, res) => {
   try {
-    bookkeepingSvc.deleteEntry(req.params.id);
-    req.session._msg = { type: 'success', text: 'Data pembukuan dihapus.' };
+    const attachment = accountingAttachmentSvc.getAttachmentById(req.params.id);
+    if (!attachment) return res.status(404).send('Bukti tidak ditemukan.');
+    const filePath = accountingAttachmentSvc.resolveAttachmentPath(attachment);
+    if (!fs.existsSync(filePath)) return res.status(404).send('File bukti tidak ditemukan.');
+    const originalName = String(attachment.original_name || attachment.stored_name || `bukti-${attachment.id}`).replace(/"/g, '');
+    const disposition = String(req.query.download || '') === '1' ? 'attachment' : 'inline';
+    res.setHeader('Content-Type', attachment.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `${disposition}; filename="${originalName}"`);
+    return res.sendFile(filePath);
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal menghapus pembukuan: ' + (e.message || String(e)) };
+    logger.error(`[AccountingAttachment] Download gagal: ${e.stack || e.message}`);
+    return res.status(500).send('Gagal membuka bukti.');
+  }
+});
+
+router.post('/accounting-attachments/:id/archive', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const result = accountingAttachmentSvc.archiveAttachment(req.params.id, resolveAccountingActor(req), req.body.reason || 'Diarsipkan admin');
+    logAccountingAudit(req, 'ARCHIVE_ATTACHMENT', 'accounting_attachment', req.params.id, {
+      bookkeeping_entry_id: result.row?.bookkeeping_entry_id || null,
+      inventory_stock_id: result.row?.inventory_stock_id || null,
+      reason: req.body.reason || ''
+    });
+    req.session._msg = { type: 'success', text: 'Bukti berhasil diarsipkan.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal mengarsipkan bukti: ' + (e.message || String(e)) };
   }
   return redirectBack(res, '/admin/bookkeeping');
 });
+
+function handleVoidBookkeeping(req, res) {
+  try {
+    const reason = String(req.body.void_reason || req.body.reason || '').trim();
+    const result = bookkeepingSvc.voidEntry(req.params.id, resolveAccountingActor(req), reason);
+    logAccountingAudit(req, 'VOID', 'bookkeeping_entry', req.params.id, {
+      reason,
+      already_void: Boolean(result?.alreadyVoid)
+    });
+    req.session._msg = {
+      type: 'success',
+      text: result?.alreadyVoid ? 'Pembukuan sudah dibatalkan sebelumnya.' : 'Pembukuan berhasil dibatalkan.'
+    };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal membatalkan pembukuan: ' + (e.message || String(e)) };
+  }
+  return redirectBack(res, '/admin/bookkeeping');
+}
+
+router.post('/bookkeeping/:id/void', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), handleVoidBookkeeping);
+router.post('/bookkeeping/:id/delete', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), handleVoidBookkeeping);
 
 router.get('/usage-audit', requireAdminSession, restrictToAdmin, (req, res) => {
   const rows = usageSvc.listUsageReplayAuditCurrentPeriod(new Date(), {
@@ -7167,6 +7373,7 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
     telegram: [
       'telegram_enabled',
       'telegram_admin_id',
+      'telegram_admin_group_id',
       'telegram_bot_token'
     ],
     monitoring: [
@@ -7774,6 +7981,7 @@ router.get('/inventory', requireAdminSession, (req, res) => {
   const items = inventorySvc.getAllItems(req.query.q);
   const categories = inventorySvc.getAllCategories();
   const logs = inventorySvc.getInventoryLogs(100);
+  const purchaseEntries = inventorySvc.listPurchaseBookkeepingOptions(120);
 
   res.render('admin/inventory', {
     title: 'Manajemen Inventaris',
@@ -7782,7 +7990,8 @@ router.get('/inventory', requireAdminSession, (req, res) => {
     msg: flashMsg(req),
     items,
     categories,
-    logs
+    logs,
+    purchaseEntries
   });
 });
 
@@ -7828,7 +8037,7 @@ router.post('/inventory/item/edit/:id', requireAdminSession, express.urlencoded(
 
 router.post('/inventory/stock/add', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    inventorySvc.addStock(req.body, req.session.adminUser || 'Admin');
+    inventorySvc.addStock(req.body, resolvePaidByName(req, req.session.adminUser || 'Admin'));
     req.session._msg = { type: 'success', text: 'Stok berhasil ditambahkan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };

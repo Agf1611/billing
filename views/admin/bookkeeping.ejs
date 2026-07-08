@@ -1234,6 +1234,25 @@
       border-color: rgba(124, 116, 255, 0.18);
       background: rgba(124, 116, 255, 0.08);
     }
+    .bk-source.void {
+      color: #fb7185;
+      border-color: rgba(251, 113, 133, 0.28);
+      background: rgba(251, 113, 133, 0.12);
+    }
+    .bk-source.attachment {
+      color: #22c55e;
+      border-color: rgba(34, 197, 94, 0.22);
+      background: rgba(34, 197, 94, 0.10);
+    }
+    .bk-void-row {
+      opacity: .72;
+    }
+    .bk-void-row .bk-entry-main,
+    .bk-void-row .bk-amount {
+      text-decoration: line-through;
+      text-decoration-thickness: 1px;
+      text-decoration-color: rgba(251, 113, 133, 0.75);
+    }
     .bk-entry-copy {
       display: grid;
       gap: 4px;
@@ -2231,7 +2250,8 @@
                 </thead>
                 <tbody>
                   <% pageEntries.forEach((entry) => { %>
-                    <tr>
+                    <% const entryStatus = String(entry.status || 'posted'); const entryIsVoid = entryStatus === 'void'; %>
+                    <tr class="<%= entryIsVoid ? 'bk-void-row' : '' %>">
                       <td><span class="bk-entry-main"><%= entry.entry_date || '-' %></span></td>
                       <td>
                         <span class="bk-type <%= entry.type === 'income' ? 'income' : 'expense' %>">
@@ -2245,13 +2265,20 @@
                           <% if (entry.source_type) { %>
                             <span class="bk-source <%= entry.source_type === 'invoice' ? 'invoice' : '' %>"><%= entry.source_type %></span>
                           <% } %>
+                          <% if (entryIsVoid) { %>
+                            <span class="bk-source void"><i class="bi bi-slash-circle"></i> BATAL</span>
+                          <% } %>
                           <span class="bk-source"><%= String(entry.payment_method || 'cash').toUpperCase() %></span>
+                          <% if (Number(entry.attachment_count || 0) > 0) { %>
+                            <span class="bk-source attachment"><i class="bi bi-paperclip"></i> <%= Number(entry.attachment_count || 0) %></span>
+                          <% } %>
                         </div>
                       </td>
                       <td>
                         <div class="bk-entry-copy">
                           <span class="bk-entry-main"><%= entry.description || '-' %></span>
                           <% if (entry.customer_name) { %><span class="bk-entry-sub"><%= entry.customer_name %></span><% } %>
+                          <% if (entryIsVoid && entry.void_reason) { %><span class="bk-entry-sub">Alasan batal: <%= entry.void_reason %></span><% } %>
                         </div>
                       </td>
                       <td>
@@ -2262,12 +2289,10 @@
                       </td>
                       <td class="num bk-amount <%= entry.type === 'income' ? 'income' : 'expense' %>">Rp <%= Number(entry.amount || 0).toLocaleString('id-ID') %></td>
                       <td class="num">
-                        <% if (!pageSession.isCashier && String(entry.source_type || '') !== 'invoice') { %>
+                        <% if (!pageSession.isCashier && String(entry.source_type || '') !== 'invoice' && !entryIsVoid) { %>
                           <div style="display:inline-flex;gap:6px;justify-content:flex-end">
                             <a class="btn btn-g btn-sm" href="/admin/bookkeeping/<%= entry.id %>/edit?month=<%= selectedMonth %>&year=<%= selectedYear %>"><i class="bi bi-pencil"></i></a>
-                            <form method="POST" action="/admin/bookkeeping/<%= entry.id %>/delete" onsubmit="return confirm('Hapus data pembukuan ini?')">
-                              <button class="btn btn-d btn-sm" type="submit"><i class="bi bi-trash"></i></button>
-                            </form>
+                            <button class="btn btn-d btn-sm" type="button" onclick="voidBookkeeping(<%= Number(entry.id || 0) %>)"><i class="bi bi-slash-circle"></i></button>
                           </div>
                         <% } %>
                       </td>
@@ -2279,7 +2304,8 @@
 
             <div class="bk-mobile-list">
               <% pageEntries.forEach((entry) => { %>
-                <article class="bk-mobile-card <%= entry.type === 'income' ? 'income' : 'expense' %>">
+                <% const entryStatus = String(entry.status || 'posted'); const entryIsVoid = entryStatus === 'void'; %>
+                <article class="bk-mobile-card <%= entry.type === 'income' ? 'income' : 'expense' %> <%= entryIsVoid ? 'bk-void-row' : '' %>">
                   <div class="bk-mobile-head">
                     <div>
                       <div class="bk-mobile-top">
@@ -2287,10 +2313,13 @@
                           <i class="bi <%= entry.type === 'income' ? 'bi-arrow-down-left' : 'bi-arrow-up-right' %>"></i>
                           <%= entry.type === 'income' ? 'Masuk' : 'Keluar' %>
                         </span>
+                        <% if (entryIsVoid) { %><span class="bk-source void"><i class="bi bi-slash-circle"></i> BATAL</span><% } %>
+                        <% if (Number(entry.attachment_count || 0) > 0) { %><span class="bk-source attachment"><i class="bi bi-paperclip"></i> <%= Number(entry.attachment_count || 0) %></span><% } %>
                         <span class="bk-date"><%= entry.entry_date || '-' %></span>
                       </div>
                       <div class="bk-entry-main"><%= entry.category || '-' %></div>
                       <div class="bk-entry-sub"><%= entry.description || '-' %></div>
+                      <% if (entryIsVoid && entry.void_reason) { %><div class="bk-entry-sub">Alasan batal: <%= entry.void_reason %></div><% } %>
                     </div>
                     <div class="bk-amount <%= entry.type === 'income' ? 'income' : 'expense' %>">Rp <%= Number(entry.amount || 0).toLocaleString('id-ID') %></div>
                   </div>
@@ -2318,12 +2347,10 @@
                     <% } %>
                   </div>
 
-                  <% if (!pageSession.isCashier && String(entry.source_type || '') !== 'invoice') { %>
+                  <% if (!pageSession.isCashier && String(entry.source_type || '') !== 'invoice' && !entryIsVoid) { %>
                     <div class="bk-mobile-actions">
                       <a class="btn btn-g btn-sm" href="/admin/bookkeeping/<%= entry.id %>/edit?month=<%= selectedMonth %>&year=<%= selectedYear %>"><i class="bi bi-pencil"></i> Edit</a>
-                      <form method="POST" action="/admin/bookkeeping/<%= entry.id %>/delete" onsubmit="return confirm('Hapus data pembukuan ini?')">
-                        <button class="btn btn-d btn-sm" type="submit"><i class="bi bi-trash"></i> Hapus</button>
-                      </form>
+                      <button class="btn btn-d btn-sm" type="button" onclick="voidBookkeeping(<%= Number(entry.id || 0) %>)"><i class="bi bi-slash-circle"></i> Batalkan</button>
                     </div>
                   <% } %>
                 </article>
@@ -2382,6 +2409,26 @@ function syncSettlementHolderFields() {
   const [role = '', entityId = ''] = String(source.value || '').split(':');
   roleInput.value = role;
   entityInput.value = entityId;
+}
+
+function voidBookkeeping(id) {
+  if (!id) return;
+  const reason = window.prompt('Alasan pembatalan pembukuan:');
+  if (reason === null) return;
+  if (!String(reason || '').trim()) {
+    window.alert('Alasan pembatalan wajib diisi.');
+    return;
+  }
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = `/admin/bookkeeping/${id}/void`;
+  const input = document.createElement('input');
+  input.type = 'hidden';
+  input.name = 'void_reason';
+  input.value = String(reason || '').trim();
+  form.appendChild(input);
+  document.body.appendChild(form);
+  form.submit();
 }
 
 window.addEventListener('resize', syncBookkeepingMobileFilterLayout);

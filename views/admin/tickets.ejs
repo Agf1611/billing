@@ -17,7 +17,7 @@
     .ticket-meta{padding:8px 9px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.05)}
     .ticket-meta small{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
     .ticket-meta span,.ticket-meta strong{display:block;font-size:11px;line-height:1.35}
-    .ticket-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .ticket-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
     .ticket-actions .btn,.ticket-actions form .btn{justify-content:center;padding:0;height:34px;min-height:34px}
     .quick-filter-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
     body[data-theme="light"] .ticket-card{
@@ -146,6 +146,9 @@
                 <%}else{%><span class="badge bs"><%= t('admin.tickets.status.resolved', 'Selesai') %></span><%}%>
               </td>
               <td>
+                <a href="/admin/tickets/<%= ticket.id %>" class="btn btn-p btn-icon btn-sm" title="Buka Chat">
+                  <i class="bi bi-chat-dots"></i>
+                </a>
                 <button class="btn btn-g btn-icon btn-sm update-btn" title="<%= t('admin.tickets.actions.update_status', 'Update Status') %>"
                   data-id="<%= ticket.id %>"
                   data-status="<%= ticket.status %>"
@@ -192,12 +195,13 @@
                 <span><%= ticket.technician_name || t('admin.tickets.no_technician', 'Belum ada') %></span>
               </div>
               <div class="ticket-meta" style="grid-column:1 / -1;">
-                <small>Pesan</small>
-                <span><%= ticket.message || '-' %></span>
+                <small>Pesan Terakhir</small>
+                <span><%= ticket.last_message || ticket.message || '-' %></span>
               </div>
             </div>
 
             <div class="ticket-actions">
+              <a class="btn btn-p btn-sm" href="/admin/tickets/<%= ticket.id %>" title="Buka Chat"><i class="bi bi-chat-dots"></i></a>
               <button class="btn btn-g btn-sm update-btn" type="button" title="Update"
                 data-id="<%= ticket.id %>"
                 data-status="<%= ticket.status %>"

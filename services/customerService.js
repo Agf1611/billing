@@ -18,6 +18,7 @@ let portalNotificationsSchemaReady = false;
 let customerCodeSchemaReady = false;
 let customerCodeBackfillDone = false;
 let hotspotBindingSchemaReady = false;
+let customerWifiPasswordSchemaReady = false;
 
 function normalizeBillingAnchorDay(day, fallback = 10) {
   const n = parseInt(day, 10);
@@ -60,6 +61,16 @@ function ensureHotspotBindingSchema() {
   try { db.exec("CREATE INDEX IF NOT EXISTS idx_customers_hotspot_username ON customers(router_id, hotspot_username)"); } catch (_) {}
   try { db.exec("CREATE INDEX IF NOT EXISTS idx_customers_hotspot_mac ON customers(router_id, mac_address)"); } catch (_) {}
   hotspotBindingSchemaReady = true;
+}
+
+function ensureCustomerWifiPasswordSchema() {
+  if (customerWifiPasswordSchemaReady) return;
+  try { db.exec("ALTER TABLE customers ADD COLUMN wifi_password_last TEXT DEFAULT ''"); } catch (_) {}
+  try { db.exec("ALTER TABLE customers ADD COLUMN wifi_password_sync_status TEXT DEFAULT ''"); } catch (_) {}
+  try { db.exec("ALTER TABLE customers ADD COLUMN wifi_password_requested_at DATETIME"); } catch (_) {}
+  try { db.exec("ALTER TABLE customers ADD COLUMN wifi_password_synced_at DATETIME"); } catch (_) {}
+  try { db.exec("ALTER TABLE customers ADD COLUMN wifi_password_sync_message TEXT DEFAULT ''"); } catch (_) {}
+  customerWifiPasswordSchemaReady = true;
 }
 
 function ensurePortalNotificationsSchema() {
@@ -138,6 +149,7 @@ async function runCustomerNetworkSync(label, fn, timeoutMs = 9000) {
 function getAllCustomers(search = '') {
   ensureMissingCustomerCodes();
   ensureHotspotBindingSchema();
+  ensureCustomerWifiPasswordSchema();
   const now = new Date();
   const month = now.getMonth() + 1;
   const year = now.getFullYear();
@@ -396,6 +408,7 @@ function ensureMissingCustomerCodes() {
 function getCustomerById(id) {
   ensureMissingCustomerCodes();
   ensureHotspotBindingSchema();
+  ensureCustomerWifiPasswordSchema();
   const now = new Date();
   const month = now.getMonth() + 1;
   const year = now.getFullYear();
@@ -568,6 +581,32 @@ function updateCustomerOdpLink(id, odpId, options = {}) {
     SET odp_id = ?, cable_path = CASE WHEN ? = 1 THEN NULL ELSE cable_path END
     WHERE id = ?
   `).run(normalizedOdpId, clearCablePath ? 1 : 0, customerId);
+}
+
+function updateCustomerWifiPasswordState(id, data = {}) {
+  ensureCustomerWifiPasswordSchema();
+  const customerId = Number(id || 0);
+  if (!Number.isFinite(customerId) || customerId <= 0) return { changes: 0 };
+  const hasPassword = Object.prototype.hasOwnProperty.call(data, 'password');
+  const current = hasPassword
+    ? null
+    : db.prepare('SELECT wifi_password_last FROM customers WHERE id = ?').get(customerId);
+  const password = hasPassword
+    ? String(data.password || '').trim()
+    : String(current?.wifi_password_last || '').trim();
+  const status = String(data.status || '').trim().toLowerCase() || 'pending';
+  const message = String(data.message || '').trim();
+  const now = new Date().toISOString();
+  const syncedAt = status === 'synced' ? now : null;
+  return db.prepare(`
+    UPDATE customers
+    SET wifi_password_last = ?,
+        wifi_password_sync_status = ?,
+        wifi_password_requested_at = ?,
+        wifi_password_synced_at = ?,
+        wifi_password_sync_message = ?
+    WHERE id = ?
+  `).run(password, status, now, syncedAt, message, customerId);
 }
 
 function markPortalNotificationsSeen(customerId, seenAt = null) {
@@ -1190,6 +1229,7 @@ module.exports = {
   getAllCustomers, getCustomerById, createCustomer, updateCustomer, deleteCustomer, getCustomerStats,
   getAllPackages, getPortalPackages, getPackageById, createPackage, updatePackage, deletePackage, applyCustomerPackageChange, applyPortalPackageChange,
   suspendCustomer, activateCustomer, findCustomerByAny, findCustomerByPublicBillingLookup, updateCustomerCablePath, updateCustomerMapLocation, updateCustomerOdpLink,
+  updateCustomerWifiPasswordState,
   resetPromoCyclesUsed, markPortalNotificationsSeen, pruneOldPortalNotifications, getPortalNotifications, deletePortalNotification, addPortalNotification, addPortalNotificationsBulk,
   getCustomerSearchSuggestions, getExpiredSpeedBoostCustomers, clearSpeedBoost
 };

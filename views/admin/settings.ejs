@@ -397,6 +397,11 @@
                 <label class="fl"><%= t('admin.settings.telegram.admin_id', 'Admin Telegram ID') %></label>
                 <input class="fc" name="telegram_admin_id" value="<%= settings.telegram_admin_id || '' %>" placeholder="Contoh: 12345678">
               </div>
+              <div class="fg">
+                <label class="fl">Group Chat ID Live Chat</label>
+                <input class="fc" name="telegram_admin_group_id" value="<%= settings.telegram_admin_group_id || '' %>" placeholder="Contoh: -1001234567890">
+                <div style="font-size:10px;color:var(--muted);margin-top:4px">Isi ID grup agar chat pelanggan masuk ke grup admin. Semua anggota grup bisa reply pesan tiket untuk membalas pelanggan; command sensitif tetap memakai Admin Telegram ID.</div>
+              </div>
             </div>
             <div class="fg">
               <label class="fl"><%= t('admin.settings.telegram.bot_token', 'Telegram Bot Token') %></label>

@@ -1914,6 +1914,59 @@ async function getHotspotUsers(routerId = null, options = {}) {
   }
 }
 
+async function getHotspotUsersByNames(names = [], routerId = null, options = {}) {
+  const uniqueNames = Array.from(new Set(
+    (Array.isArray(names) ? names : [])
+      .map((name) => String(name || '').trim())
+      .filter(Boolean)
+  )).slice(0, 300);
+  if (!uniqueNames.length) return [];
+
+  const strict = Boolean(options && options.strict);
+  const timeoutMs = Math.max(1000, Number(options?.timeoutMs || 3000) || 3000);
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const rows = [];
+    for (const name of uniqueNames) {
+      try {
+        const found = await withTimeout(
+          conn.client.menu('/ip/hotspot/user').where('name', name).get({
+            proplist: ['.id', 'name', 'profile', 'comment', 'uptime', 'limit-uptime', 'bytes-in', 'bytes-out', 'packets-in', 'packets-out', 'disabled']
+          }),
+          timeoutMs,
+          `find hotspot user ${name}`
+        );
+        for (const row of Array.isArray(found) ? found : []) {
+          rows.push(augmentRow(row));
+        }
+      } catch (lookupError) {
+        logThrottledWarn(
+          `hotspot-user-name:${routerId || 'default'}:${name}`,
+          `[MikroTik] Hotspot user ${name} tidak terbaca: ${lookupError.message || String(lookupError)}`,
+          180000
+        );
+        if (strict) throw lookupError;
+      }
+    }
+    return rows;
+  } catch (e) {
+    if (isRouterNotFoundError(e)) {
+      logMissingRouterNotice('getHotspotUsersByNames', routerId);
+      return [];
+    }
+    logThrottledWarn(
+      `hotspot-users-by-name:${routerId || 'default'}`,
+      `[MikroTik] Hotspot users by name tidak terbaca: ${e.message || String(e)}`,
+      180000
+    );
+    if (strict) throw e;
+    return [];
+  } finally {
+    if (conn && conn.api) conn.api.close();
+  }
+}
+
 async function addHotspotUser(data, routerId = null) {
   let conn = null;
   try {
@@ -2560,6 +2613,7 @@ module.exports = {
   addHotspotUser,
   updateHotspotUser,
   deleteHotspotUser,
+  getHotspotUsersByNames,
   getHotspotIpBindings,
   updateHotspotIpBinding,
   setHotspotBindingCustomerAccess,

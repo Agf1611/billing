@@ -91,9 +91,13 @@ async function persistCompressedImageUpload(file, prefix, options = {}) {
   const safePrefix = normalizeUploadPrefix(prefix);
   const filename = `${safePrefix}-${Date.now()}.${optimized.ext}`;
   const filePath = path.join(uploadDir, filename);
+  const publicUrlPrefix = String(options.publicUrlPrefix || '/uploads')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/\/+$/g, '') || '/uploads';
   fs.writeFileSync(filePath, optimized.buffer);
   return {
-    publicUrl: `/uploads/${filename}`,
+    publicUrl: `${publicUrlPrefix}/${filename}`,
     filePath,
     size: optimized.size,
     mimeType: optimized.mimeType

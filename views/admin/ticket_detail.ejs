@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="<%= lang || 'id' %>">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <%- include('partials/theme_init') %>
+  <title><%= title %> | <%= company %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/css/admin.css">
+  <style>
+    .ticket-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+    .chat-thread{display:grid;gap:10px;max-height:calc(100vh - 330px);min-height:320px;overflow:auto;padding:14px;background:var(--bg);border:1px solid var(--border);border-radius:18px}
+    .chat-bubble{max-width:min(78%,640px);display:grid;gap:6px;padding:11px 12px;border-radius:16px;border:1px solid var(--border);background:var(--bg2);box-shadow:0 10px 22px rgba(18,47,102,.06)}
+    .chat-bubble.admin{justify-self:end;background:rgba(7,61,204,.08);border-color:rgba(7,61,204,.16)}
+    .chat-bubble.system{justify-self:center;max-width:90%;text-align:center;background:rgba(245,158,11,.10);border-color:rgba(245,158,11,.22)}
+    .chat-meta{display:flex;gap:8px;align-items:center;justify-content:space-between;color:var(--muted);font-size:10.5px;font-weight:800}
+    .chat-message{white-space:pre-wrap;font-size:13px;line-height:1.5;color:var(--text)}
+    .chat-image{display:block;width:min(260px,100%);max-height:260px;object-fit:cover;border-radius:14px;border:1px solid var(--border);background:#fff}
+    .ticket-side{display:grid;gap:12px}
+    .ticket-side-row{padding:10px 12px;border-radius:14px;background:var(--bg);border:1px solid var(--border)}
+    .ticket-side-row small{display:block;color:var(--muted);font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+    .reply-form{display:grid;gap:10px;margin-top:12px}
+    .reply-form textarea{min-height:98px}
+    @media(max-width:900px){.ticket-detail-grid{grid-template-columns:1fr}.chat-thread{max-height:none}}
+  </style>
+</head>
+<body>
+<%- include('partials/sidebar', { activePage: 'tickets', company }) %>
+<div class="mw">
+  <div class="topbar">
+    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-chat-dots"></i> Tiket #<%= ticket.id %></div>
+    <div class="tb-right">
+      <a href="/admin/tickets" class="btn btn-g btn-sm"><i class="bi bi-arrow-left"></i> Kembali</a>
+      <span class="adm-badge"><i class="bi bi-person-fill"></i> Admin</span>
+    </div>
+  </div>
+  <div class="page">
+    <% if (msg) { %>
+      <div class="alert alert-<%= msg.type === 'success' ? 's' : 'd' %>">
+        <i class="bi bi-<%= msg.type === 'success' ? 'check-circle' : 'exclamation-circle' %>"></i> <%= msg.text %>
+      </div>
+    <% } %>
+    <div class="ticket-detail-grid">
+      <div class="card">
+        <div class="card-hd">
+          <h6><i class="bi bi-chat-square-text"></i> Percakapan</h6>
+          <span class="badge <%= ticket.status === 'resolved' ? 'bs' : ticket.status === 'in_progress' ? 'bw' : 'bd' %>"><%= String(ticket.status || 'open').toUpperCase() %></span>
+        </div>
+        <div class="card-bd">
+          <div class="chat-thread">
+            <% if (!messages || !messages.length) { %>
+              <div class="text-center text-muted" style="padding:26px">Belum ada pesan chat.</div>
+            <% } %>
+            <% (messages || []).forEach((item) => { const sender = String(item.sender_type || 'customer').toLowerCase(); %>
+              <div class="chat-bubble <%= sender === 'admin' ? 'admin' : sender === 'system' ? 'system' : 'customer' %>">
+                <div class="chat-meta">
+                  <span><%= sender === 'admin' ? 'Admin' : sender === 'system' ? 'Sistem' : (item.sender_name || ticket.customer_name || 'Pelanggan') %></span>
+                  <span><%= item.created_at ? new Date(item.created_at).toLocaleString('id-ID', { dateStyle:'short', timeStyle:'short' }) : '-' %></span>
+                </div>
+                <% if (item.message) { %><div class="chat-message"><%= item.message %></div><% } %>
+                <% if (item.image_url) { %>
+                  <a href="<%= item.image_url %>" target="_blank" rel="noopener">
+                    <img class="chat-image" src="<%= item.image_url %>" alt="<%= item.image_original_name || 'Lampiran tiket' %>">
+                  </a>
+                <% } %>
+              </div>
+            <% }) %>
+          </div>
+          <form class="reply-form" method="POST" action="/admin/tickets/<%= ticket.id %>/messages">
+            <label class="fl" for="adminReply">Balas ke pelanggan</label>
+            <textarea class="fc" id="adminReply" name="message" placeholder="Tulis balasan admin..." required></textarea>
+            <button class="btn btn-p" type="submit"><i class="bi bi-send"></i> Kirim Balasan</button>
+          </form>
+        </div>
+      </div>
+      <aside class="ticket-side">
+        <div class="card">
+          <div class="card-hd"><h6><i class="bi bi-info-circle"></i> Detail Tiket</h6></div>
+          <div class="card-bd ticket-side">
+            <div class="ticket-side-row"><small>Subjek</small><strong><%= ticket.subject || '-' %></strong></div>
+            <div class="ticket-side-row"><small>Pelanggan</small><strong><%= ticket.customer_name || '-' %></strong><div class="text-muted small"><%= ticket.customer_phone || '-' %></div></div>
+            <div class="ticket-side-row"><small>Alamat</small><span><%= ticket.customer_address || '-' %></span></div>
+            <div class="ticket-side-row"><small>Dibuat</small><span><%= ticket.created_at ? new Date(ticket.created_at).toLocaleString('id-ID') : '-' %></span></div>
+            <form method="POST" action="/admin/tickets/<%= ticket.id %>/update">
+              <label class="fl" for="ticketStatus">Status</label>
+              <select class="fs" id="ticketStatus" name="status">
+                <option value="open" <%= ticket.status === 'open' ? 'selected' : '' %>>Belum Ditangani</option>
+                <option value="in_progress" <%= ticket.status === 'in_progress' ? 'selected' : '' %>>Sedang Dikerjakan</option>
+                <option value="resolved" <%= ticket.status === 'resolved' ? 'selected' : '' %>>Selesai</option>
+              </select>
+              <button class="btn btn-g btn-sm" style="margin-top:8px;width:100%" type="submit"><i class="bi bi-check2"></i> Update Status</button>
+            </form>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+<script>
+  const chatThread = document.querySelector('.chat-thread');
+  if (chatThread) chatThread.scrollTop = chatThread.scrollHeight;
+</script>
+</body>
+</html>

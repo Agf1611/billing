@@ -168,6 +168,29 @@ db.exec(`
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
+  CREATE TABLE IF NOT EXISTS ticket_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    sender_type TEXT NOT NULL DEFAULT 'customer',
+    sender_name TEXT DEFAULT '',
+    message TEXT DEFAULT '',
+    image_url TEXT DEFAULT '',
+    image_original_name TEXT DEFAULT '',
+    telegram_chat_id TEXT DEFAULT '',
+    telegram_message_id TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS ticket_telegram_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    telegram_chat_id TEXT NOT NULL,
+    telegram_message_id TEXT NOT NULL,
+    purpose TEXT DEFAULT 'ticket',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(telegram_chat_id, telegram_message_id)
+  );
+
   CREATE TABLE IF NOT EXISTS customer_package_change_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
@@ -558,10 +581,14 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS inventory_stock (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+    bookkeeping_entry_id INTEGER REFERENCES bookkeeping_entries(id) ON DELETE SET NULL,
     serial_number TEXT UNIQUE, -- Optional, for items like ONT/Router
     quantity INTEGER NOT NULL DEFAULT 0,
     condition TEXT DEFAULT 'new', -- new, used, broken
     location TEXT DEFAULT 'Gudang Utama',
+    supplier_name TEXT DEFAULT '',
+    purchase_date DATE,
+    unit_cost INTEGER NOT NULL DEFAULT 0,
     status TEXT DEFAULT 'available', -- available, assigned, broken, lost
     assigned_to_customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
     note TEXT DEFAULT '',
@@ -573,6 +600,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
     stock_id INTEGER REFERENCES inventory_stock(id) ON DELETE SET NULL,
+    bookkeeping_entry_id INTEGER REFERENCES bookkeeping_entries(id) ON DELETE SET NULL,
     type TEXT NOT NULL, -- in (stock masuk), out (stock keluar/dipakai), adjust (penyesuaian), broken, return
     quantity INTEGER NOT NULL DEFAULT 0,
     actor TEXT DEFAULT 'Admin',
@@ -679,11 +707,37 @@ try {
   db.exec("ALTER TABLE customers ADD COLUMN speed_boost_note TEXT DEFAULT ''");
 } catch (e) { /* ignore if already exists */ }
 try {
+  db.exec("ALTER TABLE customers ADD COLUMN wifi_password_last TEXT DEFAULT ''");
+} catch (e) { /* ignore if already exists */ }
+try {
+  db.exec("ALTER TABLE customers ADD COLUMN wifi_password_sync_status TEXT DEFAULT ''");
+} catch (e) { /* ignore if already exists */ }
+try {
+  db.exec("ALTER TABLE customers ADD COLUMN wifi_password_requested_at DATETIME");
+} catch (e) { /* ignore if already exists */ }
+try {
+  db.exec("ALTER TABLE customers ADD COLUMN wifi_password_synced_at DATETIME");
+} catch (e) { /* ignore if already exists */ }
+try {
+  db.exec("ALTER TABLE customers ADD COLUMN wifi_password_sync_message TEXT DEFAULT ''");
+} catch (e) { /* ignore if already exists */ }
+try {
   db.exec("ALTER TABLE odps ADD COLUMN port_capacity INTEGER NOT NULL DEFAULT 16");
 } catch (e) { /* ignore if already exists */ }
 
 // Kolom untuk Payment Gateway di tabel invoices
 try { db.exec("ALTER TABLE invoices ADD COLUMN payment_gateway TEXT"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN last_message_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN last_admin_reply_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN last_customer_reply_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN closed_at DATETIME"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket_id ON ticket_messages(ticket_id, id)"); } catch (e) {}
+try { db.exec("ALTER TABLE ticket_messages ADD COLUMN telegram_chat_id TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_ticket_messages_telegram_message_id ON ticket_messages(telegram_message_id)"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_ticket_messages_telegram_chat_message ON ticket_messages(telegram_chat_id, telegram_message_id)"); } catch (e) {}
+try { db.exec("CREATE TABLE IF NOT EXISTS ticket_telegram_links (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, telegram_chat_id TEXT NOT NULL, telegram_message_id TEXT NOT NULL, purpose TEXT DEFAULT 'ticket', created_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(telegram_chat_id, telegram_message_id))"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_ticket_telegram_links_lookup ON ticket_telegram_links(telegram_chat_id, telegram_message_id)"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_tickets_customer_status ON tickets(customer_id, status)"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN payment_method TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN payment_order_id TEXT"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN payment_link TEXT"); } catch (e) {}
@@ -867,12 +921,42 @@ db.exec(`
     holder_entity_id INTEGER,
     holder_label TEXT DEFAULT '',
     payment_method TEXT DEFAULT 'cash',
+    status TEXT NOT NULL DEFAULT 'posted',
+    voided_at DATETIME,
+    voided_by_role TEXT DEFAULT '',
+    voided_by_name TEXT DEFAULT '',
+    void_reason TEXT DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
   CREATE INDEX IF NOT EXISTS idx_bookkeeping_type_date ON bookkeeping_entries(type, entry_date);
   CREATE INDEX IF NOT EXISTS idx_bookkeeping_category ON bookkeeping_entries(category);
   CREATE INDEX IF NOT EXISTS idx_bookkeeping_source ON bookkeeping_entries(source_type, source_id);
+`);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS accounting_attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bookkeeping_entry_id INTEGER REFERENCES bookkeeping_entries(id) ON DELETE SET NULL,
+    inventory_stock_id INTEGER REFERENCES inventory_stock(id) ON DELETE SET NULL,
+    attachment_type TEXT NOT NULL DEFAULT 'proof',
+    original_name TEXT NOT NULL DEFAULT '',
+    stored_name TEXT NOT NULL DEFAULT '',
+    relative_path TEXT NOT NULL DEFAULT '',
+    mime_type TEXT NOT NULL DEFAULT '',
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT NOT NULL DEFAULT '',
+    uploaded_by_role TEXT DEFAULT '',
+    uploaded_by_name TEXT DEFAULT '',
+    archived_at DATETIME,
+    archived_by_role TEXT DEFAULT '',
+    archived_by_name TEXT DEFAULT '',
+    archive_reason TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_accounting_attachments_bookkeeping ON accounting_attachments(bookkeeping_entry_id, archived_at);
+  CREATE INDEX IF NOT EXISTS idx_accounting_attachments_inventory ON accounting_attachments(inventory_stock_id, archived_at);
+  CREATE INDEX IF NOT EXISTS idx_accounting_attachments_hash ON accounting_attachments(sha256);
 `);
 
 db.exec(`
@@ -900,7 +984,21 @@ try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN holder_role TEXT DEFAU
 try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN holder_entity_id INTEGER"); } catch (e) {}
 try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN holder_label TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN payment_method TEXT DEFAULT 'cash'"); } catch (e) {}
+try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'posted'"); } catch (e) {}
+try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN voided_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN voided_by_role TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN voided_by_name TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN void_reason TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("UPDATE bookkeeping_entries SET status = 'posted' WHERE COALESCE(status, '') = ''"); } catch (e) {}
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_bookkeeping_holder ON bookkeeping_entries(holder_role, holder_entity_id)"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_bookkeeping_status_date ON bookkeeping_entries(status, entry_date)"); } catch (e) {}
+try { db.exec("ALTER TABLE inventory_stock ADD COLUMN bookkeeping_entry_id INTEGER REFERENCES bookkeeping_entries(id) ON DELETE SET NULL"); } catch (e) {}
+try { db.exec("ALTER TABLE inventory_stock ADD COLUMN supplier_name TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE inventory_stock ADD COLUMN purchase_date DATE"); } catch (e) {}
+try { db.exec("ALTER TABLE inventory_stock ADD COLUMN unit_cost INTEGER NOT NULL DEFAULT 0"); } catch (e) {}
+try { db.exec("ALTER TABLE inventory_logs ADD COLUMN bookkeeping_entry_id INTEGER REFERENCES bookkeeping_entries(id) ON DELETE SET NULL"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_inventory_stock_bookkeeping ON inventory_stock(bookkeeping_entry_id)"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_inventory_logs_bookkeeping ON inventory_logs(bookkeeping_entry_id)"); } catch (e) {}
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS technician_customer_requests (

@@ -40,6 +40,7 @@
   "telegram_enabled": false,
   "telegram_bot_token": "",
   "telegram_admin_id": "",
+  "telegram_admin_group_id": "",
   "company_manager": "Admin",
   "manual_payment_bank": "",
   "manual_payment_account_name": "",

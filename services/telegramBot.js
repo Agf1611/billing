@@ -1,11 +1,270 @@
 const TelegramBot = require('node-telegram-bot-api');
+const axios = require('axios');
 const { getSetting } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const customerSvc = require('./customerService');
 const billingSvc = require('./billingService');
 const mikrotikSvc = require('./mikrotikService');
+const ticketSvc = require('./ticketService');
+const fs = require('fs');
+const path = require('path');
 
 let bot = null;
+const pendingTicketReplies = new Map();
+const PENDING_TICKET_REPLY_TTL_MS = 10 * 60 * 1000;
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function getTicketTelegramTarget() {
+  return String(getSetting('telegram_admin_group_id', '') || getSetting('telegram_admin_id', '') || '').trim();
+}
+
+function getAdminGroupId() {
+  return String(getSetting('telegram_admin_group_id', '') || '').trim();
+}
+
+function getOwnerAdminId() {
+  return String(getSetting('telegram_admin_id', '') || '').trim();
+}
+
+function normalizeTelegramId(value) {
+  return String(value ?? '').trim();
+}
+
+function getPendingReplyKey(chatId, userId) {
+  return `${normalizeTelegramId(chatId)}:${normalizeTelegramId(userId)}`;
+}
+
+function setPendingTicketReply(chatId, userId, ticketId, promptMessageId = '') {
+  if (!chatId || !userId || !ticketId) return;
+  pendingTicketReplies.set(getPendingReplyKey(chatId, userId), {
+    ticketId: Number(ticketId),
+    promptMessageId: normalizeTelegramId(promptMessageId),
+    expiresAt: Date.now() + PENDING_TICKET_REPLY_TTL_MS
+  });
+}
+
+function consumePendingTicketReply(chatId, userId) {
+  const key = getPendingReplyKey(chatId, userId);
+  const pending = pendingTicketReplies.get(key);
+  if (!pending) return null;
+  pendingTicketReplies.delete(key);
+  if (Number(pending.expiresAt || 0) < Date.now()) return null;
+  return pending;
+}
+
+function isOwnerAdminUser(source = {}) {
+  const ownerId = getOwnerAdminId();
+  const fromId = normalizeTelegramId(source.from?.id);
+  return Boolean(ownerId && fromId && ownerId === fromId);
+}
+
+function isConfiguredAdminGroupChat(chat = {}) {
+  const groupId = getAdminGroupId();
+  const chatId = normalizeTelegramId(chat.id);
+  return Boolean(groupId && chatId && groupId === chatId);
+}
+
+function canUseTicketGroupAction(source = {}) {
+  return isOwnerAdminUser(source) || isConfiguredAdminGroupChat(source.message?.chat || source.chat || {});
+}
+
+function canReplyToTicketFromMessage(msg = {}) {
+  if (!msg.from?.id || msg.from?.is_bot) return false;
+  if (isConfiguredAdminGroupChat(msg.chat || {})) return true;
+  return isOwnerAdminUser(msg);
+}
+
+function getTelegramSenderName(user = {}) {
+  const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
+  return fullName || user.username || 'Admin';
+}
+
+function saveTelegramTicketReply(ticket, msg, text) {
+  const cleanText = String(text || '').trim();
+  if (!ticket) throw new Error('Tiket tidak ditemukan.');
+  if (!cleanText) throw new Error('Balasan tidak boleh kosong.');
+
+  const row = ticketSvc.addTicketMessage(ticket.id, {
+    sender_type: 'admin',
+    sender_name: getTelegramSenderName(msg.from),
+    message: cleanText,
+    telegram_chat_id: String(msg.chat?.id || ''),
+    telegram_message_id: String(msg.message_id || '')
+  });
+
+  customerSvc.addPortalNotification(ticket.customer_id, {
+    kind: 'ticket',
+    tab: 'ticketing',
+    title: `Balasan admin untuk tiket #${ticket.id}`,
+    body: String(row.message || '').slice(0, 160) || 'Admin membalas tiket Anda.'
+  }, { dedupeWindowMs: 30 * 1000 });
+
+  return row;
+}
+
+function extractTicketIdFromTelegramMessage(message = {}) {
+  const candidates = [
+    message.text,
+    message.caption,
+    message.reply_to_message?.text,
+    message.reply_to_message?.caption
+  ].filter(Boolean);
+
+  for (const value of candidates) {
+    const text = String(value || '');
+    const patterns = [
+      /CHAT\s+PELANGGAN\s*#?\s*(\d+)/i,
+      /tiket\s*#?\s*(\d+)/i,
+      /ticket\s*#?\s*(\d+)/i,
+      /\/balas\s+#?\s*(\d+)/i
+    ];
+    for (const pattern of patterns) {
+      const match = text.match(pattern);
+      if (match?.[1]) return Number(match[1]);
+    }
+  }
+
+  return 0;
+}
+
+function resolveTicketFromTelegramReply(msg = {}) {
+  const replied = msg.reply_to_message;
+  if (!replied) return null;
+
+  const repliedMessageId = String(replied.message_id || '');
+  const chatId = String(msg.chat?.id || '');
+  let ticket = ticketSvc.getTicketByTelegramMessageId(repliedMessageId, chatId);
+  if (ticket) return ticket;
+
+  const ticketId = extractTicketIdFromTelegramMessage(replied);
+  if (!ticketId) return null;
+  return ticketSvc.getTicketById(ticketId);
+}
+
+function buildTicketAdminUrl(ticketId, baseUrl = '') {
+  const root = String(baseUrl || getSetting('app_url', '') || getSetting('public_base_url', '') || '').replace(/\/+$/g, '');
+  return root ? `${root}/admin/tickets/${ticketId}` : `/admin/tickets/${ticketId}`;
+}
+
+function buildTicketNotificationCaption(ticket, messageRow, baseUrl = '') {
+  const parts = [
+    `🎫 <b>CHAT PELANGGAN #${ticket.id}</b>`,
+    '',
+    `👤 <b>Pelanggan:</b> ${escapeHtml(ticket.customer_name || '-')}`,
+    `📞 <b>HP:</b> ${escapeHtml(ticket.customer_phone || '-')}`,
+    `📍 <b>Alamat:</b> ${escapeHtml(ticket.customer_address || '-')}`,
+    `📝 <b>Subjek:</b> ${escapeHtml(ticket.subject || '-')}`
+  ];
+  if (messageRow?.message) {
+    parts.push('', `💬 ${escapeHtml(messageRow.message)}`);
+  }
+  parts.push('', 'Reply pesan bot ini untuk membalas ke portal pelanggan. Alternatif: /balas ' + ticket.id + ' isi balasan');
+  parts.push(`Detail: ${escapeHtml(buildTicketAdminUrl(ticket.id, baseUrl))}`);
+  return parts.join('\n');
+}
+
+function buildTicketNotificationCaptionSimple(ticket, messageRow) {
+  const customerName = escapeHtml(ticket.customer_name || '-');
+  const subject = escapeHtml(ticket.subject || '-');
+  const problem = escapeHtml(messageRow?.message || ticket.message || '-');
+  const phone = escapeHtml(ticket.customer_phone || '-');
+  const address = escapeHtml(ticket.customer_address || '-');
+  const parts = [
+    `<b>Tiket #${ticket.id}</b> - ${customerName}`,
+    '',
+    `<b>Masalah:</b> ${subject}`,
+    problem,
+    '',
+    `<b>Kontak:</b> ${phone}`
+  ];
+  if (address && address !== '-') parts.push(`<b>Alamat:</b> ${address}`);
+  parts.push('', 'Reply pesan ini untuk membalas ke portal pelanggan.');
+  parts.push(`Manual: /balas ${ticket.id} isi balasan`);
+  return parts.join('\n');
+}
+
+function buildTelegramReplyMarkup(options = {}) {
+  return options.reply_markup ? JSON.stringify(options.reply_markup) : undefined;
+}
+
+async function sendTelegramMessageDirect(target, text, options = {}) {
+  const token = String(getSetting('telegram_bot_token', '') || '').trim();
+  if (!token) throw new Error('telegram-token-empty');
+  const payload = new URLSearchParams();
+  payload.set('chat_id', String(target));
+  payload.set('text', String(text || ''));
+  if (options.parse_mode) payload.set('parse_mode', options.parse_mode);
+  const replyMarkup = buildTelegramReplyMarkup(options);
+  if (replyMarkup) payload.set('reply_markup', replyMarkup);
+
+  const response = await axios.post(`https://api.telegram.org/bot${token}/sendMessage`, payload.toString(), {
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    timeout: 15000,
+    validateStatus: () => true
+  });
+  if (response.status < 200 || response.status >= 300 || response.data?.ok === false) {
+    throw new Error(response.data?.description || `Telegram API gagal (${response.status})`);
+  }
+  return response.data?.result || null;
+}
+
+async function notifyTicketMessage({ ticketId, messageId, baseUrl = '' } = {}) {
+  const target = getTicketTelegramTarget();
+  if (!target) return { skipped: true, reason: 'telegram-target-empty' };
+  const ticket = ticketSvc.getTicketById(ticketId);
+  const messageRow = ticketSvc.getTicketMessageById(messageId);
+  if (!ticket || !messageRow) return { skipped: true, reason: 'ticket-message-not-found' };
+
+  const caption = buildTicketNotificationCaptionSimple(ticket, messageRow);
+  const options = {
+    parse_mode: 'HTML',
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: 'Balas', callback_data: `ticket_reply_${ticket.id}` },
+          { text: 'Lihat Tiket', callback_data: `ticket_view_${ticket.id}` }
+        ],
+        [
+          { text: 'Progress', callback_data: `ticket_progress_${ticket.id}` },
+          { text: 'Tutup', callback_data: `ticket_close_confirm_${ticket.id}` }
+        ]
+      ]
+    }
+  };
+
+  let sent;
+  const captionWithAttachment = messageRow.image_url
+    ? `${caption}\n\nLampiran: ${escapeHtml(messageRow.image_url)}`
+    : caption;
+  try {
+    if (!bot) {
+      sent = await sendTelegramMessageDirect(target, captionWithAttachment, options);
+    } else if (messageRow.image_url) {
+      const imagePath = path.join(__dirname, '..', 'public', String(messageRow.image_url).replace(/^\/+/, ''));
+      if (fs.existsSync(imagePath)) {
+        sent = await bot.sendPhoto(target, imagePath, { ...options, caption });
+      } else {
+        sent = await bot.sendMessage(target, captionWithAttachment, options);
+      }
+    } else {
+      sent = await bot.sendMessage(target, caption, options);
+    }
+  } catch (error) {
+    logger.warn(`[Telegram] Kirim tiket via polling bot gagal, mencoba API langsung: ${error.message || error}`);
+    sent = await sendTelegramMessageDirect(target, captionWithAttachment, options);
+  }
+
+  if (sent?.message_id) {
+    ticketSvc.setMessageTelegramId(messageRow.id, String(sent.message_id), String(sent.chat?.id || target));
+  }
+  return { ok: true, telegramMessageId: sent?.message_id || null };
+}
 
 function initTelegram() {
   const enabled = getSetting('telegram_enabled', false);
@@ -43,8 +302,7 @@ function initTelegram() {
 
   // Middleware Admin Check (Fetch latest ID every time)
   const isAdmin = (msg) => {
-    const currentAdminId = getSetting('telegram_admin_id', '').toString();
-    return msg.from.id.toString() === currentAdminId;
+    return isOwnerAdminUser(msg);
   };
 
   // Helper Mikhmon Parser
@@ -79,17 +337,169 @@ function initTelegram() {
   });
 
   bot.on('message', async (msg) => {
-    if (!isAdmin(msg)) return;
     const text = msg.text;
     if (text === '/start' || text === '/menu') return; // Handled by onText
-    
+    if (/^\/(?:balas|reply)(?:@\w+)?\s+/i.test(String(text || '').trim())) return;
+
+    if (String(text || '').trim() && !String(text || '').trim().startsWith('/')) {
+      const pending = consumePendingTicketReply(msg.chat?.id, msg.from?.id);
+      if (pending) {
+        if (!canReplyToTicketFromMessage(msg)) return;
+        const ticket = ticketSvc.getTicketById(pending.ticketId);
+        if (!ticket) {
+          return bot.sendMessage(msg.chat.id, `Tiket #${pending.ticketId} tidak ditemukan.`, {
+            reply_to_message_id: msg.message_id
+          }).catch(() => {});
+        }
+        try {
+          saveTelegramTicketReply(ticket, msg, text);
+          return bot.sendMessage(msg.chat.id, `Balasan terkirim ke portal pelanggan untuk tiket #${ticket.id}.`, {
+            reply_to_message_id: msg.message_id
+          }).catch(() => {});
+        } catch (error) {
+          return bot.sendMessage(msg.chat.id, `Gagal menyimpan balasan: ${error.message || error}`, {
+            reply_to_message_id: msg.message_id
+          }).catch(() => {});
+        }
+      }
+    }
+
+    if (msg.reply_to_message) {
+      if (!canReplyToTicketFromMessage(msg)) return;
+      const ticket = resolveTicketFromTelegramReply(msg);
+      if (!ticket) {
+        if (msg.reply_to_message.from?.is_bot) {
+          bot.sendMessage(msg.chat.id, 'Balasan belum bisa dikirim. Pastikan reply langsung ke pesan tiket/chat pelanggan dari bot.', {
+            reply_to_message_id: msg.message_id
+          }).catch(() => {});
+        }
+        return;
+      }
+      if (!String(text || '').trim()) {
+        bot.sendMessage(msg.chat.id, 'Balasan tiket versi ini harus berupa teks. Gambar dari admin Telegram belum didukung.', {
+          reply_to_message_id: msg.message_id
+        }).catch(() => {});
+        return;
+      }
+      try {
+        saveTelegramTicketReply(ticket, msg, text);
+        bot.sendMessage(msg.chat.id, `✅ Balasan terkirim ke portal pelanggan untuk tiket #${ticket.id}.`, {
+          reply_to_message_id: msg.message_id
+        }).catch(() => {});
+      } catch (error) {
+        bot.sendMessage(msg.chat.id, `❌ Gagal menyimpan balasan: ${error.message || error}`).catch(() => {});
+      }
+      return;
+    }
+
     // Logika handle text manual jika diperlukan (misal untuk perintah kick/edit)
+  });
+
+  bot.onText(/^\/(?:balas|reply)(?:@\w+)?\s+#?(\d+)\s+([\s\S]+)/i, async (msg, match) => {
+    if (!canUseTicketGroupAction(msg)) return;
+    const ticketId = Number(match[1]);
+    const replyText = String(match[2] || '').trim();
+    if (!ticketId || !replyText) {
+      return bot.sendMessage(msg.chat.id, 'Format: /balas 5 isi balasan', {
+        reply_to_message_id: msg.message_id
+      }).catch(() => {});
+    }
+    const ticket = ticketSvc.getTicketById(ticketId);
+    if (!ticket) {
+      return bot.sendMessage(msg.chat.id, `Tiket #${ticketId} tidak ditemukan.`, {
+        reply_to_message_id: msg.message_id
+      }).catch(() => {});
+    }
+    try {
+      saveTelegramTicketReply(ticket, msg, replyText);
+      return bot.sendMessage(msg.chat.id, `Balasan terkirim ke portal pelanggan untuk tiket #${ticket.id}.`, {
+        reply_to_message_id: msg.message_id
+      }).catch(() => {});
+    } catch (error) {
+      return bot.sendMessage(msg.chat.id, `Gagal menyimpan balasan: ${error.message || error}`, {
+        reply_to_message_id: msg.message_id
+      }).catch(() => {});
+    }
   });
 
   // Callback Query Handling
   bot.on('callback_query', async (query) => {
     const chatId = query.message.chat.id;
     const data = query.data;
+
+    const ticketActionMatch = String(data || '').match(/^ticket_(reply|view|progress|close|close_confirm|close_cancel)_(\d+)$/);
+    if (ticketActionMatch) {
+      if (!canUseTicketGroupAction(query)) {
+        return bot.answerCallbackQuery(query.id, { text: 'Akses Ditolak' });
+      }
+      const action = ticketActionMatch[1];
+      const ticketId = Number(ticketActionMatch[2]);
+      const ticket = ticketSvc.getTicketById(ticketId);
+      if (!ticket) return bot.answerCallbackQuery(query.id, { text: 'Tiket tidak ditemukan' });
+      if (action === 'reply') {
+        setPendingTicketReply(chatId, query.from?.id, ticketId, query.message?.message_id);
+        await bot.answerCallbackQuery(query.id, { text: `Reply pesan berikut untuk tiket #${ticketId}` });
+        const prompt = await bot.sendMessage(chatId, [
+          `Balas tiket #${ticketId}`,
+          `Pelanggan: ${escapeHtml(ticket.customer_name || '-')}`,
+          '',
+          'Reply pesan ini, lalu ketik balasan admin.'
+        ].join('\n'), {
+          parse_mode: 'HTML',
+          reply_to_message_id: query.message.message_id,
+          reply_markup: { force_reply: true, selective: true }
+        });
+        if (prompt?.message_id) {
+          ticketSvc.setTelegramMessageLink(ticketId, String(prompt.chat?.id || chatId), String(prompt.message_id), 'reply_prompt');
+        }
+      } else if (action === 'view') {
+        await bot.sendMessage(chatId, buildTicketNotificationCaption(ticket, null, ''), { parse_mode: 'HTML' });
+        await bot.answerCallbackQuery(query.id, { text: 'Detail tiket dikirim' });
+      } else if (action === 'progress') {
+        ticketSvc.updateTicketStatus(ticketId, 'in_progress');
+        ticketSvc.addTicketMessage(ticketId, {
+          sender_type: 'system',
+          sender_name: 'Sistem',
+          message: 'Tiket sedang diproses oleh admin.'
+        });
+        customerSvc.addPortalNotification(ticket.customer_id, {
+          kind: 'ticket',
+          tab: 'ticketing',
+          title: `Tiket #${ticketId} sedang diproses`,
+          body: ticket.subject || 'Keluhan pelanggan sedang diproses admin.'
+        }, { dedupeWindowMs: 60 * 1000 });
+        await bot.answerCallbackQuery(query.id, { text: 'Status tiket menjadi progress' });
+      } else if (action === 'close_confirm') {
+        await bot.answerCallbackQuery(query.id, { text: 'Konfirmasi tutup tiket' });
+        await bot.sendMessage(chatId, `Yakin tiket #${ticketId} sudah selesai?`, {
+          reply_to_message_id: query.message.message_id,
+          reply_markup: {
+            inline_keyboard: [[
+              { text: 'Ya, Tutup Tiket', callback_data: `ticket_close_${ticketId}` },
+              { text: 'Batal', callback_data: `ticket_close_cancel_${ticketId}` }
+            ]]
+          }
+        });
+      } else if (action === 'close_cancel') {
+        await bot.answerCallbackQuery(query.id, { text: 'Tutup tiket dibatalkan' });
+      } else if (action === 'close') {
+        ticketSvc.updateTicketStatus(ticketId, 'resolved');
+        ticketSvc.addTicketMessage(ticketId, {
+          sender_type: 'system',
+          sender_name: 'Sistem',
+          message: 'Tiket ditandai selesai oleh admin.'
+        });
+        customerSvc.addPortalNotification(ticket.customer_id, {
+          kind: 'ticket',
+          tab: 'ticketing',
+          title: `Tiket #${ticketId} selesai`,
+          body: ticket.subject || 'Keluhan pelanggan sudah ditandai selesai.'
+        }, { dedupeWindowMs: 60 * 1000 });
+        await bot.answerCallbackQuery(query.id, { text: 'Tiket ditutup' });
+      }
+      return;
+    }
+
     if (!isAdmin(query)) return bot.answerCallbackQuery(query.id, { text: 'Akses Ditolak' });
 
     if (data === 'menu_main') {
@@ -457,4 +867,4 @@ function initTelegram() {
 }
 
 // Export for manual re-init from settings
-module.exports = { initTelegram };
+module.exports = { initTelegram, notifyTicketMessage };

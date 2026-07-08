@@ -79,6 +79,26 @@ function isMpwaSuccess(responseData) {
   return !['false', 'failed', 'fail', 'error', 'unauthorized'].includes(normalized);
 }
 
+function cleanOutboundText(text) {
+  let message = String(text || '');
+  const replacements = [
+    ['\u00e2\u0153\u2026', 'OK'],
+    ['\u00e2\u009d\u0152', 'GAGAL'],
+    ['\u00e2\u008f\u00b3', 'PROSES'],
+    ['\u00e2\u0080\u00a2', '-'],
+    ['\u00e2\u2014\u008f', '-'],
+    ['\u00ef\u00b8\u008f', '']
+  ];
+  for (const [bad, replacement] of replacements) {
+    message = message.split(bad).join(replacement);
+  }
+  return message
+    .replace(/\u00f0\u0178[\s\S]{2}/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 async function postMpwa(endpointPath, payload) {
   const config = getMpwaConfig();
   const endpoint = joinUrl(config.baseUrl, endpointPath);
@@ -161,7 +181,7 @@ async function getStatus() {
 
 async function sendText(to, text) {
   if (!getSetting('whatsapp_enabled', false)) return false;
-  const message = String(text || '').trim();
+  const message = cleanOutboundText(text);
   const digits = normalizePhoneDigits(to);
   if (!digits || !message) return false;
 
@@ -186,7 +206,7 @@ async function sendImage(to, imageBuffer, caption = '', options = {}) {
   if (!getSetting('whatsapp_enabled', false)) return false;
   const digits = normalizePhoneDigits(to);
   const buffer = Buffer.isBuffer(imageBuffer) ? imageBuffer : Buffer.from(imageBuffer || []);
-  const captionText = String(caption || '').trim();
+  const captionText = cleanOutboundText(caption);
   const mediaUrl = String(options.mediaUrl || options.url || '').trim();
   if (!digits) return false;
   if (!buffer.length) return sendText(digits, captionText);

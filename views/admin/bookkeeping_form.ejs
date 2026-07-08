@@ -15,6 +15,15 @@
   const entryFormAction = typeof formAction !== 'undefined' && formAction ? formAction : '/admin/bookkeeping/new';
   const entryFormMode = String(typeof formMode !== 'undefined' ? formMode : 'create');
   const isEditMode = entryFormMode === 'edit';
+  const entryAttachments = Array.isArray(typeof attachments !== 'undefined' ? attachments : []) ? attachments : [];
+  const entryAttachmentLimits = (typeof attachmentLimits !== 'undefined' && attachmentLimits) ? attachmentLimits : { maxFiles: 5, maxPdfBytes: 2 * 1024 * 1024 };
+  const remainingAttachmentSlots = Math.max(0, Number(entryAttachmentLimits.maxFiles || 5) - entryAttachments.length);
+  const formatAttachmentSize = (bytes) => {
+    const size = Number(bytes || 0);
+    if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+    if (size >= 1024) return `${Math.ceil(size / 1024)} KB`;
+    return `${size} B`;
+  };
 %>
 <!DOCTYPE html>
 <html lang="<%= pageLang %>">
@@ -86,6 +95,60 @@
       flex-wrap: wrap;
       margin-top: 18px;
     }
+    .bk-attachment-box {
+      display: grid;
+      gap: 10px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--surface-soft);
+    }
+    .bk-attachment-list {
+      display: grid;
+      gap: 8px;
+    }
+    .bk-attachment-item {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      padding: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 14px;
+      background: var(--surface);
+    }
+    .bk-attachment-icon {
+      width: 34px;
+      height: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+      background: rgba(124, 116, 255, 0.12);
+      color: var(--primary);
+    }
+    .bk-attachment-main {
+      min-width: 0;
+      display: grid;
+      gap: 3px;
+    }
+    .bk-attachment-main strong {
+      color: var(--text);
+      font-size: 13px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bk-attachment-main span {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.4;
+    }
+    .bk-attachment-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
     body[data-theme="light"] .bk-form-card {
       background: rgba(255, 255, 255, 0.94);
       box-shadow: 0 16px 36px rgba(165, 162, 211, 0.12);
@@ -101,6 +164,13 @@
       .bk-form-actions .btn {
         width: 100%;
         justify-content: center;
+      }
+      .bk-attachment-item {
+        grid-template-columns: 34px minmax(0, 1fr);
+      }
+      .bk-attachment-actions {
+        grid-column: 1 / -1;
+        justify-content: flex-end;
       }
     }
   </style>
@@ -139,7 +209,7 @@
           <a href="/admin/bookkeeping" class="btn btn-g btn-sm"><i class="bi bi-arrow-left"></i> Kembali</a>
         </div>
         <div class="bk-form-body">
-          <form method="POST" action="<%= entryFormAction %>">
+          <form method="POST" action="<%= entryFormAction %>" enctype="multipart/form-data">
             <input type="hidden" name="month" value="<%= entryForm.month || '' %>">
             <input type="hidden" name="year" value="<%= entryForm.year || '' %>">
 
@@ -179,6 +249,42 @@
                 <label class="fl">Keterangan</label>
                 <textarea class="fc" rows="5" name="description" placeholder="Contoh: pembayaran pelanggan, listrik kantor, gaji teknisi"><%= entryForm.description || '' %></textarea>
               </div>
+              <div class="full">
+                <label class="fl">Bukti Transaksi</label>
+                <div class="bk-attachment-box">
+                  <% if (entryAttachments.length) { %>
+                    <div class="bk-attachment-list">
+                      <% entryAttachments.forEach((attachment) => { %>
+                        <div class="bk-attachment-item">
+                          <span class="bk-attachment-icon">
+                            <i class="bi <%= String(attachment.mime_type || '').includes('pdf') ? 'bi-file-earmark-pdf' : 'bi-file-earmark-image' %>"></i>
+                          </span>
+                          <div class="bk-attachment-main">
+                            <strong title="<%= attachment.original_name || attachment.stored_name || 'Bukti' %>"><%= attachment.original_name || attachment.stored_name || 'Bukti' %></strong>
+                            <span><%= formatAttachmentSize(attachment.size_bytes) %> - <%= attachment.uploaded_by_name || 'Admin' %> - <%= attachment.created_at || '' %></span>
+                          </div>
+                          <div class="bk-attachment-actions">
+                            <a class="btn btn-g btn-sm" href="/admin/accounting-attachments/<%= attachment.id %>/download" target="_blank" rel="noopener"><i class="bi bi-eye"></i></a>
+                            <% if (!pageSession.isCashier) { %>
+                              <button class="btn btn-g btn-sm" type="button" onclick="archiveAttachment(<%= Number(attachment.id || 0) %>)"><i class="bi bi-archive"></i></button>
+                            <% } %>
+                          </div>
+                        </div>
+                      <% }) %>
+                    </div>
+                  <% } %>
+                  <% if (remainingAttachmentSlots > 0) { %>
+                    <input class="fc" type="file" name="attachments" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf">
+                    <div class="bk-form-note" style="margin-top:0">
+                      Sisa slot bukti: <%= remainingAttachmentSlots %>. Foto akan dikompres otomatis, PDF maksimal <%= formatAttachmentSize(entryAttachmentLimits.maxPdfBytes) %>.
+                    </div>
+                  <% } else { %>
+                    <div class="bk-form-note" style="margin-top:0">
+                      Batas <%= entryAttachmentLimits.maxFiles || 5 %> bukti aktif sudah tercapai. Arsipkan bukti lama jika perlu menambah bukti baru.
+                    </div>
+                  <% } %>
+                </div>
+              </div>
             </div>
 
             <div class="bk-form-note">
@@ -216,6 +322,22 @@
     }
   }
   syncCategoryOptions();
+
+  function archiveAttachment(id) {
+    if (!id) return;
+    const reason = window.prompt('Alasan arsip bukti:', 'Diganti bukti baru');
+    if (reason === null) return;
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = `/admin/accounting-attachments/${id}/archive`;
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'reason';
+    input.value = reason || 'Diarsipkan admin';
+    form.appendChild(input);
+    document.body.appendChild(form);
+    form.submit();
+  }
 </script>
 </body>
 </html>

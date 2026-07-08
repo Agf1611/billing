@@ -37,6 +37,11 @@ const COMPANY_ACCOUNT_PAYMENT_SQL = `(${ONLINE_PAYMENT_SQL} OR ${BANK_TRANSFER_P
 const PARTNER_PAYMENT_SQL = `(COALESCE(i.paid_by_name, '') LIKE 'Agent %')`;
 const CASH_PAYMENT_SQL = `(NOT ${COMPANY_ACCOUNT_PAYMENT_SQL} AND NOT ${PARTNER_PAYMENT_SQL})`;
 
+function postedStatusSql(alias = '') {
+  const prefix = alias ? `${alias}.` : '';
+  return `COALESCE(${prefix}status, 'posted') = 'posted'`;
+}
+
 function buildPeriodWhere(dateExpr, month = '', year = '', params = []) {
   const monthNum = parseInt(month, 10);
   const yearNum = parseInt(year, 10);
@@ -134,7 +139,13 @@ function createEntry(data) {
 
 function getEntryById(id) {
   return db.prepare(`
-    SELECT b.*, c.name AS customer_name, i.period_month, i.period_year
+    SELECT b.*, c.name AS customer_name, i.period_month, i.period_year,
+      (
+        SELECT COUNT(1)
+        FROM accounting_attachments aa
+        WHERE aa.bookkeeping_entry_id = b.id
+          AND aa.archived_at IS NULL
+      ) AS attachment_count
     FROM bookkeeping_entries b
     LEFT JOIN customers c ON c.id = b.customer_id
     LEFT JOIN invoices i ON i.id = b.invoice_id
@@ -146,6 +157,7 @@ function updateEntry(id, data) {
   const entry = getEntryById(id);
   if (!entry) throw new Error('Data pembukuan tidak ditemukan');
   if (String(entry.source_type || '') === 'invoice') throw new Error('Pembukuan otomatis dari invoice tidak bisa diedit manual');
+  if (String(entry.status || 'posted') === 'void') throw new Error('Pembukuan yang sudah dibatalkan tidak bisa diedit.');
 
   const type = normalizeType(data.type);
   const amount = Math.max(0, parseInt(data.amount, 10) || 0);
@@ -164,12 +176,36 @@ function updateEntry(id, data) {
         payment_method = ?,
         updated_at = CURRENT_TIMESTAMP
     WHERE id = ?
-      AND source_type != 'invoice'
+      AND COALESCE(source_type, '') != 'invoice'
+      AND ${postedStatusSql()}
   `).run(type, category, amount, entryDate, description, paymentMethod, id);
 }
 
+function voidEntry(id, actor = {}, reason = '') {
+  const entry = getEntryById(id);
+  if (!entry) throw new Error('Data pembukuan tidak ditemukan');
+  if (String(entry.source_type || '') === 'invoice') throw new Error('Pembukuan otomatis dari invoice tidak bisa dibatalkan manual.');
+  if (String(entry.status || 'posted') === 'void') return { changes: 0, alreadyVoid: true };
+  const voidReason = String(reason || '').trim();
+  if (!voidReason) throw new Error('Alasan pembatalan wajib diisi.');
+  const actorRole = String(actor.role || actor.type || '').trim().toLowerCase() || 'admin';
+  const actorName = String(actor.name || '').trim() || 'Admin';
+  return db.prepare(`
+    UPDATE bookkeeping_entries
+    SET status = 'void',
+        voided_at = CURRENT_TIMESTAMP,
+        voided_by_role = ?,
+        voided_by_name = ?,
+        void_reason = ?,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+      AND COALESCE(source_type, '') != 'invoice'
+      AND ${postedStatusSql()}
+  `).run(actorRole, actorName, voidReason, id);
+}
+
 function deleteEntry(id) {
-  return db.prepare(`DELETE FROM bookkeeping_entries WHERE id = ? AND source_type != 'invoice'`).run(id);
+  return voidEntry(id, { role: 'admin', name: 'Admin' }, 'Dibatalkan');
 }
 
 function buildEntryFilterWhere({ type = '', month = '', year = '', search = '', category = '' } = {}) {
@@ -218,7 +254,13 @@ function listEntries({ type = '', month = '', year = '', search = '', category =
   const safeOffset = Math.max(0, parseInt(offset, 10) || 0);
   const { where, params } = buildEntryFilterWhere({ type, month, year, search, category });
   let q = `
-    SELECT b.*, c.name as customer_name, i.period_month, i.period_year
+    SELECT b.*, c.name as customer_name, i.period_month, i.period_year,
+      (
+        SELECT COUNT(1)
+        FROM accounting_attachments aa
+        WHERE aa.bookkeeping_entry_id = b.id
+          AND aa.archived_at IS NULL
+      ) AS attachment_count
     FROM bookkeeping_entries b
     LEFT JOIN customers c ON c.id = b.customer_id
     LEFT JOIN invoices i ON i.id = b.invoice_id
@@ -239,6 +281,7 @@ function getSummary({ month = '', year = '' } = {}) {
       COUNT(CASE WHEN type='expense' THEN 1 END) as expense_count
     FROM bookkeeping_entries
     ${where}
+      AND ${postedStatusSql()}
   `).get(...params) || { total_income: 0, total_expense: 0, income_count: 0, expense_count: 0 };
 }
 
@@ -343,6 +386,7 @@ function getDashboardDetails({ month = '', year = '' } = {}) {
     ${otherIncomeWhere}
       AND type = 'income'
       AND COALESCE(source_type, '') != 'invoice'
+      AND ${postedStatusSql()}
   `).get(...otherIncomeParams) || {};
 
   const incomeBreakdown = {
@@ -376,6 +420,7 @@ function getDashboardDetails({ month = '', year = '' } = {}) {
     FROM bookkeeping_entries
     ${expenseWhere}
       AND type = 'expense'
+      AND ${postedStatusSql()}
   `).all(...expenseParams);
 
   const expenseBreakdown = {
@@ -617,6 +662,7 @@ function getManualEntryDetailRows({ type = '', month = '', year = '', sourceNot 
     LEFT JOIN customers c ON c.id = b.customer_id
     ${periodWhere}
       AND b.type = ?
+      AND ${postedStatusSql('b')}
       ${sourceClause}
     ORDER BY date(b.entry_date) DESC, b.id DESC
     LIMIT ${safeLimit}
@@ -645,6 +691,7 @@ function getExpenseDetailRows({ bucket = '', month = '', year = '', limit = 80 }
     LEFT JOIN customers c ON c.id = b.customer_id
     ${periodWhere}
       AND b.type = 'expense'
+      AND ${postedStatusSql('b')}
     ORDER BY date(b.entry_date) DESC, b.id DESC
   `).all(...params);
 
@@ -672,6 +719,7 @@ function getAdminCashDetailRows({ month = '', year = '', limit = 80 } = {}) {
     FROM bookkeeping_entries b
     LEFT JOIN customers c ON c.id = b.customer_id
     ${entryWhere}
+      AND ${postedStatusSql('b')}
       AND (LOWER(COALESCE(b.holder_role, '')) = 'admin' OR LOWER(COALESCE(b.created_by_role, '')) = 'admin')
     ORDER BY date(b.entry_date) DESC, b.id DESC
     LIMIT ${safeLimit}
@@ -825,6 +873,11 @@ function upsertInvoiceIncomeEntry(invoiceId, paidByName = '', paidAt = null) {
           holder_entity_id=?,
           holder_label=?,
           payment_method=?,
+          status='posted',
+          voided_at=NULL,
+          voided_by_role='',
+          voided_by_name='',
+          void_reason='',
           updated_at=CURRENT_TIMESTAMP
       WHERE id=?
     `).run(
@@ -907,6 +960,11 @@ function upsertAgentTopupIncomeEntry(txId) {
           holder_entity_id=0,
           holder_label='Admin',
           payment_method='qris',
+          status='posted',
+          voided_at=NULL,
+          voided_by_role='',
+          voided_by_name='',
+          void_reason='',
           updated_at=CURRENT_TIMESTAMP
       WHERE id=?
     `).run(amount, entryDate, description, agentLabel, existing.id);
@@ -1001,5 +1059,6 @@ module.exports = {
   upsertAgentVoucherIncomeEntry,
   syncPaidInvoiceIncomeEntries,
   syncAgentVoucherIncomeEntries,
-  resolveEntryCategory
+  resolveEntryCategory,
+  voidEntry
 };

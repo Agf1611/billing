@@ -12,6 +12,11 @@ const ROLE_META = {
   agent: { label: 'Agent', prefix: 'Agent', table: null }
 };
 
+function postedBookkeepingSql(alias = 'b') {
+  const prefix = alias ? `${alias}.` : '';
+  return `COALESCE(${prefix}status, 'posted') = 'posted'`;
+}
+
 function isCompanyAccountPaymentName(value = '') {
   const lower = String(value || '').trim().toLowerCase();
   if (!lower) return false;
@@ -244,6 +249,7 @@ function buildBalanceMap({ month = '', year = '' } = {}) {
     FROM bookkeeping_entries
     ${entryWhere}
       AND COALESCE(holder_role, '') != ''
+      AND ${postedBookkeepingSql('')}
   `).all(...entryParams);
 
   for (const entry of entries) {
@@ -489,6 +495,7 @@ function listCashHolderTransactions({ role = '', entityId = null, month = '', ye
     FROM bookkeeping_entries b
     LEFT JOIN customers c ON c.id = b.customer_id
     ${entryWhere}
+      AND ${postedBookkeepingSql('b')}
       AND LOWER(COALESCE(b.holder_role, '')) = ?
       AND COALESCE(b.holder_entity_id, -1) = ?
     ORDER BY date(b.entry_date) DESC, b.id DESC
@@ -653,18 +660,23 @@ function getBookkeepingDashboard({ month = '', year = '' } = {}) {
 
 function buildExportData({ month = '', year = '' } = {}) {
   const dashboard = getBookkeepingDashboard({ month, year });
+  const entryParams = [];
+  const entryWhere = buildPeriodWhere('entry_date', month, year, entryParams);
   const entries = db.prepare(`
     SELECT
       entry_date, type, category, description, amount,
-      source_type, created_by_name, holder_role, holder_label
+      source_type, created_by_name, holder_role, holder_label,
+      COALESCE(status, 'posted') AS status,
+      (
+        SELECT COUNT(1)
+        FROM accounting_attachments aa
+        WHERE aa.bookkeeping_entry_id = bookkeeping_entries.id
+          AND aa.archived_at IS NULL
+      ) AS attachment_count
     FROM bookkeeping_entries
-    ${buildPeriodWhere('entry_date', month, year, [])}
+    ${entryWhere}
     ORDER BY entry_date DESC, id DESC
-  `).all(...(() => {
-    const params = [];
-    buildPeriodWhere('entry_date', month, year, params);
-    return params;
-  })());
+  `).all(...entryParams);
 
   return {
     rolePayments: dashboard.rolePayments.map((row) => ({
@@ -724,6 +736,8 @@ function buildExportData({ month = '', year = '' } = {}) {
       PemegangKas: row.holder_label || '',
       PeranKas: roleLabel(row.holder_role),
       Sumber: row.source_type || '',
+      Status: String(row.status || 'posted') === 'void' ? 'Batal' : 'Posted',
+      Lampiran: Number(row.attachment_count || 0),
       Nominal: Number(row.amount || 0)
     })),
     summaryRows: [

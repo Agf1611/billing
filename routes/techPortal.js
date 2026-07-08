@@ -311,11 +311,11 @@ router.post('/tickets/:id/update', requireTechSession, express.urlencoded({ exte
         
         if (settings.whatsapp_enabled) {
           if (ticket) {
-            const waMsg = `âœ… *TIKET KELUHAN SELESAI*\n\n` +
-                         `ðŸŽ« *ID Tiket:* #${ticket.id}\n` +
-                         `ðŸ‘¤ *Pelanggan:* ${ticket.customer_name}\n` +
-                         `ðŸ“ *Subjek:* ${ticket.subject}\n` +
-                         `ðŸ› ï¸ *Teknisi:* ${req.session.techName}\n\n` +
+            const waMsg = `*TIKET KELUHAN SELESAI*\n\n` +
+                         `*ID Tiket:* #${ticket.id}\n` +
+                         `*Pelanggan:* ${ticket.customer_name}\n` +
+                         `*Subjek:* ${ticket.subject}\n` +
+                         `*Teknisi:* ${req.session.techName}\n\n` +
                          `Keluhan Anda telah selesai dikerjakan. Terima kasih atas kesabarannya.`;
 
             // Kirim ke Pelanggan
@@ -325,12 +325,12 @@ router.post('/tickets/:id/update', requireTechSession, express.urlencoded({ exte
 
             // Kirim ke Admin
             if (settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) {
-              const adminMsg = `âœ… *LAPORAN TIKET SELESAI*\n\n` +
-                               `ðŸŽ« *ID Tiket:* #${ticket.id}\n` +
-                               `ðŸ‘¤ *Pelanggan:* ${ticket.customer_name}\n` +
-                               `ðŸ› ï¸ *Teknisi:* ${req.session.techName}\n` +
-                               `ðŸ“ *Subjek:* ${ticket.subject}\n` +
-                               `ðŸ’¬ *Pesan:* ${ticket.message}`;
+              const adminMsg = `*LAPORAN TIKET SELESAI*\n\n` +
+                               `*ID Tiket:* #${ticket.id}\n` +
+                               `*Pelanggan:* ${ticket.customer_name}\n` +
+                               `*Teknisi:* ${req.session.techName}\n` +
+                               `*Subjek:* ${ticket.subject}\n` +
+                               `*Pesan:* ${ticket.message}`;
               const seen = new Set();
               for (const adminPhone of settings.whatsapp_admin_numbers) {
                 let digits = String(adminPhone || '').replace(/\D/g, '');
