@@ -121,6 +121,44 @@ function invoicePeriodKey(year, month) {
   return (Number(year || 0) * 100) + Number(month || 0);
 }
 
+function getJakartaBillingPeriod(date = new Date()) {
+  const source = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric'
+  }).formatToParts(source);
+  const year = Number(parts.find((part) => part.type === 'year')?.value || source.getFullYear());
+  const month = Number(parts.find((part) => part.type === 'month')?.value || (source.getMonth() + 1));
+  const day = Number(parts.find((part) => part.type === 'day')?.value || source.getDate());
+  return { year, month, day, key: invoicePeriodKey(year, month) };
+}
+
+function getPrepaidCoverage(customerId, asOfDate = new Date()) {
+  const cid = Number(customerId || 0);
+  if (!Number.isFinite(cid) || cid <= 0) {
+    return { covered: false, customerId: 0, coverageInvoice: null };
+  }
+  const period = getJakartaBillingPeriod(asOfDate);
+  const coverageInvoice = db.prepare(`
+    SELECT id, customer_id, period_month, period_year, status, paid_at
+    FROM invoices
+    WHERE customer_id = ?
+      AND lower(trim(status)) = 'paid'
+      AND ((period_year * 100) + period_month) >= ?
+    ORDER BY period_year DESC, period_month DESC, id DESC
+    LIMIT 1
+  `).get(cid, period.key) || null;
+  return {
+    covered: Boolean(coverageInvoice),
+    customerId: cid,
+    currentMonth: period.month,
+    currentYear: period.year,
+    coverageInvoice
+  };
+}
+
 function shiftCustomerBillingAnchorAfterLatePayment(customerId, invoiceLike, paymentDate = new Date()) {
   const cid = Number(customerId || 0);
   if (!Number.isFinite(cid) || cid <= 0) return { shifted: false };
@@ -386,6 +424,71 @@ function generateInvoicesDueInDays(leadDays = 7, fromDate = new Date()) {
   };
 }
 
+function generateMissingDueInvoices(fromDate = new Date()) {
+  const baseDate = fromDate instanceof Date && !Number.isNaN(fromDate.getTime()) ? fromDate : new Date();
+  const jakartaPeriod = getJakartaBillingPeriod(baseDate);
+  const periodMonth = jakartaPeriod.month;
+  const periodYear = jakartaPeriod.year;
+  const dueThroughDay = jakartaPeriod.day;
+
+  const customers = db.prepare("SELECT * FROM customers WHERE status = 'active' AND package_id IS NOT NULL").all();
+  const existing = db.prepare('SELECT customer_id FROM invoices WHERE period_month=? AND period_year=?').all(periodMonth, periodYear);
+  const existingIds = new Set(existing.map((row) => Number(row.customer_id)));
+  const insert = db.prepare(`INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot) VALUES (?, ?, ?, ?, ?, ?)`);
+  const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
+  let eligible = 0;
+  let created = 0;
+  const createdInvoiceIds = [];
+  const createdCustomerIds = [];
+
+  const run = db.transaction(() => {
+    for (const customer of customers) {
+      if (existingIds.has(Number(customer.id))) continue;
+      const customerDueDay = resolveInvoiceDueDay(customer, periodMonth, periodYear);
+      if (customerDueDay > dueThroughDay) continue;
+
+      eligible++;
+      const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(customer.package_id);
+      if (!pkg) continue;
+      const { amount, bumpPromo: bump, notesAuto } = computeInvoiceAmountAndMeta(
+        customer,
+        pkg,
+        periodMonth,
+        periodYear
+      );
+      const result = insert.run(
+        customer.id,
+        periodMonth,
+        periodYear,
+        amount,
+        notesAuto,
+        customerDueDay
+      );
+      if (bump) bumpPromo.run(customer.id);
+      existingIds.add(Number(customer.id));
+      createdInvoiceIds.push(result.lastInsertRowid);
+      createdCustomerIds.push(Number(customer.id));
+      created++;
+    }
+  });
+  run();
+
+  if (createdInvoiceIds.length) {
+    backfillUniqueQrisForUnpaidInvoices(createdInvoiceIds);
+    createdInvoiceIds.forEach((invoiceId) => pushPortalInvoiceNotification(invoiceId));
+  }
+
+  return {
+    count: created,
+    eligible,
+    createdInvoiceIds,
+    createdCustomerIds,
+    periodMonth,
+    periodYear,
+    dueThroughDay
+  };
+}
+
 function generateInvoiceForCustomer(customerId, month, year) {
   const cid = Number(customerId);
   const m = Number(month);
@@ -588,8 +691,8 @@ function voidPreviousUnpaidForPrepaidRestart(customerId, year, month, paidByName
     return { voided: 0, invoiceIds: [] };
   }
 
-  const customer = db.prepare('SELECT id, status FROM customers WHERE id=?').get(cid);
-  if (!isRecoveryBillingStatus(customer?.status)) return { voided: 0, invoiceIds: [] };
+  const customer = db.prepare('SELECT id FROM customers WHERE id=?').get(cid);
+  if (!customer) return { voided: 0, invoiceIds: [] };
 
   const cutoff = invoicePeriodKey(y, m);
   const rows = db.prepare(`
@@ -621,6 +724,26 @@ function voidPreviousUnpaidForPrepaidRestart(customerId, year, month, paidByName
   run();
 
   return { voided: rows.length, invoiceIds: rows.map((row) => row.id), paymentDate };
+}
+
+function reconcilePrepaidCoverage(customerId, asOfDate = new Date(), actorName = 'Sistem') {
+  const coverage = getPrepaidCoverage(customerId, asOfDate);
+  if (!coverage.covered || !coverage.coverageInvoice) {
+    return { ...coverage, voided: 0, voidedInvoiceIds: [] };
+  }
+  const invoice = coverage.coverageInvoice;
+  const result = voidPreviousUnpaidForPrepaidRestart(
+    customerId,
+    invoice.period_year,
+    invoice.period_month,
+    actorName,
+    asOfDate
+  );
+  return {
+    ...coverage,
+    voided: Number(result.voided || 0),
+    voidedInvoiceIds: Array.isArray(result.invoiceIds) ? result.invoiceIds : []
+  };
 }
 
 function payInvoicesForCustomerMonths(customerId, year, months, paidByName, notes) {
@@ -1491,7 +1614,7 @@ module.exports = {
   getUnpaidInvoicesByCustomerId,
   getDueUnpaidInvoicesByCustomerId,
   isInvoiceDueForCollection,
-  generateMonthlyInvoices, generateInvoicesDueInDays, generateInvoiceForCustomer, ensurePortalReactivationInvoice, createInstallProrataCatchUpInvoice, payInvoiceForCustomerPeriod, payInvoicesForCustomerMonths, getPaidMonthsForCustomerYear, getCustomerBillingYearSummary, getAllInvoices, getInvoiceById,
+  generateMonthlyInvoices, generateInvoicesDueInDays, generateMissingDueInvoices, generateInvoiceForCustomer, ensurePortalReactivationInvoice, createInstallProrataCatchUpInvoice, payInvoiceForCustomerPeriod, payInvoicesForCustomerMonths, getPaidMonthsForCustomerYear, getCustomerBillingYearSummary, getAllInvoices, getInvoiceById,
   markAsPaid, markAsUnpaid, canCancelPaidInvoice, isInvoicePaymentOnline, deleteInvoice,
   getInvoiceSummary, getMonthlyRevenue,
   getDashboardStats, getRecentPayments, getTopUnpaid,
@@ -1502,6 +1625,8 @@ module.exports = {
   resolveInvoiceDueDay,
   getEffectiveBillingDay,
   normalizeBillingAnchorDay,
+  getPrepaidCoverage,
+  reconcilePrepaidCoverage,
   updatePaymentInfo,
   getPaidInvoiceReport
 };

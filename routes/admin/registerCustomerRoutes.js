@@ -1136,7 +1136,8 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       }
 
       const freshCustomer = customerSvc.getAllCustomers().find((item) => String(item.id) === String(req.params.id));
-      if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && freshCustomer.unpaid_count === 0) {
+      const prepaidCoverage = billingSvc.getPrepaidCoverage(req.params.id);
+      if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
         await customerSvc.activateCustomer(req.params.id);
       }
     } catch (e) {

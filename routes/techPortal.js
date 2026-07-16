@@ -579,10 +579,11 @@ router.get('/api/customers/:id/detail', requireTechSession, async (req, res) => 
   }
 });
 
-async function activateCustomerWhenNoUnpaid(customerId) {
+async function activateCustomerWhenPrepaidCovered(customerId) {
   const freshCustomer = customerSvc.getCustomerById(customerId);
   const stillUnpaid = billingSvc.getUnpaidInvoicesByCustomerId(customerId);
-  if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && !stillUnpaid.length) {
+  const prepaidCoverage = billingSvc.getPrepaidCoverage(customerId);
+  if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
     await customerSvc.activateCustomer(customerId);
   }
   return stillUnpaid;
@@ -625,7 +626,7 @@ router.post('/api/customers/:id/pay-unpaid-first', requireTechSession, express.j
       throw new Error('Tagihan belum tersimpan sebagai lunas. Silakan coba lagi.');
     }
 
-    const stillUnpaid = await activateCustomerWhenNoUnpaid(customerId);
+    const stillUnpaid = await activateCustomerWhenPrepaidCovered(customerId);
     const whatsappSent = await notifyTechPaidInvoice(paidInvoice.id || invoice.id, paidBy);
     res.set('Cache-Control', 'no-store');
     res.json({
@@ -680,7 +681,7 @@ router.post('/api/customers/:id/invoices/:invoiceId/pay', requireTechSession, ex
       throw new Error('Tagihan belum tersimpan sebagai lunas. Silakan coba lagi.');
     }
 
-    const stillUnpaid = await activateCustomerWhenNoUnpaid(customerId);
+    const stillUnpaid = await activateCustomerWhenPrepaidCovered(customerId);
     const whatsappSent = !wasPaid ? await notifyTechPaidInvoice(invoiceId, paidBy) : false;
 
     res.set('Cache-Control', 'no-store');

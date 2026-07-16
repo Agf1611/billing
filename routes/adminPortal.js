@@ -3919,7 +3919,8 @@ router.post('/collector-payments/:id/approve', requireAdminSession, express.urle
     }
 
     const freshCustomer = customerSvc.getAllCustomers().find(c => Number(c.id) === Number(inv.customer_id));
-    if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && freshCustomer.unpaid_count === 0) {
+    const prepaidCoverage = billingSvc.getPrepaidCoverage(inv.customer_id);
+    if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
       await customerSvc.activateCustomer(inv.customer_id);
     }
 
@@ -5235,7 +5236,8 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
     }
 
     const freshCustomer = customerSvc.getAllCustomers().find(c => String(c.id) === String(req.params.id));
-    if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && freshCustomer.unpaid_count === 0) {
+    const prepaidCoverage = billingSvc.getPrepaidCoverage(req.params.id);
+    if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
       await customerSvc.activateCustomer(req.params.id);
     }
     if (req.session._msg && req.session._msg.type === 'success' && whatsappWarning) {
@@ -5484,7 +5486,8 @@ router.post('/billing/pay-bulk', requireAdminSession, express.urlencoded({ exten
     // Un-isolate logic
     if (customerId) {
       const freshCustomer = customerSvc.getAllCustomers().find(c => c.id === customerId);
-      if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && freshCustomer.unpaid_count === 0) {
+      const prepaidCoverage = billingSvc.getPrepaidCoverage(customerId);
+      if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
         await customerSvc.activateCustomer(customerId);
       }
     }
@@ -5556,8 +5559,8 @@ router.post('/billing/:id/pay', requireAdminSession, express.urlencoded({ extend
       }
     }
     if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-      const freshCustomer = customerSvc.getAllCustomers().find(c => c.id === inv.customer_id);
-      if (freshCustomer && freshCustomer.unpaid_count === 0) {
+      const prepaidCoverage = billingSvc.getPrepaidCoverage(inv.customer_id);
+      if (prepaidCoverage.covered) {
         await customerSvc.activateCustomer(inv.customer_id);
       }
     }

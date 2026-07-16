@@ -339,7 +339,8 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
 
       if (customerId) {
         const freshCustomer = customerSvc.getAllCustomers().find((c) => c.id === customerId);
-        if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && freshCustomer.unpaid_count === 0) {
+        const prepaidCoverage = billingSvc.getPrepaidCoverage(customerId);
+        if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
           await customerSvc.activateCustomer(customerId);
         }
       }
@@ -394,8 +395,8 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
         }
       }
       if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-        const freshCustomer = customerSvc.getAllCustomers().find((c) => c.id === inv.customer_id);
-        if (freshCustomer && freshCustomer.unpaid_count === 0) {
+        const prepaidCoverage = billingSvc.getPrepaidCoverage(inv.customer_id);
+        if (prepaidCoverage.covered) {
           await customerSvc.activateCustomer(inv.customer_id);
         }
       }

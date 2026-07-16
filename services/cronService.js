@@ -38,6 +38,12 @@ function getEffectiveCustomerBillingDay(rawDay, month, year) {
   return billingSvc.getEffectiveBillingDay(day, month, year);
 }
 
+function isCustomerInInstallationMonth(customer, month, year) {
+  const match = /^(\d{4})-(\d{2})-\d{2}/.exec(String(customer?.install_date || '').trim());
+  if (!match) return false;
+  return Number(match[1]) === Number(year) && Number(match[2]) === Number(month);
+}
+
 function startOfLocalDay(date = new Date()) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
@@ -235,7 +241,54 @@ async function syncUsageTotalsWithRetry(customerId, totalIn, totalOut, at, meta,
   throw lastError || new Error('sync usage failed');
 }
 
+async function repairPrepaidCoverageOnStartup() {
+  const now = new Date();
+  const customers = customerSvc.getAllCustomers();
+  let reactivatedCount = 0;
+  let voidedCount = 0;
+
+  for (const customer of customers) {
+    try {
+      const coverage = billingSvc.reconcilePrepaidCoverage(customer.id, now, 'Pemulihan prabayar');
+      voidedCount += Number(coverage.voided || 0);
+      const status = String(customer.status || '').trim().toLowerCase();
+      if (coverage.covered && ['suspended', 'inactive'].includes(status)) {
+        await customerSvc.activateCustomer(customer.id);
+        reactivatedCount++;
+      }
+    } catch (error) {
+      logger.error(`[CRON] Pemulihan prabayar ${customer.name} gagal: ${error.message}`);
+    }
+  }
+
+  if (reactivatedCount > 0 || voidedCount > 0) {
+    logger.info(
+      `[CRON] Pemulihan prabayar selesai. Aktif kembali: ${reactivatedCount}, tagihan lama ditutup: ${voidedCount}.`
+    );
+  }
+}
+
+function runMissingDueInvoiceCatchUp() {
+  try {
+    const catchUp = billingSvc.generateMissingDueInvoices();
+    logger.info(
+      `[CRON] Catch-up tagihan selesai: periode=${catchUp.periodMonth}/${catchUp.periodYear}, ` +
+      `sampai_tgl=${catchUp.dueThroughDay}, eligible=${catchUp.eligible}, dibuat=${catchUp.count}.`
+    );
+    return catchUp;
+  } catch (error) {
+    logger.error(`[CRON] Gagal catch-up tagihan yang terlewat: ${error.message}`);
+    return null;
+  }
+}
+
 function startCronJobs() {
+  setImmediate(() => {
+    repairPrepaidCoverageOnStartup().catch((error) => {
+      logger.error(`[CRON] Pemulihan prabayar saat startup gagal: ${error.message}`);
+    });
+  });
+
   try {
     const pruned = customerSvc.pruneOldPortalNotifications(30);
     if (Number(pruned?.changes || 0) > 0) {
@@ -282,6 +335,7 @@ function startCronJobs() {
   cron.schedule('30 6 * * *', () => {
     const leadDays = Math.max(0, Number(getSetting('auto_invoice_lead_days', 7) || 7) || 7);
     logger.info(`[CRON] Menjalankan generate tagihan otomatis H-${leadDays} sebelum jatuh tempo.`);
+    runMissingDueInvoiceCatchUp();
     try {
       const result = billingSvc.generateInvoicesDueInDays(leadDays);
       logger.info(
@@ -293,8 +347,14 @@ function startCronJobs() {
     }
   });
 
-  // 2. Isolir Otomatis setiap hari jam 07:00
-  cron.schedule('0 7 * * *', async () => {
+  // Retry ringan beberapa kali sehari jika jadwal pagi terlewat karena proses MikroTik sedang sibuk.
+  cron.schedule('25 9,12,15,18,21 * * *', () => {
+    logger.info('[CRON] Menjalankan retry catch-up tagihan yang terlewat.');
+    runMissingDueInvoiceCatchUp();
+  });
+
+  // 2. Isolir otomatis dengan beberapa jendela retry. Status suspended membuat proses ini idempoten.
+  cron.schedule('0 7,10,13,16,19,22 * * *', async () => {
     const now = new Date();
     const today = now.getDate();
     const month = now.getMonth() + 1;
@@ -304,8 +364,34 @@ function startCronJobs() {
     
     const customers = customerSvc.getAllCustomers();
     let isolatedCount = 0;
+    let reactivatedCount = 0;
+    let voidedCount = 0;
 
     for (const c of customers) {
+      try {
+        const prepaidCoverage = billingSvc.reconcilePrepaidCoverage(c.id, now, 'Cron prabayar');
+        voidedCount += Number(prepaidCoverage.voided || 0);
+
+        if (prepaidCoverage.covered) {
+          const customerStatus = String(c.status || '').trim().toLowerCase();
+          if (['suspended', 'inactive'].includes(customerStatus)) {
+            await customerSvc.activateCustomer(c.id);
+            reactivatedCount++;
+            logger.info(
+              `[CRON] Mengaktifkan kembali ${c.name}: periode ${prepaidCoverage.currentMonth}/${prepaidCoverage.currentYear} sudah terbayar.`
+            );
+          }
+          continue;
+        }
+      } catch (coverageError) {
+        logger.error(`[CRON] Gagal memeriksa cakupan prabayar ${c.name}: ${coverageError.message}`);
+        continue;
+      }
+
+      // Pelanggan baru mendapat masa aktif sampai bulan pemasangan selesai.
+      // Tagihan tetap boleh dibuat, tetapi auto-isolir baru berlaku mulai siklus bulan berikutnya.
+      if (isCustomerInInstallationMonth(c, month, year)) continue;
+
       // Cek apakah isolir otomatis aktif untuk user ini dan hari ini adalah tanggal isolirnya
       const customerIsolirDay = getEffectiveCustomerBillingDay(c.isolate_day, month, year);
       const isAutoIsolateEnabled = c.auto_isolate !== 0; // default aktif jika null/1
@@ -336,7 +422,9 @@ function startCronJobs() {
         }
       }
     }
-    logger.info(`[CRON] Selesai pengecekan isolir. Total ${isolatedCount} pelanggan baru di-isolir.`);
+    logger.info(
+      `[CRON] Selesai pengecekan isolir. Isolir baru: ${isolatedCount}, aktif kembali: ${reactivatedCount}, tagihan lama ditutup: ${voidedCount}.`
+    );
   });
 
   cron.schedule('0 9 * * *', async () => {

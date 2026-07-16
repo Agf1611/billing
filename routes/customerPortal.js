@@ -3451,8 +3451,8 @@ router.post('/payment/callback', express.json(), async (req, res) => {
       const firstInvoice = bulkInvoices[0];
       const customer = customerSvc.getCustomerById(firstInvoice.customer_id);
       if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-        const unpaidCount = billingSvc.getUnpaidInvoicesByCustomerId(customer.id).length;
-        if (unpaidCount === 0) {
+        const prepaidCoverage = billingSvc.getPrepaidCoverage(customer.id);
+        if (prepaidCoverage.covered) {
           logger.info(`[Webhook] Mengaktifkan kembali pelanggan ${customer.name} secara otomatis setelah bayar gabungan.`);
           await customerSvc.activateCustomer(customer.id);
         }
@@ -3517,8 +3517,8 @@ router.post('/payment/callback', express.json(), async (req, res) => {
       }
 
       if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-        const unpaidCount = billingSvc.getUnpaidInvoicesByCustomerId(customer.id).length;
-        if (unpaidCount === 0) {
+        const prepaidCoverage = billingSvc.getPrepaidCoverage(customer.id);
+        if (prepaidCoverage.covered) {
           logger.info(`[Webhook] Mengaktifkan kembali pelanggan ${customer.name} secara otomatis.`);
           await customerSvc.activateCustomer(customer.id);
         }

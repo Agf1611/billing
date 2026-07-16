@@ -1696,12 +1696,12 @@ export async function startWhatsAppBot(options = {}) {
             
             const customer = customerSvc.getCustomerById(targetInv.customer_id);
             if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-              const freshCustomer = customerSvc.getAllCustomers().find(c => c.id === targetInv.customer_id);
-              if (freshCustomer && freshCustomer.unpaid_count === 0) {
+              const prepaidCoverage = billingSvc.getPrepaidCoverage(targetInv.customer_id);
+              if (prepaidCoverage.covered) {
                 await customerSvc.activateCustomer(targetInv.customer_id);
                 await reply(`✅ Invoice *#${targetInvId}* LUNAS. Pelanggan *${targetInv.customer_name}* otomatis diaktifkan kembali.`);
               } else {
-                await reply(`✅ Invoice *#${targetInvId}* LUNAS. (Masih ada ${freshCustomer.unpaid_count} tagihan lain, isolir tetap aktif)`);
+                await reply(`✅ Invoice *#${targetInvId}* LUNAS. Periode berjalan belum terbayar, isolir tetap aktif.`);
               }
             } else {
               await reply(`✅ Invoice *#${targetInvId}* (a.n ${targetInv.customer_name}) berhasil ditandai LUNAS.`);
