@@ -9,6 +9,8 @@ const whatsappGateway = require('../services/whatsappGatewayService');
 const whatsappTemplateMedia = require('../services/whatsappTemplateMediaService');
 const packageChangeSvc = require('../services/packageChangeService');
 const mikrotikService = require('../services/mikrotikService');
+const voucherCodeSvc = require('../services/voucherCodeService');
+const { buildHotspotVoucherUser } = require('../services/mikhmonVoucherService');
 const customerDetailSvc = require('../services/customerDetailService');
 const { logger } = require('../config/logger');
 const ticketSvc = require('../services/ticketService');
@@ -451,13 +453,6 @@ function parseMikhmonOnLogin(script) {
 function normalizeBuyerPhone(input) {
   const digits = normalizePhoneDigits(input);
   return digits.length < 8 ? '' : digits;
-}
-
-function genRandomCode(length = 6) {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  for (let i = 0; i < length; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
 }
 
 function isEnabledFlag(v) {
@@ -3342,30 +3337,53 @@ router.post('/payment/callback', express.json(), async (req, res) => {
       if (String(fresh.status) === 'fulfilled' && fresh.voucher_code) return res.json({ success: true });
 
       try {
+        let profileOnLogin = '';
+        try {
+          const profiles = await mikrotikService.getHotspotUserProfiles(fresh.router_id ?? null);
+          const profile = (profiles || []).find((item) => String(item?.name || '') === String(fresh.profile_name || ''));
+          profileOnLogin = profile?.onLogin || profile?.['on-login'] || '';
+        } catch (profileError) {
+          logger.warn(`[Webhook] Gagal membaca on-login profile voucher ${fresh.profile_name}: ${profileError.message}`);
+        }
+
         let created = null;
         let attempt = 0;
         while (attempt < 10) {
           attempt++;
-          const code = genRandomCode(6);
+          const reservation = voucherCodeSvc.createReservedCode({
+            length: 6,
+            charset: 'mixed',
+            source: 'public-order-pending',
+            routerId: fresh.router_id ?? null
+          });
+          const code = reservation.code;
           const pass = code;
           const comment = `pub-${orderId}-${code}-${fresh.profile_name}`;
-          const userData = {
-            server: 'all',
-            name: code,
+          const userData = buildHotspotVoucherUser({
+            code,
             password: pass,
             profile: fresh.profile_name,
-            comment
-          };
-          if (fresh.validity) userData['limit-uptime'] = fresh.validity;
+            validity: fresh.validity,
+            trackingComment: comment,
+            onLogin: profileOnLogin,
+            mikhmonManaged: Boolean(parseMikhmonOnLogin(profileOnLogin)) || Boolean(fresh.validity)
+          });
 
           try {
             await mikrotikService.addHotspotUser(userData, fresh.router_id ?? null);
-            created = { code, pass, comment };
+            created = { code, pass, comment, reservation };
             break;
           } catch (e) {
             const msg = String(e?.message || e || '').toLowerCase();
             const isDup = msg.includes('already') || msg.includes('exist') || msg.includes('duplicate');
-            if (isDup) continue;
+            if (isDup) {
+              voucherCodeSvc.finalizeReservation(reservation, {
+                source: 'mikrotik-existing',
+                routerId: fresh.router_id ?? null
+              });
+              continue;
+            }
+            voucherCodeSvc.releaseReservation(reservation);
             throw e;
           }
         }
@@ -3381,6 +3399,11 @@ router.post('/payment/callback', express.json(), async (req, res) => {
               updated_at=CURRENT_TIMESTAMP
           WHERE id=?
         `).run(created.code, created.pass, created.comment, orderId);
+        voucherCodeSvc.finalizeReservation(created.reservation, {
+          source: 'public-order',
+          sourceId: orderId,
+          routerId: fresh.router_id ?? null
+        });
 
         if (settings.whatsapp_enabled) {
           try {

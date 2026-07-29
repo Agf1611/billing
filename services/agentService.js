@@ -2,6 +2,8 @@ const db = require('../config/database');
 const billingSvc = require('./billingService');
 const customerSvc = require('./customerService');
 const mikrotikSvc = require('./mikrotikService');
+const voucherCodeSvc = require('./voucherCodeService');
+const { buildHotspotVoucherUser } = require('./mikhmonVoucherService');
 const { hashPassword, validateNewPassword, verifyPassword } = require('../config/passwords');
 const {
   buildDynamicQrisPayload,
@@ -579,28 +581,6 @@ function parseMikhmonOnLogin(script) {
   return { validity, price };
 }
 
-function genCode(len, charset) {
-  const n = Math.max(4, Math.min(16, Number(len) || 6));
-  let chars = '0123456789';
-  if (charset === 'letters') chars = 'abcdefghjkmnpqrstuvwxyz';
-  else if (charset === 'mixed') chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < n; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
-  if (charset === 'numbers' && out[0] === '0') out = '1' + out.slice(1);
-  return out;
-}
-
-function genCodeExact(len, charset) {
-  const n = Math.max(1, Math.min(16, Number(len) || 6));
-  let chars = '0123456789';
-  if (charset === 'letters') chars = 'abcdefghjkmnpqrstuvwxyz';
-  else if (charset === 'mixed') chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < n; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
-  if (charset === 'numbers' && out[0] === '0') out = '1' + out.slice(1);
-  return out;
-}
-
 function hasPositiveUsageMetric(value) {
   if (value === null || value === undefined) return false;
   if (typeof value === 'number') return Number.isFinite(value) && value > 0;
@@ -653,10 +633,12 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
 
   let validity = String(price.validity || '').trim();
   let profileMeta = null;
+  let profileOnLogin = '';
   try {
     const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
     const prof = (profiles || []).find(p => p && p.name === profileName);
-    profileMeta = parseMikhmonOnLogin(prof?.onLogin || prof?.['on-login'] || '');
+    profileOnLogin = prof?.onLogin || prof?.['on-login'] || '';
+    profileMeta = parseMikhmonOnLogin(profileOnLogin);
     if (profileMeta?.validity) validity = profileMeta.validity;
   } catch (e) {}
 
@@ -667,20 +649,37 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   let attempt = 0;
   while (attempt < 10) {
     attempt++;
-    const code = genCode(length, charset);
-    const password = opts.mode === 'member' ? genCode(length, charset) : code;
+    const reservation = voucherCodeSvc.createReservedCode({
+      length,
+      charset,
+      source: 'agent-single',
+      routerId
+    });
+    const code = reservation.code;
+    const password = opts.mode === 'member' ? voucherCodeSvc.generateCode(length, charset) : code;
     const comment = `ag-${agent.username}-${code}-${profileName}`;
-    const userData = { server: 'all', name: code, password, profile: profileName, comment };
-    if (validity) userData['limit-uptime'] = validity;
+    const userData = buildHotspotVoucherUser({
+      code,
+      password,
+      profile: profileName,
+      validity,
+      trackingComment: comment,
+      onLogin: profileOnLogin,
+      mikhmonManaged: Boolean(profileMeta)
+    });
 
     try {
       await mikrotikSvc.addHotspotUser(userData, routerId);
-      created = { code, password, comment };
+      created = { code, password, comment, reservation };
       break;
     } catch (e) {
       const msg = String(e?.message || e || '').toLowerCase();
       const isDup = msg.includes('already') || msg.includes('exist') || msg.includes('duplicate');
-      if (isDup) continue;
+      if (isDup) {
+        voucherCodeSvc.finalizeReservation(reservation, { source: 'mikrotik-existing', routerId });
+        continue;
+      }
+      voucherCodeSvc.releaseReservation(reservation);
       throw e;
     }
   }
@@ -717,6 +716,12 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
       after,
       `Voucher hotspot ${profileName} (${price.router_name || 'router'})`
     );
+
+    voucherCodeSvc.finalizeReservation(created.reservation, {
+      source: 'agent-transaction',
+      sourceId: Number(ins.lastInsertRowid),
+      routerId
+    });
 
     return { id: Number(ins.lastInsertRowid), before, after };
   });
@@ -762,36 +767,55 @@ async function createVoucherBatchAsAgent(agentId, options = {}) {
   const routerId = price.router_id ?? null;
   const profileName = String(price.profile_name || '').trim();
   let validity = String(price.validity || '').trim();
+  let profileMeta = null;
+  let profileOnLogin = '';
   try {
     const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
     const prof = (profiles || []).find(p => p && p.name === profileName);
-    const meta = parseMikhmonOnLogin(prof?.onLogin || prof?.['on-login'] || '');
-    if (meta?.validity) validity = meta.validity;
+    profileOnLogin = prof?.onLogin || prof?.['on-login'] || '';
+    profileMeta = parseMikhmonOnLogin(profileOnLogin);
+    if (profileMeta?.validity) validity = profileMeta.validity;
   } catch (_error) {}
 
-  const existsCode = db.prepare('SELECT 1 FROM vouchers WHERE router_id IS ? AND code = ? LIMIT 1');
-  const localCodes = new Set();
   const successful = [];
   let attempts = 0;
   const maxAttempts = Math.max(30, qty * 8);
 
   while (successful.length < qty && attempts < maxAttempts) {
     attempts++;
-    const coreLen = codeLength - prefix.length;
-    const code = prefix + genCodeExact(coreLen, charset);
-    if (localCodes.has(code) || existsCode.get(routerId, code)) continue;
-    localCodes.add(code);
-    const password = mode === 'member' ? genCodeExact(coreLen, charset) : code;
+    const reservation = voucherCodeSvc.createReservedCode({
+      prefix,
+      length: codeLength,
+      charset,
+      source: 'agent-batch-pending',
+      routerId
+    });
+    const code = reservation.code;
+    const password = mode === 'member'
+      ? voucherCodeSvc.generateCode(Math.max(1, codeLength - prefix.length), charset)
+      : code;
     const comment = `ag-${agent.username}-${code}-${profileName}`;
-    const userData = { server: 'all', name: code, password, profile: profileName, comment };
-    if (validity) userData['limit-uptime'] = validity;
+    const userData = buildHotspotVoucherUser({
+      code,
+      password,
+      profile: profileName,
+      validity,
+      trackingComment: comment,
+      onLogin: profileOnLogin,
+      mikhmonManaged: Boolean(profileMeta)
+    });
 
     try {
       await mikrotikSvc.addHotspotUser(userData, routerId);
-      successful.push({ code, password, comment });
+      successful.push({ code, password, comment, reservation });
     } catch (e) {
       const msg = String(e?.message || e || '').toLowerCase();
       const isDup = msg.includes('already') || msg.includes('exist') || msg.includes('duplicate');
+      if (isDup) {
+        voucherCodeSvc.finalizeReservation(reservation, { source: 'mikrotik-existing', routerId });
+      } else {
+        voucherCodeSvc.releaseReservation(reservation);
+      }
       if (!isDup && successful.length === 0 && attempts >= Math.min(3, maxAttempts)) {
         throw e;
       }
@@ -840,7 +864,12 @@ async function createVoucherBatchAsAgent(agentId, options = {}) {
       VALUES (?, ?, ?, ?, ?, ?, 'created')
     `);
     for (const item of successful) {
-      insertVoucher.run(batchId, routerId, item.code, item.password, profileName, item.comment);
+      const inserted = insertVoucher.run(batchId, routerId, item.code, item.password, profileName, item.comment);
+      voucherCodeSvc.finalizeReservation(item.reservation, {
+        source: 'voucher',
+        sourceId: Number(inserted.lastInsertRowid),
+        routerId
+      });
     }
 
     const txRes = db.prepare(`

@@ -282,10 +282,38 @@ function runMissingDueInvoiceCatchUp() {
   }
 }
 
+async function runVoucherExpiryCleanup(source = 'cron') {
+  if (!getSetting('agent_voucher_cleanup_enabled', true)) return null;
+  if (agentVoucherCleanupRunning) return { skipped: true, reason: 'already_running' };
+
+  agentVoucherCleanupRunning = true;
+  try {
+    const result = await agentVoucherCleanupSvc.cleanupExpiredAgentVouchers({
+      limit: Number(getSetting('agent_voucher_cleanup_limit', 300) || 300)
+    });
+    if (result?.deleted || result?.usedMarked || result?.expired || result?.mikhmonCommentsRepaired) {
+      logger.info(
+        `[CRON] Cleanup voucher (${source}): checked=${result.checked || 0}, expired=${result.expired || 0}, ` +
+        `deleted=${result.deleted || 0}, usedMarked=${result.usedMarked || 0}, ` +
+        `mikhmonRepaired=${result.mikhmonCommentsRepaired || 0}, missing=${result.missing || 0}`
+      );
+    }
+    return result;
+  } catch (error) {
+    logger.error(`[CRON] Error cleanup voucher (${source}): ${error.message || error}`);
+    return { success: false, error: error.message || String(error) };
+  } finally {
+    agentVoucherCleanupRunning = false;
+  }
+}
+
 function startCronJobs() {
   setImmediate(() => {
     repairPrepaidCoverageOnStartup().catch((error) => {
       logger.error(`[CRON] Pemulihan prabayar saat startup gagal: ${error.message}`);
+    });
+    runVoucherExpiryCleanup('startup').catch((error) => {
+      logger.error(`[CRON] Cleanup voucher saat startup gagal: ${error.message}`);
     });
   });
 
@@ -790,29 +818,9 @@ function startCronJobs() {
     }
   });
 
-  // 9. Cleanup voucher agent expired - Setiap jam
-  cron.schedule('17 * * * *', async () => {
-    const enabled = getSetting('agent_voucher_cleanup_enabled', true);
-    if (!enabled) return;
-    if (agentVoucherCleanupRunning) {
-      logger.warn('[CRON] Cleanup voucher agent dilewati karena proses sebelumnya belum selesai.');
-      return;
-    }
-
-    agentVoucherCleanupRunning = true;
-    try {
-      const result = await agentVoucherCleanupSvc.cleanupExpiredAgentVouchers({
-        limit: Number(getSetting('agent_voucher_cleanup_limit', 120) || 120),
-        lookupTimeoutMs: Number(getSetting('agent_voucher_cleanup_lookup_timeout_ms', 2500) || 2500)
-      });
-      if (result?.deleted || result?.usedMarked || result?.expired) {
-        logger.info(`[CRON] Cleanup voucher agent selesai: checked=${result.checked || 0}, expired=${result.expired || 0}, deleted=${result.deleted || 0}, usedMarked=${result.usedMarked || 0}, missing=${result.missing || 0}`);
-      }
-    } catch (e) {
-      logger.error(`[CRON] Error cleanup voucher agent: ${e.message || e}`);
-    } finally {
-      agentVoucherCleanupRunning = false;
-    }
+  // 9. Cleanup voucher expired - audit cadangan setiap 12 jam
+  cron.schedule('0 */12 * * *', async () => {
+    await runVoucherExpiryCleanup('terjadwal');
   });
 
   logger.info('[CRON] Semua tugas penjadwalan telah aktif.');

@@ -400,6 +400,16 @@ db.exec(`
     UNIQUE(router_id, code)
   );
 
+  CREATE TABLE IF NOT EXISTS voucher_code_registry (
+    normalized_code TEXT PRIMARY KEY,
+    code TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'voucher',
+    source_id INTEGER,
+    router_id INTEGER REFERENCES routers(id) ON DELETE SET NULL,
+    reservation_key TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
   CREATE TABLE IF NOT EXISTS public_voucher_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     router_id INTEGER REFERENCES routers(id) ON DELETE SET NULL,
@@ -517,6 +527,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_voucher_batches_router ON voucher_batches(router_id);
   CREATE INDEX IF NOT EXISTS idx_vouchers_batch ON vouchers(batch_id);
   CREATE INDEX IF NOT EXISTS idx_vouchers_code ON vouchers(code);
+  CREATE INDEX IF NOT EXISTS idx_voucher_code_registry_source ON voucher_code_registry(source, source_id);
   CREATE INDEX IF NOT EXISTS idx_public_voucher_orders_status ON public_voucher_orders(status);
   CREATE INDEX IF NOT EXISTS idx_public_voucher_orders_created ON public_voucher_orders(created_at);
 
@@ -795,6 +806,26 @@ try { db.exec("ALTER TABLE voucher_batches ADD COLUMN mode TEXT DEFAULT 'voucher
 try { db.exec("ALTER TABLE voucher_batches ADD COLUMN charset TEXT DEFAULT 'numbers'"); } catch (e) {}
 try { db.exec("ALTER TABLE voucher_batches ADD COLUMN agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL"); } catch (e) {}
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_voucher_batches_agent ON voucher_batches(agent_id, id)"); } catch (e) {}
+try { db.exec("CREATE TABLE IF NOT EXISTS voucher_code_registry (normalized_code TEXT PRIMARY KEY, code TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'voucher', source_id INTEGER, router_id INTEGER REFERENCES routers(id) ON DELETE SET NULL, reservation_key TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_voucher_code_registry_source ON voucher_code_registry(source, source_id)"); } catch (e) {}
+try {
+  db.exec(`
+    INSERT OR IGNORE INTO voucher_code_registry (normalized_code, code, source, source_id, router_id, reservation_key)
+    SELECT lower(trim(code)), trim(code), 'voucher', id, router_id, 'legacy-voucher-' || id
+    FROM vouchers
+    WHERE trim(COALESCE(code, '')) <> '';
+
+    INSERT OR IGNORE INTO voucher_code_registry (normalized_code, code, source, source_id, router_id, reservation_key)
+    SELECT lower(trim(voucher_code)), trim(voucher_code), 'public-order', id, router_id, 'legacy-public-' || id
+    FROM public_voucher_orders
+    WHERE trim(COALESCE(voucher_code, '')) <> '';
+
+    INSERT OR IGNORE INTO voucher_code_registry (normalized_code, code, source, source_id, router_id, reservation_key)
+    SELECT lower(trim(voucher_code)), trim(voucher_code), 'agent-transaction', id, router_id, 'legacy-agent-' || id
+    FROM agent_transactions
+    WHERE trim(COALESCE(voucher_code, '')) <> '';
+  `);
+} catch (e) {}
 
 // Relasi notifikasi webhook → invoice (untuk audit)
 try { db.exec("ALTER TABLE webhook_payment_notifs ADD COLUMN matched_invoice_id INTEGER"); } catch (e) {}

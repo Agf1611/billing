@@ -23,6 +23,8 @@ const whatsappGateway = require('../services/whatsappGatewayService');
 const whatsappTemplateMedia = require('../services/whatsappTemplateMediaService');
 const isolationWhatsappNotificationSvc = require('../services/isolationWhatsappNotificationService');
 const mikrotikService = require('../services/mikrotikService');
+const voucherCodeSvc = require('../services/voucherCodeService');
+const { buildHotspotVoucherUser } = require('../services/mikhmonVoucherService');
 const monitoringCollectorSvc = require('../services/monitoringCollectorService');
 const massOutageSvc = require('../services/massOutageService');
 const adminSvc = require('../services/adminService');
@@ -2527,26 +2529,21 @@ async function getExistingPppoeSecretByUsername(username, routerId = null) {
   }
 }
 
-function genCode(len, charset) {
-  const n = Math.max(4, Math.min(16, Number(len) || 6));
-  let chars = '0123456789';
-  if (charset === 'letters') chars = 'abcdefghjkmnpqrstuvwxyz';
-  else if (charset === 'mixed') chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < n; i++) {
-    out += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  // Avoid starting with 0 if it's only numbers
-  if (charset === 'numbers' && out[0] === '0') out = '1' + out.slice(1);
-  return out;
-}
-
 async function createVoucherBatchAsync(batchId) {
   const batch = db.prepare('SELECT * FROM voucher_batches WHERE id = ?').get(batchId);
   if (!batch) return;
 
   const routerId = batch.router_id ?? null;
   const vouchers = db.prepare('SELECT id, code, profile_name FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
+  let profileOnLogin = '';
+  try {
+    const profiles = await mikrotikService.getHotspotUserProfiles(routerId);
+    const profile = (profiles || []).find((item) => String(item?.name || '') === String(batch.profile_name || ''));
+    profileOnLogin = profile?.onLogin || profile?.['on-login'] || '';
+  } catch (error) {
+    logger.warn(`Gagal membaca on-login profile voucher ${batch.profile_name}: ${error.message}`);
+  }
+  const mikhmonManaged = Boolean(parseMikhmonOnLogin(profileOnLogin)) || Boolean(batch.validity);
 
   const updateVoucher = db.prepare('UPDATE vouchers SET code=?, password=?, comment=?, status=?, created_at=created_at WHERE id=?');
   const markVoucherCreated = db.prepare('UPDATE vouchers SET status=? WHERE id=?');
@@ -2558,15 +2555,24 @@ async function createVoucherBatchAsync(batchId) {
 
   const makeUniqueCode = () => {
     const prefix = String(batch.prefix || '').trim();
-    const coreLen = Math.max(4, Math.min(16, (Number(batch.code_length) || 6) - prefix.length));
-    const userCode = prefix + genCode(coreLen, batch.charset || 'numbers');
+    const reservation = voucherCodeSvc.createReservedCode({
+      prefix,
+      length: Number(batch.code_length) || 6,
+      charset: batch.charset || 'numbers',
+      source: 'admin-batch-replacement',
+      routerId
+    });
+    const userCode = reservation.code;
     
     let passCode = userCode;
     if (batch.mode === 'member') {
-      passCode = genCode(coreLen, batch.charset || 'numbers');
+      passCode = voucherCodeSvc.generateCode(
+        Math.max(1, (Number(batch.code_length) || 6) - prefix.length),
+        batch.charset || 'numbers'
+      );
     }
     
-    return { userCode, passCode };
+    return { userCode, passCode, reservation };
   };
 
   const poolLimit = 8;
@@ -2587,19 +2593,25 @@ async function createVoucherBatchAsync(batchId) {
 
         try {
           const comment = `vc-${generated.userCode}-${batch.profile_name}`;
-          const userData = {
-            server: 'all',
-            name: generated.userCode,
+          const userData = buildHotspotVoucherUser({
+            code: generated.userCode,
             password: generated.passCode,
             profile: batch.profile_name,
-            comment
-          };
-          if (batch.validity) userData['limit-uptime'] = batch.validity;
+            validity: batch.validity,
+            trackingComment: comment,
+            onLogin: profileOnLogin,
+            mikhmonManaged
+          });
 
           await mikrotikService.addHotspotUser(userData, routerId);
 
           if (generated.userCode !== current.code || generated.passCode !== current.password) {
             updateVoucher.run(generated.userCode, generated.passCode, comment, 'created', current.id);
+            voucherCodeSvc.finalizeReservation(generated.reservation, {
+              source: 'voucher',
+              sourceId: current.id,
+              routerId
+            });
           } else {
             markVoucherCreated.run('created', current.id);
           }
@@ -2609,15 +2621,20 @@ async function createVoucherBatchAsync(batchId) {
           const msg = String(e?.message || e || '');
           const isDup = msg.toLowerCase().includes('already') || msg.toLowerCase().includes('exist') || msg.toLowerCase().includes('duplicate');
           if (isDup) {
+            if (generated.reservation) {
+              voucherCodeSvc.finalizeReservation(generated.reservation, { source: 'mikrotik-existing', routerId });
+            }
             generated = makeUniqueCode();
             continue;
           }
+          if (generated.reservation) voucherCodeSvc.releaseReservation(generated.reservation);
           markVoucherCreated.run('failed', current.id);
           incFailed.run(batchId);
           break;
         }
       }
       if (attempt >= 10) {
+        if (generated?.reservation) voucherCodeSvc.releaseReservation(generated.reservation);
         markVoucherCreated.run('failed', current.id);
         incFailed.run(batchId);
       }
@@ -8719,30 +8736,36 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       VALUES (?, ?, ?, ?, ?, ?, 'pending')
     `);
 
-    const exists = db.prepare('SELECT 1 FROM vouchers WHERE router_id IS ? AND code = ? LIMIT 1');
-    const codes = new Set();
     const makeCode = () => {
-      const coreLen = Math.max(4, Math.min(16, codeLength - prefix.length));
-      const userCode = prefix + genCode(coreLen, charset);
+      const reservation = voucherCodeSvc.createReservedCode({
+        prefix,
+        length: codeLength,
+        charset,
+        source: 'admin-batch-pending',
+        routerId
+      });
+      const userCode = reservation.code;
       let passCode = userCode;
       if (mode === 'member') {
-        passCode = genCode(coreLen, charset);
+        passCode = voucherCodeSvc.generateCode(Math.max(1, codeLength - prefix.length), charset);
       }
-      return { userCode, passCode };
+      return { userCode, passCode, reservation };
     };
 
     const initialVouchers = [];
     while (initialVouchers.length < qty) {
       const generated = makeCode();
-      if (codes.has(generated.userCode)) continue;
-      if (exists.get(routerId, generated.userCode)) continue;
-      codes.add(generated.userCode);
       initialVouchers.push(generated);
     }
 
     const tx = db.transaction((items) => {
       for (const c of items) {
-        insertVoucher.run(batchId, routerId, c.userCode, c.passCode, profileName, `vc-${c.userCode}-${profileName}`);
+        const inserted = insertVoucher.run(batchId, routerId, c.userCode, c.passCode, profileName, `vc-${c.userCode}-${profileName}`);
+        voucherCodeSvc.finalizeReservation(c.reservation, {
+          source: 'voucher',
+          sourceId: Number(inserted.lastInsertRowid),
+          routerId
+        });
       }
     });
     tx(initialVouchers);

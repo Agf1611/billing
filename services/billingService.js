@@ -23,6 +23,12 @@ function parseInstallYMD(installDate) {
   return { y, m: mo, d };
 }
 
+function isCustomerInstalledInPeriod(customer, periodMonth, periodYear) {
+  const installed = parseInstallYMD(String(customer?.install_date || ''));
+  if (!installed) return false;
+  return installed.y === Number(periodYear) && installed.m === Number(periodMonth);
+}
+
 function normalizeBillingAnchorDay(day, fallback = 10) {
   const n = parseInt(day, 10);
   if (!Number.isFinite(n)) return fallback;
@@ -353,6 +359,7 @@ function generateMonthlyInvoices(month, year) {
   const run = db.transaction(() => {
     for (const c of customers) {
       if (existingIds.has(c.id)) continue;
+      if (isCustomerInstalledInPeriod(c, month, year)) continue;
       const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(c.package_id);
       if (!pkg) continue;
       const { amount, bumpPromo: bump, notesAuto } = computeInvoiceAmountAndMeta(c, pkg, month, year);
@@ -393,6 +400,7 @@ function generateInvoicesDueInDays(leadDays = 7, fromDate = new Date()) {
   const run = db.transaction(() => {
     for (const c of customers) {
       if (existingIds.has(c.id)) continue;
+      if (isCustomerInstalledInPeriod(c, periodMonth, periodYear)) continue;
       const customerDueDay = resolveInvoiceDueDay(c, periodMonth, periodYear);
       if (customerDueDay !== targetDueDay) continue;
 
@@ -444,6 +452,7 @@ function generateMissingDueInvoices(fromDate = new Date()) {
   const run = db.transaction(() => {
     for (const customer of customers) {
       if (existingIds.has(Number(customer.id))) continue;
+      if (isCustomerInstalledInPeriod(customer, periodMonth, periodYear)) continue;
       const customerDueDay = resolveInvoiceDueDay(customer, periodMonth, periodYear);
       if (customerDueDay > dueThroughDay) continue;
 

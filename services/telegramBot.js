@@ -5,6 +5,8 @@ const { logger } = require('../config/logger');
 const customerSvc = require('./customerService');
 const billingSvc = require('./billingService');
 const mikrotikSvc = require('./mikrotikService');
+const voucherCodeSvc = require('./voucherCodeService');
+const { buildHotspotVoucherUser } = require('./mikhmonVoucherService');
 const ticketSvc = require('./ticketService');
 const fs = require('fs');
 const path = require('path');
@@ -12,6 +14,44 @@ const path = require('path');
 let bot = null;
 const pendingTicketReplies = new Map();
 const PENDING_TICKET_REPLY_TTL_MS = 10 * 60 * 1000;
+
+async function createTelegramHotspotVoucher({ profile, validity, trackingComment, source }) {
+  const profileName = String(profile?.name || '').trim();
+  const onLogin = profile?.onLogin || profile?.['on-login'] || '';
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const reservation = voucherCodeSvc.createReservedCode({
+      length: 6,
+      charset: 'numbers',
+      source
+    });
+    const code = reservation.code;
+
+    try {
+      await mikrotikSvc.addHotspotUser(buildHotspotVoucherUser({
+        code,
+        password: code,
+        profile: profileName,
+        validity,
+        trackingComment: typeof trackingComment === 'function' ? trackingComment(code) : trackingComment,
+        onLogin
+      }));
+      voucherCodeSvc.finalizeReservation(reservation, { source });
+      return code;
+    } catch (error) {
+      const message = String(error?.message || error || '').toLowerCase();
+      const duplicate = message.includes('already') || message.includes('exist') || message.includes('duplicate');
+      if (duplicate) {
+        voucherCodeSvc.finalizeReservation(reservation, { source: 'mikrotik-existing' });
+        continue;
+      }
+      voucherCodeSvc.releaseReservation(reservation);
+      throw error;
+    }
+  }
+
+  throw new Error('Gagal membuat kode voucher unik');
+}
 
 function escapeHtml(value) {
   return String(value || '')
@@ -779,15 +819,11 @@ function initTelegram() {
         const meta = parseMikhmon(profile.onLogin);
         if (!meta) throw new Error('Data harga/durasi profil tidak ditemukan (Format Mikhmon)');
 
-        const pin = Math.floor(1000 + Math.random() * 9000).toString();
-        
-        await mikrotikSvc.addHotspotUser({
-          server: 'all',
-          name: pin,
-          password: pin,
-          profile: profileName,
-          'limit-uptime': meta.validity,
-          comment: `vc-${pin}-${profileName}`
+        const pin = await createTelegramHotspotVoucher({
+          profile,
+          validity: meta.validity,
+          trackingComment: (code) => `vc-${code}-${profileName}`,
+          source: 'telegram-voucher'
         });
         
         let res = `*🎫 VOUCHER BERHASIL (INSTAN)*\n\n`;
@@ -811,9 +847,14 @@ function initTelegram() {
     if (!isAdmin(msg)) return;
     const [_, profile, limit, comment] = match;
     try {
-      const pin = Math.floor(1000 + Math.random() * 9000).toString();
-      await mikrotikSvc.addHotspotUser({
-        server: 'all', name: pin, password: pin, profile, 'limit-uptime': limit, comment
+      const profiles = await mikrotikSvc.getHotspotUserProfiles();
+      const selectedProfile = (profiles || []).find((item) => String(item?.name || '') === String(profile || ''));
+      if (!selectedProfile) throw new Error('Profil tidak ditemukan');
+      const pin = await createTelegramHotspotVoucher({
+        profile: selectedProfile,
+        validity: limit,
+        trackingComment: comment,
+        source: 'telegram-voucher-command'
       });
       bot.sendMessage(msg.chat.id, `*🎫 VOUCHER BERHASIL*\n\n🎫 KODE VOUCHER: \`${pin}\`\n📦 Paket: ${profile}\n⏳ Limit: ${limit}`, { parse_mode: 'Markdown' });
     } catch (e) {

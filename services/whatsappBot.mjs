@@ -15,6 +15,11 @@ const billingSvc = require('./billingService.js');
 const mikrotikSvc = require('./mikrotikService.js');
 const customerSvc = require('./customerService.js');
 const agentSvc = require('./agentService.js');
+const voucherCodeSvc = require('./voucherCodeService.js');
+const {
+  buildHotspotVoucherUser,
+  parseMikhmonVoucherMeta
+} = require('./mikhmonVoucherService.js');
 const isolationWhatsappNotificationSvc = require('./isolationWhatsappNotificationService.js');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1620,7 +1625,20 @@ export async function startWhatsAppBot(options = {}) {
         if (parsed.admin && parsed.cmd === 'addhotspot') {
           try {
             const [user, pass, profile] = parsed.args;
-            await mikrotikSvc.addHotspotUser({ name: user, password: pass, profile });
+            const reservation = voucherCodeSvc.reserveCode(user, { source: 'whatsapp-hotspot' });
+            if (!reservation) return await reply(`Kode Hotspot *${user}* sudah pernah digunakan.`);
+            try {
+              await mikrotikSvc.addHotspotUser({ name: user, password: pass, profile });
+              voucherCodeSvc.finalizeReservation(reservation, { source: 'whatsapp-hotspot' });
+            } catch (error) {
+              const message = String(error?.message || error || '').toLowerCase();
+              if (message.includes('already') || message.includes('exist') || message.includes('duplicate')) {
+                voucherCodeSvc.finalizeReservation(reservation, { source: 'mikrotik-existing' });
+              } else {
+                voucherCodeSvc.releaseReservation(reservation);
+              }
+              throw error;
+            }
             await reply(`✅ Hotspot User *${user}* berhasil ditambahkan.`);
           } catch (e) {
             await reply('❌ Gagal tambah Hotspot: ' + e.message);
@@ -1631,18 +1649,38 @@ export async function startWhatsAppBot(options = {}) {
         if (parsed.admin && parsed.cmd === 'vcr') {
           try {
             const [code, profile] = parsed.args;
+            const reservation = voucherCodeSvc.reserveCode(code, { source: 'whatsapp-voucher' });
+            if (!reservation) return await reply(`Kode Voucher *${code}* sudah pernah digunakan.`);
             const now = new Date();
             const dateStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
             const comment = `vc ${code} ${dateStr}`;
+            const profiles = await mikrotikSvc.getHotspotUserProfiles();
+            const selectedProfile = (profiles || []).find((item) => String(item?.name || '') === String(profile || ''));
+            const onLogin = selectedProfile?.onLogin || selectedProfile?.['on-login'] || '';
+            const profileMeta = parseMikhmonVoucherMeta(onLogin);
             
-            await mikrotikSvc.addHotspotUser({ 
-              name: code, 
-              password: code, 
-              profile: profile,
-              comment: comment
-            });
+            try {
+              await mikrotikSvc.addHotspotUser(buildHotspotVoucherUser({
+                code,
+                password: code,
+                profile,
+                validity: profileMeta?.validity || '',
+                trackingComment: comment,
+                onLogin,
+                mikhmonManaged: Boolean(profileMeta)
+              }));
+              voucherCodeSvc.finalizeReservation(reservation, { source: 'whatsapp-voucher' });
+            } catch (error) {
+              const message = String(error?.message || error || '').toLowerCase();
+              if (message.includes('already') || message.includes('exist') || message.includes('duplicate')) {
+                voucherCodeSvc.finalizeReservation(reservation, { source: 'mikrotik-existing' });
+              } else {
+                voucherCodeSvc.releaseReservation(reservation);
+              }
+              throw error;
+            }
             
-            await reply(`✅ Voucher Hotspot *${code}* berhasil dibuat.\n\n👤 User: *${code}*\n🔑 Pass: *${code}*\n🏷️ Profile: *${profile}*\n📝 Comment: *${comment}*`);
+            await reply(`✅ Voucher Hotspot *${code}* berhasil dibuat.\n\n👤 User: *${code}*\n🔑 Pass: *${code}*\n🏷️ Profile: *${profile}*`);
           } catch (e) {
             await reply('❌ Gagal buat voucher: ' + e.message);
           }
