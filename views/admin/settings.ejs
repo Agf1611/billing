@@ -694,6 +694,46 @@
           </div>
 
           <div class="settings-subcard" style="margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel-2)">
+            <div style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:12px">FreeRADIUS REST Bridge</div>
+            <div class="form-row">
+              <div class="fg">
+                <label class="fl">Status</label>
+                <select class="fs" name="freeradius_enabled">
+                  <option value="false" <%= !settings.freeradius_enabled ? 'selected' : '' %>>Nonaktif</option>
+                  <option value="true" <%= settings.freeradius_enabled ? 'selected' : '' %>>Aktif</option>
+                </select>
+              </div>
+              <div class="fg">
+                <label class="fl">Bridge URL</label>
+                <input class="fc" name="freeradius_bridge_url" value="<%= settings.freeradius_bridge_url || '' %>" placeholder="https://radius-bridge.example.com">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="fg">
+                <label class="fl">API Key</label>
+                <div class="secret-field">
+                  <input class="fc" type="password" name="freeradius_api_key" value="<%= settings.freeradius_api_key || '' %>">
+                  <button type="button" class="secret-toggle" data-secret-toggle aria-label="Lihat API key"><i class="bi bi-eye"></i></button>
+                </div>
+              </div>
+              <div class="fg">
+                <label class="fl">Timeout (ms)</label>
+                <input class="fc" type="number" min="1500" max="30000" name="freeradius_timeout_ms" value="<%= settings.freeradius_timeout_ms || 7000 %>">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="fg">
+                <label class="fl">Health Path</label>
+                <input class="fc" name="freeradius_health_path" value="<%= settings.freeradius_health_path || '/health' %>">
+              </div>
+              <div class="fg">
+                <label class="fl">Sync Path</label>
+                <input class="fc" name="freeradius_sync_path" value="<%= settings.freeradius_sync_path || '/api/customers/sync' %>">
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-subcard" style="margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel-2)">
             <div style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:12px">Default Bootstrap TR-069</div>
             <div class="fg">
               <label class="fl">ACS URL untuk modem</label>

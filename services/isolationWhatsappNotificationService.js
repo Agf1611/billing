@@ -1,8 +1,8 @@
 const { getSetting } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const billingSvc = require('./billingService');
-const whatsappGateway = require('./whatsappGatewayService');
 const whatsappTemplateMedia = require('./whatsappTemplateMediaService');
+const notificationQueue = require('./notificationQueueService');
 const {
   buildCustomerCheckBillingLink,
   buildCustomerInvoiceCheckBillingLink,
@@ -94,19 +94,25 @@ async function sendIsolationNotification(customer, invoices = [], options = {}) 
   try {
     if (!getSetting('whatsapp_enabled', false)) return false;
     if (!customer || !customer.phone) return false;
-    const ready = await whatsappGateway.ensureReady(Number(options.readyTimeoutMs || 15000) || 15000);
-    if (!ready) {
-      logger.warn(`[IsolationWA] Gateway WhatsApp belum siap untuk pelanggan ${customer.id || customer.name || '-'}.`);
-      return false;
-    }
     const baseUrl = String(options.baseUrl || resolveAppBaseUrl() || '').trim();
     const invoiceRows = normalizeInvoiceList(customer, invoices, options.now || new Date());
     const message = buildIsolationMessage(customer, invoiceRows, { ...options, baseUrl });
-    const sent = await whatsappTemplateMedia.sendTemplateMessage(customer.phone, message, 'isolation', { ...options, baseUrl });
-    if (!sent) {
-      logger.warn(`[IsolationWA] WhatsApp isolir pelanggan ${customer.id || customer.name || '-'} tidak terkirim.`);
+    if (options.immediate === true) {
+      return Boolean(await whatsappTemplateMedia.sendTemplateMessage(customer.phone, message, 'isolation', { ...options, baseUrl }));
     }
-    return Boolean(sent);
+    const invoiceKey = invoiceRows.map((invoice) => Number(invoice.id || 0)).filter(Boolean).join('-') || 'none';
+    const job = notificationQueue.enqueueWhatsappTemplate(
+      customer.phone,
+      message,
+      'isolation',
+      { baseUrl },
+      {
+        dedupeKey: `isolation-whatsapp:customer:${Number(customer.id || 0) || 'unknown'}:invoices:${invoiceKey}`,
+        priority: 10,
+        maxAttempts: 5
+      }
+    );
+    return Boolean(job?.id);
   } catch (error) {
     logger.warn(`[IsolationWA] Gagal kirim WhatsApp isolir pelanggan ${customer?.id || customer?.name || '-'}: ${error.message || String(error)}`);
     return false;

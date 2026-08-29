@@ -55,6 +55,9 @@ const cashLedgerSvc = require('../services/cashLedgerService');
 const accountingAttachmentSvc = require('../services/accountingAttachmentService');
 const auditSvc = require('../services/auditTrailService');
 const diagnosticsSvc = require('../services/diagnosticsService');
+const nocMonitoringSvc = require('../services/nocMonitoringService');
+const notificationQueueSvc = require('../services/notificationQueueService');
+const networkIntegrationSvc = require('../services/networkIntegrationService');
 const employeeLocationSvc = require('../services/employeeLocationService');
 const axios = require('axios');
 const crypto = require('crypto');
@@ -2410,7 +2413,10 @@ function queuePm2Restart(processName, repoRoot) {
 function runProjectValidation(repoRoot) {
   const checks = [
     { label: 'node scripts/check-syntax.js', cmd: 'node', args: ['scripts/check-syntax.js'] },
-    { label: 'node scripts/smoke-render.js', cmd: 'node', args: ['scripts/smoke-render.js'] }
+    { label: 'node scripts/smoke-render.js', cmd: 'node', args: ['scripts/smoke-render.js'] },
+    { label: 'node scripts/test-billing-regression.js', cmd: 'node', args: ['scripts/test-billing-regression.js'] },
+    { label: 'node scripts/migration-status.js', cmd: 'node', args: ['scripts/migration-status.js'] },
+    { label: 'node scripts/smoke-core.js', cmd: 'node', args: ['scripts/smoke-core.js'] }
   ];
   return checks.map((check) => ({
     ...check,
@@ -4600,7 +4606,12 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
     req.body.house_photo_url = housePhotoUrl;
     req.body.ktp_photo_url = ktpPhotoUrl;
     const syncWarnings = [];
-    if (req.body.connection_type !== 'static' && req.body.pppoe_username) {
+    if (String(req.body.connection_type || '') === 'pppoe_radius' && req.body.pppoe_username) {
+      const username = String(req.body.pppoe_username || '').trim();
+      const existing = db.prepare('SELECT id, name FROM customers WHERE pppoe_username = ? LIMIT 1').get(username);
+      if (existing) throw new Error(`Username FreeRADIUS sudah dipakai pelanggan lain: ${existing.name}`);
+    }
+    if (String(req.body.connection_type || 'pppoe') === 'pppoe' && req.body.pppoe_username) {
       const routerId = req.body.router_id ? Number(req.body.router_id) : null;
       const username = String(req.body.pppoe_username || '').trim();
       const shouldCreateSecret = isTruthyFormValue(req.body.create_pppoe_secret);
@@ -4654,7 +4665,7 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
     const createdCustomer = customerSvc.getCustomerById(createResult.lastInsertRowid);
     
     // Sync to MikroTik if username provided
-    if (req.body.connection_type !== 'static' && req.body.pppoe_username) {
+    if (String(req.body.connection_type || 'pppoe') === 'pppoe' && req.body.pppoe_username) {
       const desiredProfile = resolveCustomerPppoeProfile(
         req.body.package_id,
         req.body.status,
@@ -4676,6 +4687,15 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
           console.error('Mikrotik sync error (create):', mErr);
           syncWarnings.push(`Profil PPPoE belum berhasil disinkronkan: ${mErr.message}`);
         }
+      }
+    }
+
+    if (createdCustomer && networkIntegrationSvc.isRadiusCustomer(createdCustomer)) {
+      try {
+        const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(createdCustomer, 'create');
+        if (!radiusResult.ok) syncWarnings.push(radiusResult.message || 'FreeRADIUS belum tersinkron');
+      } catch (radiusError) {
+        syncWarnings.push(`FreeRADIUS belum berhasil disinkronkan: ${radiusError.message}`);
       }
     }
 
@@ -4705,6 +4725,7 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
 
 router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, upload.fields(CUSTOMER_IMAGE_UPLOAD_FIELDS), async (req, res) => {
   const createdUploadUrls = [];
+  const syncWarnings = [];
   let customerUpdated = false;
   try {
     const previousCustomer = customerSvc.getCustomerById(req.params.id) || {};
@@ -4721,7 +4742,12 @@ router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, uploa
       req.body.ktp_photo_url = await persistCustomerUpload(ktpPhotoFile, 'admin-ktp-photo');
       if (req.body.ktp_photo_url) createdUploadUrls.push(req.body.ktp_photo_url);
     }
-    if (req.body.connection_type !== 'static' && req.body.pppoe_username) {
+    if (String(req.body.connection_type || '') === 'pppoe_radius' && req.body.pppoe_username) {
+      const username = String(req.body.pppoe_username || '').trim();
+      const existing = db.prepare('SELECT id, name FROM customers WHERE pppoe_username = ? AND id != ? LIMIT 1').get(username, Number(req.params.id));
+      if (existing) throw new Error(`Username FreeRADIUS sudah dipakai pelanggan lain: ${existing.name}`);
+    }
+    if (String(req.body.connection_type || 'pppoe') === 'pppoe' && req.body.pppoe_username) {
       const customerId = Number(req.params.id);
       const routerId = req.body.router_id ? Number(req.body.router_id) : null;
       const username = String(req.body.pppoe_username || '').trim();
@@ -4753,7 +4779,7 @@ router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, uploa
     }
     
     // Sync to MikroTik if username provided
-    if (req.body.connection_type !== 'static' && req.body.pppoe_username) {
+    if (String(req.body.connection_type || 'pppoe') === 'pppoe' && req.body.pppoe_username) {
       const desiredProfile = resolveCustomerPppoeProfile(
         req.body.package_id,
         req.body.status,
@@ -4774,7 +4800,18 @@ router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, uploa
       }
     }
 
-    req.session._msg = { type: 'success', text: 'Data pelanggan berhasil diperbarui.' };
+    const updatedCustomer = customerSvc.getCustomerById(req.params.id);
+    if (updatedCustomer && networkIntegrationSvc.isRadiusCustomer(updatedCustomer)) {
+      try {
+        const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(updatedCustomer, 'update');
+        if (!radiusResult.ok) syncWarnings.push(radiusResult.message || 'FreeRADIUS belum tersinkron');
+      } catch (radiusError) {
+        syncWarnings.push(`FreeRADIUS belum berhasil disinkronkan: ${radiusError.message}`);
+      }
+    }
+
+    const warningText = syncWarnings.length ? ` Catatan: ${syncWarnings.join(' | ')}` : '';
+    req.session._msg = { type: 'success', text: `Data pelanggan berhasil diperbarui.${warningText}` };
   } catch (e) {
     if (!customerUpdated) {
       for (const uploadedUrl of createdUploadUrls) {
@@ -4785,6 +4822,29 @@ router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, uploa
     req.session._msg = { type: 'error', text: 'Gagal memperbarui: ' + e.message };
   }
   res.redirect('/admin/customers');
+});
+
+router.post('/customers/:id/network-sync', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    const customer = customerSvc.getCustomerById(req.params.id);
+    if (!customer) throw new Error('Pelanggan tidak ditemukan');
+    const provider = String(req.body.provider || 'auto').trim().toLowerCase();
+    const messages = [];
+
+    if ((provider === 'auto' || provider === 'freeradius') && networkIntegrationSvc.isRadiusCustomer(customer)) {
+      const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(customer, 'manual_sync');
+      messages.push(radiusResult.ok ? 'FreeRADIUS tersinkron' : radiusResult.message);
+    }
+    if ((provider === 'auto' || provider === 'genieacs') && (customer.genieacs_tag || customer.pppoe_username)) {
+      const genieResult = await networkIntegrationSvc.syncGenieAcsCustomer(customer, 'manual_refresh');
+      messages.push(genieResult.message || 'GenieACS diperbarui');
+    }
+    if (!messages.length) throw new Error('Tidak ada integrasi jaringan yang sesuai untuk pelanggan ini');
+    req.session._msg = { type: 'success', text: `${customer.name}: ${messages.join(' | ')}.` };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Sinkron jaringan gagal: ${error.message}` };
+  }
+  return redirectBack(res, '/admin/customers');
 });
 
 router.post('/customers/:id/delete', requireAdminSession, restrictToAdmin, async (req, res) => {
@@ -5336,7 +5396,8 @@ registerCustomerRoutes(router, {
   sendPaidWhatsappNotification,
   usageSvc,
   isPushConfigured,
-  sendPushToCustomer
+  sendPushToCustomer,
+  networkIntegrationSvc
 });
 /*
 router.get('/billing', requireAdminSession, (req, res) => {
@@ -6409,6 +6470,7 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
   const detailSection = String(req.query.detail_section || '').trim().toLowerCase();
   const detailBucket = String(req.query.detail_bucket || '').trim().toLowerCase();
   const cashHolder = String(req.query.cash_holder || '').trim().toLowerCase();
+  const requestedSettlementSource = String(req.query.settle_from || '').trim().toLowerCase();
   const requestedView = String(req.query.view || '').trim().toLowerCase();
   const allowedViews = new Set(['summary', 'ledger', 'staff-cash', 'settlements', 'role-payments']);
   const view = allowedViews.has(requestedView) ? requestedView : 'summary';
@@ -6447,6 +6509,10 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
   const settlementSourceOptions = cashLedgerSvc
     .listManagedCashHolders({ includeInactive: true })
     .filter((item) => item.role !== 'admin');
+  const settlementSourceKey = settlementSourceOptions.reduce((selected, item) => {
+    const key = `${String(item.role || '').trim().toLowerCase()}:${item.entityId == null ? 'null' : Number(item.entityId)}`;
+    return !selected && key === requestedSettlementSource ? key : selected;
+  }, '');
   const totalEntries = bookkeepingSvc.countEntries({
     type,
     category,
@@ -6485,6 +6551,7 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
     cashHolderTransactions,
     cashLedger,
     settlementSourceOptions,
+    settlementSourceKey,
     entries,
     totalEntries,
     currentPage,
@@ -6643,7 +6710,12 @@ router.post('/bookkeeping/settlements', requireAdminSession, restrictToAdmin, ex
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal mencatat setoran: ' + (e.message || String(e)) };
   }
-  return res.redirect(`/admin/bookkeeping?month=${month}&year=${year}`);
+  const fromRole = String(req.body.from_role || '').trim().toLowerCase();
+  const fromEntityId = String(req.body.from_entity_id || '').trim();
+  const sourceKey = fromRole && fromEntityId ? `${fromRole}:${fromEntityId}` : '';
+  const params = new URLSearchParams({ month: String(month), year: String(year), view: 'settlements' });
+  if (sourceKey) params.set('settle_from', sourceKey);
+  return res.redirect(`/admin/bookkeeping?${params.toString()}#bk-settlement-form`);
 });
 
 router.get('/bookkeeping/export', requireAdminSession, (req, res) => {
@@ -6838,7 +6910,8 @@ router.get('/settings', requireAdminSession, (req, res) => {
     'mikrotik_user',
     'mikrotik_password',
     'genieacs_username',
-    'genieacs_password'
+    'genieacs_password',
+    'freeradius_api_key'
   ].forEach((field) => {
     const nextValue = mergedSettings[field];
     if (nextValue === undefined || nextValue === null || String(nextValue).trim() === '') {
@@ -7343,6 +7416,16 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
       'genieacs_url',
       'genieacs_username',
       'genieacs_password',
+      'freeradius_bridge_url',
+      'freeradius_api_key',
+      'freeradius_health_path',
+      'freeradius_sync_path',
+      'freeradius_enabled',
+      'freeradius_bridge_url',
+      'freeradius_api_key',
+      'freeradius_health_path',
+      'freeradius_sync_path',
+      'freeradius_timeout_ms',
       'tr069_acs_url',
       'tr069_acs_username',
       'tr069_acs_password',
@@ -7435,6 +7518,8 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
     else if (newSettings.onesignal_push_announcement_enabled === 'false') newSettings.onesignal_push_announcement_enabled = false;
     if (newSettings.tr069_periodic_enable === 'true') newSettings.tr069_periodic_enable = true;
     else if (newSettings.tr069_periodic_enable === 'false') newSettings.tr069_periodic_enable = false;
+    if (newSettings.freeradius_enabled === 'true') newSettings.freeradius_enabled = true;
+    else if (newSettings.freeradius_enabled === 'false') newSettings.freeradius_enabled = false;
     
     if (newSettings.tripay_enabled === 'true') newSettings.tripay_enabled = true;
     else if (newSettings.tripay_enabled === 'false') newSettings.tripay_enabled = false;
@@ -7742,6 +7827,10 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
     newSettings.mikrotik_password = String(newSettings.mikrotik_password || currentSettings.mikrotik_password || '').trim();
     newSettings.genieacs_username = String(newSettings.genieacs_username || currentSettings.genieacs_username || '').trim();
     newSettings.genieacs_password = String(newSettings.genieacs_password || currentSettings.genieacs_password || '').trim();
+    newSettings.freeradius_bridge_url = String(newSettings.freeradius_bridge_url || currentSettings.freeradius_bridge_url || '').trim().replace(/\/+$/, '');
+    newSettings.freeradius_api_key = String(newSettings.freeradius_api_key || currentSettings.freeradius_api_key || '').trim();
+    newSettings.freeradius_health_path = String(newSettings.freeradius_health_path || currentSettings.freeradius_health_path || '/health').trim() || '/health';
+    newSettings.freeradius_sync_path = String(newSettings.freeradius_sync_path || currentSettings.freeradius_sync_path || '/api/customers/sync').trim() || '/api/customers/sync';
     newSettings.invoice_signer_title = String(newSettings.invoice_signer_title || currentSettings.invoice_signer_title || 'Finance').trim();
     
     newSettings.login_otp_enabled = newSettings.login_otp_enabled === undefined
@@ -8090,6 +8179,7 @@ router.get('/monitoring', requireAdminSession, restrictToAdmin, async (req, res)
   const performanceSummary = monitoringSvc.getPerformanceSummary();
   const dependencies = await diagnosticsSvc.checkDependencies();
   const recentErrors = diagnosticsSvc.getRecentErrors(10);
+  const nocSnapshot = nocMonitoringSvc.getSnapshot();
 
   res.render('admin/monitoring', {
       title: 'Monitoring ONU',
@@ -8098,8 +8188,25 @@ router.get('/monitoring', requireAdminSession, restrictToAdmin, async (req, res)
       healthStatus,
       performanceSummary,
       dependencies,
-      recentErrors
+      recentErrors,
+      nocSnapshot
     });
+});
+
+router.post('/noc/notification-jobs/:id/retry', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const result = notificationQueueSvc.retryJob(req.params.id);
+    req.session._msg = result.changes
+      ? { type: 'success', text: 'Job notifikasi dimasukkan kembali ke antrean.' }
+      : { type: 'warning', text: 'Job tidak ditemukan atau bukan berstatus gagal.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Gagal retry job: ${error.message}` };
+  }
+  res.redirect('/admin/monitoring#noc');
+});
+
+router.get('/api/noc/status', requireAdmin, (req, res) => {
+  res.json(nocMonitoringSvc.getSnapshot());
 });
 
 router.get('/api/health', requireAdmin, (req, res) => {

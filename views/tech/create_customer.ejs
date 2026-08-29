@@ -571,7 +571,11 @@
     }
     const empty = document.createElement('div');
     empty.className = 'tech-upload-preview-empty';
-    empty.innerHTML = `<i class="bi ${/rumah/i.test(emptyLabel) ? 'bi-house-door' : 'bi-card-image'}"></i><span>${emptyLabel}</span>`;
+    const icon = document.createElement('i');
+    icon.className = `bi ${/rumah/i.test(emptyLabel) ? 'bi-house-door' : 'bi-card-image'}`;
+    const label = document.createElement('span');
+    label.textContent = String(emptyLabel || 'Belum ada gambar');
+    empty.append(icon, label);
     preview.appendChild(empty);
     nameEl.textContent = 'Belum ada file dipilih';
   }

@@ -893,8 +893,10 @@
           : 'Semua Status';
       const currentPayChannelLabel = currentPayChannel === 'cash'
         ? 'Cash'
-        : currentPayChannel === 'online'
-          ? 'Online'
+        : currentPayChannel === 'transfer'
+          ? 'Transfer'
+          : currentPayChannel === 'online'
+            ? 'Online'
           : currentPayChannel === 'staff'
             ? 'Petugas'
             : currentPayChannel === 'agent'
@@ -1013,6 +1015,7 @@
             <a href="<%= buildBillingFilterHref({ status: 'isolated', sort: 'smart', pay_channel: 'all', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'isolated' ? 'is-active' : '' %>"><i class="bi bi-wifi-off"></i> Isolir <%= isolatedCount > 0 ? `(${isolatedCount})` : '' %></a>
             <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'all', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'all' ? 'is-active' : '' %>"><i class="bi bi-check-circle"></i> Lunas <%= currentChipCounts.paid ? `(${currentChipCounts.paid})` : '' %></a>
             <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'cash', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'cash' ? 'is-active' : '' %>"><i class="bi bi-cash-stack"></i> Cash <%= currentChipCounts.cash ? `(${currentChipCounts.cash})` : '' %></a>
+            <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'transfer', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'transfer' ? 'is-active' : '' %>"><i class="bi bi-bank"></i> Transfer <%= currentChipCounts.transfer ? `(${currentChipCounts.transfer})` : '' %></a>
             <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'online', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'online' ? 'is-active' : '' %>"><i class="bi bi-credit-card-2-front"></i> Online <%= currentChipCounts.online ? `(${currentChipCounts.online})` : '' %></a>
             <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'staff', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'staff' ? 'is-active' : '' %>"><i class="bi bi-person-check"></i> Petugas <%= currentChipCounts.staff ? `(${currentChipCounts.staff})` : '' %></a>
           </div>

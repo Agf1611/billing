@@ -5,9 +5,11 @@
 const { logger } = require('../config/logger');
 const db = require('../config/database');
 const mikrotikService = require('./mikrotikService');
-const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
+const customerDevice = require('./customerDeviceService');
+const networkIntegration = require('./networkIntegrationService');
+const whatsappGateway = require('./whatsappGatewayService');
 
 /**
  * Perform a full system dependency check
@@ -16,6 +18,7 @@ async function checkDependencies() {
   const results = {
     mikrotik: [],
     genieacs: { status: 'unknown', message: '' },
+    freeradius: { status: 'unknown', message: '' },
     whatsapp: { status: 'unknown', message: '' },
     paymentGateways: [],
     timestamp: new Date().toISOString()
@@ -47,32 +50,22 @@ async function checkDependencies() {
     logger.error(`[Diagnostics] MikroTik check failed: ${err.message}`);
   }
 
-  // 2. Check GenieACS
-  try {
-    const { getSetting } = require('../config/settingsManager');
-    const acsUrl = getSetting('genieacs_url', 'http://localhost:7557');
-    const response = await axios.get(acsUrl, { timeout: 3000 });
-    results.genieacs = {
-      status: response.status === 200 ? 'online' : 'warning',
-      message: `GenieACS is responding (Status: ${response.status})`
-    };
-  } catch (err) {
-    results.genieacs = {
-      status: 'offline',
-      message: `GenieACS unreachable: ${err.message}`
-    };
-  }
+  // 2. Check optional access integrations without inventing localhost defaults.
+  results.genieacs = await customerDevice.checkHealth({ timeoutMs: 4000 });
+  results.freeradius = await networkIntegration.checkRadiusHealth();
 
   // 3. Check WhatsApp Gateway (Internal Check)
   try {
-    const whatsappSvc = require('./whatsapp'); // Assuming it exists
-    const isConnected = whatsappSvc.isConnected ? whatsappSvc.isConnected() : false;
+    const status = await whatsappGateway.getStatus();
+    const isConnected = ['open', 'connected'].includes(String(status?.connection || '').toLowerCase());
     results.whatsapp = {
-      status: isConnected ? 'online' : 'offline',
-      message: isConnected ? 'WhatsApp is connected' : 'WhatsApp is disconnected'
+      status: status?.enabled === false ? 'disabled' : (isConnected ? 'online' : 'offline'),
+      message: status?.enabled === false
+        ? 'WhatsApp nonaktif'
+        : (isConnected ? `WhatsApp ${status.provider || ''} terhubung`.trim() : `WhatsApp ${status?.connection || 'tidak terhubung'}`)
     };
   } catch (err) {
-    results.whatsapp = { status: 'offline', message: 'WhatsApp service error' };
+    results.whatsapp = { status: 'offline', message: `WhatsApp error: ${err.message}` };
   }
 
   return results;
@@ -106,6 +99,7 @@ async function diagnoseCustomer(customerId) {
     billing: { status: 'clean', unpaidCount: 0 },
     mikrotik: { status: 'unknown', details: null },
     genieacs: { status: 'unknown', signal: null },
+    freeradius: { status: 'unknown' },
     timestamp: new Date().toISOString()
   };
 
@@ -134,6 +128,23 @@ async function diagnoseCustomer(customerId) {
     } catch (err) {
       report.mikrotik.status = 'error';
       report.mikrotik.error = err.message;
+    }
+  }
+
+  if (networkIntegration.isRadiusCustomer(customer)) {
+    report.freeradius = await networkIntegration.checkRadiusHealth();
+  } else {
+    report.freeradius = { status: 'not_used' };
+  }
+
+  if (customer.genieacs_tag || customer.pppoe_username) {
+    try {
+      const device = await customerDevice.getCustomerDeviceData(customer.genieacs_tag || customer.pppoe_username, { timeoutMs: 5000 });
+      report.genieacs = device
+        ? { status: 'online', signal: device.rxPower || null, lastInform: device.lastInform || null }
+        : { status: 'not_found', signal: null };
+    } catch (error) {
+      report.genieacs = { status: 'error', signal: null, error: error.message };
     }
   }
 

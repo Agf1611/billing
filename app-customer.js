@@ -1,4 +1,5 @@
 const express = require('express');
+const helmet = require('helmet');
 const path = require('path');
 const dns = require('dns');
 require('dotenv').config();
@@ -10,6 +11,12 @@ const customerSvc = require('./services/customerService');
 const whatsappGateway = require('./services/whatsappGatewayService');
 const { normalizePhoneDigits, formatPhoneDisplay, buildWhatsAppLink } = require('./services/phoneService');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
+const { loginRateLimiter } = require('./middleware/loginRateLimiter');
+const {
+  csrfProtection,
+  ensureCsrfToken,
+  installCsrfHtmlInjector
+} = require('./middleware/csrfProtection');
 const { scheduleAutoBackup } = require('./services/backupService');
 const { getCriticalSecurityIssues, isStrongAdminApiKey } = require('./config/security');
 const {
@@ -190,6 +197,11 @@ if (trustProxy) {
 installSafeRedirectMiddleware(app);
 
 // Middleware dasar
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false,
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
+}));
 app.use(express.json({
   limit: '1mb',
   verify: (req, res, buf) => {
@@ -216,6 +228,28 @@ app.use(session({
 app.use((req, res, next) => {
   applySessionLifetime(req.session);
   next();
+});
+
+app.use(ensureCsrfToken);
+app.use(installCsrfHtmlInjector);
+app.use([
+  '/admin/login',
+  '/customer/login',
+  '/customer/login-otp',
+  '/tech/login',
+  '/agent/login',
+  '/collector/login'
+], loginRateLimiter);
+app.use(csrfProtection);
+
+app.get('/api/csrf-token', (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  return res.json({
+    success: true,
+    csrfToken: String(req.session?.csrfToken || '')
+  });
 });
 
 app.use((req, res, next) => {
@@ -954,14 +988,7 @@ app.post('/api/webhook/v1/payment-notif', async (req, res) => {
         const duplicateMatchedAgentTopupId = duplicateMatched
           ? (Number(duplicateMatched.matched_agent_topup_id || 0) || null)
           : null;
-        if (
-          duplicateMatched &&
-          (
-            (!qrisMatch.invoice && !agentTopupMatch.order) ||
-            (qrisMatch.invoice && Number(qrisMatch.invoice.id || 0) === duplicateMatchedInvoiceId) ||
-            (agentTopupMatch.order && Number(agentTopupMatch.order.id || 0) === duplicateMatchedAgentTopupId)
-          )
-        ) {
+        if (duplicateMatched) {
           matchedInvoiceId = duplicateMatchedInvoiceId;
           matchedAgentTopupId = duplicateMatchedAgentTopupId;
           if (notifId && matchedInvoiceId) {
@@ -983,12 +1010,6 @@ app.post('/api/webhook/v1/payment-notif', async (req, res) => {
             duplicate: true
           });
         }
-        if (duplicateMatched && qrisMatch.invoice) {
-          logger.warn(
-            `[WEBHOOK][payment-notif] DUPLICATE content ignored because new unpaid invoice matched service=${normalizedService || '-'} amount=${amount} prior_match=${duplicateMatchedInvoiceId || '-'} new_match=${qrisMatch.invoice.id || '-'}`
-          );
-        }
-
         if (ignoredOutgoing) {
           logger.warn(`[WEBHOOK][payment-notif] IGNORED outgoing/debit notification service=${normalizedService || '-'} amount=${amount || '-'} content="${rawText.replace(/\r?\n/g, ' ').slice(0, 240)}"`);
         } else if (qrisMatch.invoice) {
@@ -1362,6 +1383,9 @@ if (whatsappWorkerEnabled && getSetting('whatsapp_enabled', false) && whatsappGa
 }
 
 if (backgroundWorkersEnabled) {
+  const notificationQueueSvc = require('./services/notificationQueueService');
+  notificationQueueSvc.startWorker();
+
   if (getSetting('telegram_enabled', false)) {
     const { initTelegram } = require('./services/telegramBot');
     initTelegram();

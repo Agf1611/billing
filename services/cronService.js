@@ -11,8 +11,9 @@ const mikrotikService = require('./mikrotikService');
 const usageSvc = require('./usageService');
 const databaseMaintenanceSvc = require('./databaseMaintenanceService');
 const agentVoucherCleanupSvc = require('./agentVoucherCleanupService');
-const whatsappGateway = require('./whatsappGatewayService');
 const whatsappTemplateMedia = require('./whatsappTemplateMediaService');
+const notificationQueue = require('./notificationQueueService');
+const nocMonitoringSvc = require('./nocMonitoringService');
 const isolationWhatsappNotificationSvc = require('./isolationWhatsappNotificationService');
 const { getSetting } = require('../config/settingsManager');
 const { hasStaticQrisEnabled } = require('./qrisService');
@@ -97,12 +98,19 @@ function isPermanentError(errorMessage) {
 
 async function sendCustomerWhatsapp(phone, message, templateKey = '', options = {}) {
   if (!getSetting('whatsapp_enabled', false)) return false;
-  return Boolean(await whatsappTemplateMedia.sendTemplateMessage(
+  if (options.immediate === true) return Boolean(await whatsappTemplateMedia.sendTemplateMessage(
     phone,
     String(message || '').trim(),
     templateKey,
     options
   ));
+  return Boolean(notificationQueue.enqueueWhatsappTemplate(
+    phone,
+    String(message || '').trim(),
+    templateKey,
+    { baseUrl: options.baseUrl || '' },
+    options.queue || {}
+  )?.id);
 }
 
 function buildInvoicePeriods(invoices = []) {
@@ -359,6 +367,14 @@ function startCronJobs() {
     }
   });
 
+  cron.schedule('*/10 * * * *', () => {
+    try {
+      nocMonitoringSvc.runOperationalAlert();
+    } catch (error) {
+      logger.warn(`[CRON] Pemeriksaan NOC gagal: ${error.message || error}`);
+    }
+  });
+
   // 1. Generate tagihan otomatis harian H-7 sebelum tanggal isolir/jatuh tempo pelanggan.
   cron.schedule('30 6 * * *', () => {
     const leadDays = Math.max(0, Number(getSetting('auto_invoice_lead_days', 7) || 7) || 7);
@@ -460,12 +476,7 @@ function startCronJobs() {
     const waEnabled = getSetting('whatsapp_enabled', false);
     if (!enabled) return;
 
-    const ready = waEnabled
-      ? await whatsappGateway.ensureReady(25000)
-      : false;
-    if (waEnabled && !ready) {
-      logger.warn('[CRON] WhatsApp belum terhubung, pengingat tagihan otomatis dilewati.');
-    }
+    const ready = Boolean(waEnabled);
 
     const baseDelayMs = (Number(getSetting('whatsapp_broadcast_delay', 5) || 5) * 1000); // Default 5 detik
     const batchSize = Math.max(1, Math.min(20, Number(getSetting('whatsapp_auto_billing_batch_size', 12) || 12) || 12));
@@ -547,6 +558,7 @@ function startCronJobs() {
       targetCustomers.push({
         customer: c,
         daysLeft,
+        invoiceId: Number(targetInvoice.id || 0) || null,
         template: daysLeft === 7 ? billingTemplate : reminderTemplate
       });
       if (dailyLimit > 0 && targetCustomers.length >= dailyLimit) break;
@@ -593,7 +605,13 @@ function startCronJobs() {
           formattedMsg = addMessageVariation(formattedMsg, i);
 
           const ok = ready
-            ? await sendCustomerWhatsapp(c.phone, formattedMsg, target.daysLeft === 7 ? 'billing' : 'due_reminder')
+            ? await sendCustomerWhatsapp(c.phone, formattedMsg, target.daysLeft === 7 ? 'billing' : 'due_reminder', {
+                queue: {
+                  dedupeKey: `billing-reminder:${target.invoiceId || c.id}:h${target.daysLeft}`,
+                  priority: target.daysLeft <= 1 ? 10 : 8,
+                  maxAttempts: 5
+                }
+              })
             : false;
           if (ok) {
             sent++;

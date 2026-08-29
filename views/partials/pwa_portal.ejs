@@ -128,9 +128,17 @@
       var isOpen = mode === 'open';
       installButton.dataset.mode = isOpen ? 'open' : 'install';
       installButton.setAttribute('aria-label', isOpen ? openLabel : installLabel);
-      installButton.innerHTML =
-        '<span class=\"pwa-install-launcher__icon\">' + (isOpen ? '↗' : '+') + '</span>' +
-        '<span class=\"pwa-install-launcher__text\">' + (isOpen ? openLabel : installLabel) + '</span>';
+      setInstallButtonContent(isOpen ? '↗' : '+', isOpen ? openLabel : installLabel);
+    }
+    function setInstallButtonContent(iconText, labelText) {
+      if (!installButton) return;
+      var icon = document.createElement('span');
+      icon.className = 'pwa-install-launcher__icon';
+      icon.textContent = String(iconText || '');
+      var label = document.createElement('span');
+      label.className = 'pwa-install-launcher__text';
+      label.textContent = String(labelText || '');
+      installButton.replaceChildren(icon, label);
     }
     function openInstalledPortal() {
       var target = (window.__pwaPortal && window.__pwaPortal.startUrl) ? window.__pwaPortal.startUrl : window.location.href;
@@ -146,9 +154,7 @@
       installButton.type = 'button';
       installButton.className = 'pwa-install-launcher';
       installButton.setAttribute('aria-label', installLabel);
-      installButton.innerHTML =
-        '<span class=\"pwa-install-launcher__icon\">+</span>' +
-        '<span class=\"pwa-install-launcher__text\">' + installLabel + '</span>';
+      setInstallButtonContent('+', installLabel);
       installButton.addEventListener('click', async function () {
         var promptEvent = window.__deferredInstallPrompt;
         if (!promptEvent) {

@@ -218,19 +218,25 @@
       let selectedCard = null;
       if (!grid || !input || !submit || !form || !qtyInput) return;
       const rupiah = (value) => 'Rp ' + Number(value || 0).toLocaleString('id-ID');
+      const setSubmitContent = (iconClass, label) => {
+        const icon = document.createElement('i');
+        icon.className = `bi ${iconClass}`;
+        submit.replaceChildren(icon, document.createTextNode(String(label || '')));
+      };
       const updateSubmit = () => {
         if (!selectedCard || !input.value) {
           submit.disabled = true;
           submit.style.opacity = '.65';
-          submit.innerHTML = '<i class="bi bi-plus-circle"></i> Pilih paket voucher';
+          setSubmitContent('bi-plus-circle', ' Pilih paket voucher');
           return;
         }
         submit.disabled = false;
         submit.style.opacity = '1';
         const title = selectedCard.getAttribute('data-title') || 'Paket';
-        submit.innerHTML = saleMode === 'single'
-          ? '<i class="bi bi-lightning-charge"></i> Jual 1 Voucher - ' + title
-          : '<i class="bi bi-grid-3x3-gap"></i> Buat Batch Banyak - ' + title;
+        setSubmitContent(
+          saleMode === 'single' ? 'bi-lightning-charge' : 'bi-grid-3x3-gap',
+          saleMode === 'single' ? ` Jual 1 Voucher - ${title}` : ` Buat Batch Banyak - ${title}`
+        );
       };
       const setSaleMode = (mode) => {
         saleMode = mode === 'batch' ? 'batch' : 'single';

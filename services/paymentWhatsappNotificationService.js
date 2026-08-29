@@ -3,6 +3,7 @@ const { logger } = require('../config/logger');
 const billingSvc = require('./billingService');
 const customerSvc = require('./customerService');
 const whatsappTemplateMedia = require('./whatsappTemplateMediaService');
+const notificationQueue = require('./notificationQueueService');
 const {
   buildCustomerCheckBillingLink,
   buildCustomerInvoiceCheckBillingLink,
@@ -112,7 +113,21 @@ async function sendPaidInvoiceNotification(invoiceId, options = {}) {
         paidAt: options.paidAt || invoice.paid_at || new Date()
       }
     );
-    return Boolean(await whatsappTemplateMedia.sendTemplateMessage(customer.phone, message, 'paid', { ...options, baseUrl }));
+    if (options.immediate === true) {
+      return Boolean(await whatsappTemplateMedia.sendTemplateMessage(customer.phone, message, 'paid', { ...options, baseUrl }));
+    }
+    const job = notificationQueue.enqueueWhatsappTemplate(
+      customer.phone,
+      message,
+      'paid',
+      { baseUrl },
+      {
+        dedupeKey: `paid-whatsapp:invoice:${invoice.id}`,
+        priority: 10,
+        maxAttempts: 5
+      }
+    );
+    return Boolean(job?.id);
   } catch (error) {
     logger.warn(`[PaymentWA] Notifikasi lunas invoice ${invoiceId} gagal: ${error.message || String(error)}`);
     return false;

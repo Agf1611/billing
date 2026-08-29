@@ -4,6 +4,8 @@ const { getSettingsWithCache } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const { resolveAppBaseUrl } = require('./publicLinkService');
 
+const CUSTOMER_ANDROID_CHANNEL_ID = 'sickas_customer_alerts_v2';
+
 function normalizeText(value) {
   return String(value == null ? '' : value).trim();
 }
@@ -86,6 +88,20 @@ function buildWebButtons(targetUrl = '', options = {}) {
   }];
 }
 
+function resolveExistingAndroidChannelId(options = {}) {
+  return normalizeText(options.existingAndroidChannelId || options.existing_android_channel_id);
+}
+
+function resolveAndroidChannelForRecipients(externalIds = [], options = {}) {
+  const explicit = resolveExistingAndroidChannelId(options);
+  if (explicit) return explicit;
+  const ids = uniqueExternalIds(externalIds);
+  if (ids.length && ids.every((id) => id.startsWith('customer-'))) {
+    return CUSTOMER_ANDROID_CHANNEL_ID;
+  }
+  return '';
+}
+
 function logAdminNotification(options = {}, result = {}) {
   try {
     const title = normalizeText(options.title) || 'Notifikasi Admin';
@@ -140,6 +156,7 @@ async function sendPushToExternalIds(externalIds, options = {}) {
   const ttlSeconds = Number(options.ttl || options.timeToLive || 259200);
   const priority = resolvePushPriority(options);
   const webButtons = buildWebButtons(targetUrl, options);
+  const existingAndroidChannelId = resolveAndroidChannelForRecipients(ids, options);
   const payload = {
     app_id: config.appId,
     target_channel: 'push',
@@ -161,6 +178,7 @@ async function sendPushToExternalIds(externalIds, options = {}) {
   };
 
   if (webButtons) payload.web_buttons = webButtons;
+  if (existingAndroidChannelId) payload.existing_android_channel_id = existingAndroidChannelId;
 
   if (resolvedImageUrl) {
     payload.chrome_web_image = resolvedImageUrl;
@@ -200,12 +218,18 @@ async function sendPushToExternalIds(externalIds, options = {}) {
 async function sendPushToCustomer(customer, options = {}) {
   const externalId = buildCustomerPushExternalId(customer);
   if (!externalId) return { success: false, skipped: true, reason: 'invalid-customer' };
-  return sendPushToExternalIds([externalId], options);
+  return sendPushToExternalIds([externalId], {
+    existingAndroidChannelId: CUSTOMER_ANDROID_CHANNEL_ID,
+    ...options
+  });
 }
 
 async function sendPushToCustomers(customers = [], options = {}) {
   const externalIds = uniqueExternalIds((Array.isArray(customers) ? customers : []).map(buildCustomerPushExternalId));
-  return sendPushToExternalIds(externalIds, options);
+  return sendPushToExternalIds(externalIds, {
+    existingAndroidChannelId: CUSTOMER_ANDROID_CHANNEL_ID,
+    ...options
+  });
 }
 
 async function sendPushToTechnician(technician, options = {}) {
@@ -244,6 +268,7 @@ module.exports = {
   buildCustomerPushExternalId,
   buildTechnicianPushExternalId,
   buildAdminPushExternalId,
+  logAdminNotification,
   sendPushToExternalIds,
   sendPushToCustomer,
   sendPushToCustomers,

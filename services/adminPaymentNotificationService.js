@@ -3,12 +3,12 @@ const { getSettingsWithCache } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const { normalizePhoneDigits } = require('./phoneService');
 const { resolveAppBaseUrl } = require('./publicLinkService');
-const whatsappGateway = require('./whatsappGatewayService');
 const {
   isPushConfigured,
-  sendPushToAdmins,
-  sendPushToTechnicians
+  buildAdminPushExternalId,
+  buildTechnicianPushExternalId
 } = require('./pushNotificationService');
+const notificationQueue = require('./notificationQueueService');
 
 function normalizeText(value) {
   return String(value == null ? '' : value).trim();
@@ -149,6 +149,37 @@ function resolveAbsoluteTargetUrl(targetUrl = '', baseUrl = '') {
   return `${String(root || '').replace(/\/+$/, '')}/${raw.replace(/^\/+/, '')}`;
 }
 
+function buildPushDedupeKey(audience, options = {}) {
+  const data = options.data && typeof options.data === 'object' ? options.data : {};
+  const entity = data.invoiceId || data.ticketId || data.txId || data.orderId || data.requestKey || data.customerId || data.source || options.targetUrl || 'notification';
+  return `${audience}-push:${String(data.kind || 'general')}:${String(entity)}`.slice(0, 240);
+}
+
+async function queuePushToAdmins(admins = [], options = {}) {
+  const externalIds = [...new Set((Array.isArray(admins) ? admins : [])
+    .map(buildAdminPushExternalId)
+    .filter(Boolean))];
+  const job = notificationQueue.enqueuePushExternalIds(externalIds, {
+    ...options,
+    audience: 'admin'
+  }, {
+    dedupeKey: buildPushDedupeKey('admin', options),
+    priority: 10
+  });
+  return job ? { success: true, queued: true, jobId: job.id } : { success: false, skipped: true };
+}
+
+async function queuePushToTechnicians(technicians = [], options = {}) {
+  const externalIds = [...new Set((Array.isArray(technicians) ? technicians : [])
+    .map(buildTechnicianPushExternalId)
+    .filter(Boolean))];
+  const job = notificationQueue.enqueuePushExternalIds(externalIds, options, {
+    dedupeKey: buildPushDedupeKey('technician', options),
+    priority: 9
+  });
+  return job ? { success: true, queued: true, jobId: job.id } : { success: false, skipped: true };
+}
+
 async function sendWhatsappToAdminNumbers(message, settings = {}, options = {}) {
   const numbers = [
     ...toPhoneArray(settings.whatsapp_admin_numbers),
@@ -159,14 +190,14 @@ async function sendWhatsappToAdminNumbers(message, settings = {}, options = {}) 
     return { success: false, skipped: true, reason: 'no-admin-whatsapp' };
   }
 
-  const ready = await whatsappGateway.ensureReady(12000);
-  if (!ready) return { success: false, skipped: true, reason: 'whatsapp-not-ready' };
-
   let sent = 0;
   const failed = [];
   for (const phone of targets) {
     try {
-      const ok = await whatsappGateway.sendText(phone, message);
+      const ok = Boolean(notificationQueue.enqueueWhatsappText(phone, message, {
+        dedupeKey: options.dedupeKeyPrefix ? `${options.dedupeKeyPrefix}:${phone}` : null,
+        priority: Number(options.priority || 10) || 10
+      })?.id);
       if (ok) sent += 1;
       else failed.push(phone);
     } catch (error) {
@@ -178,7 +209,7 @@ async function sendWhatsappToAdminNumbers(message, settings = {}, options = {}) 
   return { success: sent > 0, sent, failed };
 }
 
-async function sendWhatsappToTechnicianNumbers(technicians = [], message, settings = {}) {
+async function sendWhatsappToTechnicianNumbers(technicians = [], message, settings = {}, options = {}) {
   const targets = [...new Set((Array.isArray(technicians) ? technicians : [])
     .map((tech) => normalizePhoneDigits(tech && tech.phone))
     .filter(Boolean))];
@@ -186,14 +217,14 @@ async function sendWhatsappToTechnicianNumbers(technicians = [], message, settin
     return { success: false, skipped: true, reason: 'no-technician-whatsapp' };
   }
 
-  const ready = await whatsappGateway.ensureReady(12000);
-  if (!ready) return { success: false, skipped: true, reason: 'whatsapp-not-ready' };
-
   let sent = 0;
   const failed = [];
   for (const phone of targets) {
     try {
-      const ok = await whatsappGateway.sendText(phone, message);
+      const ok = Boolean(notificationQueue.enqueueWhatsappText(phone, message, {
+        dedupeKey: options.dedupeKeyPrefix ? `${options.dedupeKeyPrefix}:${phone}` : null,
+        priority: 9
+      })?.id);
       if (ok) sent += 1;
       else failed.push(phone);
     } catch (error) {
@@ -214,7 +245,7 @@ async function notifyInvoicePaid(options = {}) {
 
   try {
     if (isPushConfigured(settings)) {
-      results.push = await sendPushToAdmins(getAdminPushRecipients(settings), {
+      results.push = await queuePushToAdmins(getAdminPushRecipients(settings), {
         settings,
         title: payload.title,
         message: payload.body,
@@ -235,7 +266,9 @@ async function notifyInvoicePaid(options = {}) {
   }
 
   try {
-    results.whatsapp = await sendWhatsappToAdminNumbers(payload.whatsappMessage, settings);
+    results.whatsapp = await sendWhatsappToAdminNumbers(payload.whatsappMessage, settings, {
+      dedupeKeyPrefix: `invoice-paid:${Number(payload.invoice.id || 0) || 'unknown'}`
+    });
   } catch (error) {
     logger.warn(`[AdminPaymentNotification] Gagal kirim WhatsApp admin: ${error.message || String(error)}`);
     results.whatsapp = { success: false, error: error.message || String(error) };
@@ -289,7 +322,7 @@ async function notifyAgentVoucherIncome(txId) {
 
   try {
     if (isPushConfigured(settings)) {
-      results.push = await sendPushToAdmins(getAdminPushRecipients(settings), {
+      results.push = await queuePushToAdmins(getAdminPushRecipients(settings), {
         settings,
         title: payload.title,
         message: payload.body,
@@ -343,7 +376,7 @@ async function notifyApprovalRequired({
   const results = {};
   try {
     if (isPushConfigured(settings)) {
-      results.push = await sendPushToAdmins(getAdminPushRecipients(settings), {
+      results.push = await queuePushToAdmins(getAdminPushRecipients(settings), {
         settings,
         title: cleanTitle,
         message: body,
@@ -351,6 +384,7 @@ async function notifyApprovalRequired({
         data: {
           kind: 'approval_required',
           source: String(type || 'approval'),
+          requestKey: `${String(type || 'approval')}:${cleanRequester}:${cleanSubject}`,
           targetUrl: absoluteTargetUrl
         }
       });
@@ -362,7 +396,8 @@ async function notifyApprovalRequired({
 
   try {
     results.whatsapp = await sendWhatsappToAdminNumbers(whatsappMessage, settings, {
-      extraNumbers: resolveApprovalNocNumbers(settings)
+      extraNumbers: resolveApprovalNocNumbers(settings),
+      dedupeKeyPrefix: `approval:${String(type || 'approval')}:${cleanRequester}:${cleanSubject}`
     });
   } catch (error) {
     logger.warn(`[AdminApprovalNotification] Gagal kirim WhatsApp admin: ${error.message || String(error)}`);
@@ -442,7 +477,7 @@ async function notifyTicketCreated({ ticketId, baseUrl = '' } = {}) {
     const technicians = (techSvc.getAllTechnicians() || []).filter((tech) => Number(tech.is_active || 0) === 1);
 
     if (isPushConfigured(settings)) {
-      results.adminPush = await sendPushToAdmins(getAdminPushRecipients(settings), {
+      results.adminPush = await queuePushToAdmins(getAdminPushRecipients(settings), {
         settings,
         title: payload.title,
         message: payload.body,
@@ -456,7 +491,7 @@ async function notifyTicketCreated({ ticketId, baseUrl = '' } = {}) {
         }
       });
 
-      results.technicianPush = await sendPushToTechnicians(technicians, {
+      results.technicianPush = await queuePushToTechnicians(technicians, {
         settings,
         title: payload.title,
         message: payload.body,
@@ -471,7 +506,9 @@ async function notifyTicketCreated({ ticketId, baseUrl = '' } = {}) {
       });
     }
 
-    results.technicianWhatsapp = await sendWhatsappToTechnicianNumbers(technicians, payload.whatsappMessage, settings);
+    results.technicianWhatsapp = await sendWhatsappToTechnicianNumbers(technicians, payload.whatsappMessage, settings, {
+      dedupeKeyPrefix: `ticket:${Number(ticket.id || 0) || 'unknown'}:technician`
+    });
   } catch (error) {
     logger.warn(`[TicketNotification] Gagal kirim notifikasi teknisi: ${error.message || String(error)}`);
     results.technician = { success: false, error: error.message || String(error) };
@@ -479,7 +516,8 @@ async function notifyTicketCreated({ ticketId, baseUrl = '' } = {}) {
 
   try {
     results.whatsapp = await sendWhatsappToAdminNumbers(payload.whatsappMessage, settings, {
-      extraNumbers: resolveApprovalNocNumbers(settings)
+      extraNumbers: resolveApprovalNocNumbers(settings),
+      dedupeKeyPrefix: `ticket:${Number(ticket.id || 0) || 'unknown'}:admin`
     });
   } catch (error) {
     logger.warn(`[TicketNotification] Gagal kirim WhatsApp tiket: ${error.message || String(error)}`);

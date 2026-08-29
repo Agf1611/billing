@@ -10,6 +10,8 @@
     "check:ejs": "node scripts/smoke-render.js",
     "scan:static": "node scripts/static-scan.js",
     "smoke:core": "node scripts/smoke-core.js",
+    "test:billing": "node scripts/test-billing-regression.js",
+    "migrate:status": "node scripts/migration-status.js",
     "qa": "npm run check:syntax && npm run check:ejs && npm run smoke:core && npm run scan:static",
     "audit:publish": "node scripts/audit-public-release.js",
     "import:network-map": "node scripts/import-network-map.js"
@@ -21,7 +23,9 @@
     "dotenv": "^16.3.1",
     "ejs": "^3.1.10",
     "express": "^4.18.2",
+    "express-rate-limit": "^8.2.1",
     "express-session": "^1.18.1",
+    "helmet": "^8.1.0",
     "jsqr": "^1.4.0",
     "multer": "^2.1.1",
     "net-snmp": "^3.26.1",
@@ -32,9 +36,9 @@
     "qrcode-terminal": "^0.12.0",
     "ros-client": "^1.1.2",
     "routeros-client": "^1.1.1",
-    "sharp": "^0.34.3",
+    "sharp": "^0.35.4",
     "winston": "^3.8.2",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"

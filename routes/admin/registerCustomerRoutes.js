@@ -35,7 +35,8 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
     sendPaidWhatsappNotification,
     usageSvc,
     isPushConfigured,
-    sendPushToCustomer
+    sendPushToCustomer,
+    networkIntegrationSvc
   } = deps;
 
   const CUSTOMER_IMAGE_FIELDS = [
@@ -116,6 +117,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
   async function applySubmittedSpeedBoost(reqBody = {}, customer) {
     const profile = String(reqBody.speed_boost_profile || '').trim();
     if (!profile || !customer?.pppoe_username) return false;
+    if (String(customer.connection_type || 'pppoe') !== 'pppoe') return false;
     const untilRaw = String(reqBody.speed_boost_until || customer.speed_boost_until || '').trim();
     const untilDate = untilRaw ? new Date(untilRaw) : null;
     if (untilDate && !Number.isNaN(untilDate.getTime()) && untilDate.getTime() <= Date.now()) return false;
@@ -213,7 +215,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       ? (String(rawFilterStatus || '').trim().toLowerCase() === 'all' ? '' : String(rawFilterStatus || '').trim().toLowerCase())
       : 'active';
     const normalizedFilterSegment = String(rawFilterSegment || '').trim().toLowerCase() === 'new' ? 'new' : '';
-    const allowedConnectionTypes = new Set(['billing_only', 'pppoe', 'static', 'hotspot_binding']);
+    const allowedConnectionTypes = new Set(['billing_only', 'pppoe', 'pppoe_radius', 'static', 'hotspot_binding']);
     const normalizedConnectionType = allowedConnectionTypes.has(String(rawConnectionType || '').trim())
       ? String(rawConnectionType || '').trim()
       : '';
@@ -356,7 +358,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         : 'pppoe';
       acc[key] = Number(acc[key] || 0) + 1;
       return acc;
-    }, { billing_only: 0, pppoe: 0, static: 0, hotspot_binding: 0 });
+    }, { billing_only: 0, pppoe: 0, pppoe_radius: 0, static: 0, hotspot_binding: 0 });
 
     const totalCustomersCount = filteredCustomers.length;
     const totalPages = Math.max(1, Math.ceil(totalCustomersCount / pageSize));
@@ -409,7 +411,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
   });
 
   function normalizeCustomerConnectionPayload(body = {}) {
-    const allowed = new Set(['billing_only', 'pppoe', 'static', 'hotspot_binding']);
+    const allowed = new Set(['billing_only', 'pppoe', 'pppoe_radius', 'static', 'hotspot_binding']);
     const rawType = String(body.connection_type || '').trim();
     const normalizedRawType = rawType.toLowerCase().replace(/[\s-]+/g, '_');
     const aliases = {
@@ -418,6 +420,9 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       billing_saja: 'billing_only',
       manual: 'billing_only',
       pppoe: 'pppoe',
+      radius: 'pppoe_radius',
+      freeradius: 'pppoe_radius',
+      pppoe_radius: 'pppoe_radius',
       static: 'static',
       static_ip: 'static',
       hotspot: 'hotspot_binding',
@@ -433,7 +438,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       body[key] = String(body[key] || '').trim();
     });
 
-    if (type !== 'pppoe') {
+    if (type !== 'pppoe' && type !== 'pppoe_radius') {
       body.pppoe_username = '';
       body.normal_pppoe_profile = '';
       body.speed_boost_profile = '';
@@ -513,6 +518,11 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       normalizeCustomerConnectionPayload(req.body);
       assertHotspotBindingAvailable(req.body, 0);
       const syncWarnings = [];
+      if (req.body.connection_type === 'pppoe_radius' && req.body.pppoe_username) {
+        const username = String(req.body.pppoe_username || '').trim();
+        const existing = db.prepare('SELECT id, name FROM customers WHERE pppoe_username = ? LIMIT 1').get(username);
+        if (existing) throw new Error(`Username FreeRADIUS sudah dipakai pelanggan lain: ${existing.name}`);
+      }
       if (req.body.connection_type === 'pppoe' && req.body.pppoe_username) {
         const routerId = req.body.router_id ? Number(req.body.router_id) : null;
         const username = String(req.body.pppoe_username || '').trim();
@@ -590,6 +600,15 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         }
       }
 
+      if (createdCustomer && networkIntegrationSvc.isRadiusCustomer(createdCustomer)) {
+        try {
+          const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(createdCustomer, 'create');
+          if (!radiusResult.ok) syncWarnings.push(radiusResult.message || 'FreeRADIUS belum tersinkron');
+        } catch (radiusError) {
+          syncWarnings.push(`FreeRADIUS belum berhasil disinkronkan: ${radiusError.message}`);
+        }
+      }
+
       try {
         if (await applySubmittedSpeedBoost(req.body, createdCustomer)) {
           syncWarnings.push(`Boost paket "${String(req.body.speed_boost_profile || '').trim()}" langsung diterapkan.`);
@@ -635,6 +654,11 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       normalizeCustomerConnectionPayload(req.body);
       assertHotspotBindingAvailable(req.body, Number(req.params.id));
       const syncWarnings = [];
+      if (req.body.connection_type === 'pppoe_radius' && req.body.pppoe_username) {
+        const username = String(req.body.pppoe_username || '').trim();
+        const existing = db.prepare('SELECT id, name FROM customers WHERE pppoe_username = ? AND id != ? LIMIT 1').get(username, Number(req.params.id));
+        if (existing) throw new Error(`Username FreeRADIUS sudah dipakai pelanggan lain: ${existing.name}`);
+      }
       if (req.body.connection_type === 'pppoe' && req.body.pppoe_username) {
         const customerId = Number(req.params.id);
         const routerId = req.body.router_id ? Number(req.body.router_id) : null;
@@ -682,6 +706,15 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         }
       }
 
+      if (updatedCustomer && networkIntegrationSvc.isRadiusCustomer(updatedCustomer)) {
+        try {
+          const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(updatedCustomer, 'update');
+          if (!radiusResult.ok) syncWarnings.push(radiusResult.message || 'FreeRADIUS belum tersinkron');
+        } catch (radiusError) {
+          syncWarnings.push(`FreeRADIUS belum berhasil disinkronkan: ${radiusError.message}`);
+        }
+      }
+
       try {
         if (await applySubmittedSpeedBoost(req.body, updatedCustomer)) {
           syncWarnings.push(`Boost paket "${String(req.body.speed_boost_profile || '').trim()}" langsung diterapkan.`);
@@ -697,6 +730,28 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       req.session._msg = { type: 'error', text: 'Gagal memperbarui: ' + e.message };
     }
     res.redirect('/admin/customers');
+  });
+
+  router.post('/customers/:id/network-sync', requireAdminSession, restrictToAdmin, async (req, res) => {
+    try {
+      const customer = customerSvc.getCustomerById(req.params.id);
+      if (!customer) throw new Error('Pelanggan tidak ditemukan');
+      const provider = String(req.body.provider || 'auto').trim().toLowerCase();
+      const messages = [];
+      if ((provider === 'auto' || provider === 'freeradius') && networkIntegrationSvc.isRadiusCustomer(customer)) {
+        const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(customer, 'manual_sync');
+        messages.push(radiusResult.ok ? 'FreeRADIUS tersinkron' : radiusResult.message);
+      }
+      if ((provider === 'auto' || provider === 'genieacs') && (customer.genieacs_tag || customer.pppoe_username)) {
+        const genieResult = await networkIntegrationSvc.syncGenieAcsCustomer(customer, 'manual_refresh');
+        messages.push(genieResult.message || 'GenieACS diperbarui');
+      }
+      if (!messages.length) throw new Error('Tidak ada integrasi jaringan yang sesuai untuk pelanggan ini');
+      req.session._msg = { type: 'success', text: `${customer.name}: ${messages.join(' | ')}.` };
+    } catch (error) {
+      req.session._msg = { type: 'error', text: `Sinkron jaringan gagal: ${error.message}` };
+    }
+    return redirectBack(res, '/admin/customers');
   });
 
   router.post('/customers/:id/delete', requireAdminSession, async (req, res) => {

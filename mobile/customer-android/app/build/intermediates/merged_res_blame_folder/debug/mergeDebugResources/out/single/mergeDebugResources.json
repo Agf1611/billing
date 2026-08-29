@@ -1,0 +1,86 @@
+[
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-xhdpi_ic_launcher_round.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-xhdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/menu_customer_topbar.xml.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/menu/customer_topbar.xml"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/drawable-nodpi_ic_app_mark.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/drawable-nodpi/ic_app_mark.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-anydpi-v26_ic_launcher_round.xml.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-anydpi-v26/ic_launcher_round.xml"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-mdpi_ic_launcher_round.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-mdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/layout_activity_login.xml.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/layout/activity_login.xml"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/drawable-nodpi_ic_launcher_foreground.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/drawable-nodpi/ic_launcher_foreground.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-xxhdpi_ic_launcher_round.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-xxhdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-xxhdpi_ic_launcher.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-xxhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-hdpi_ic_launcher_round.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-hdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/raw_keep.xml.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/raw/keep.xml"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/layout_activity_main.xml.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/layout/activity_main.xml"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/raw_notif_sickas.mp3.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/raw/notif_sickas.mp3"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-mdpi_ic_launcher.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-mdpi/ic_launcher.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/menu_customer_bottom_nav.xml.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/menu/customer_bottom_nav.xml"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-xhdpi_ic_launcher.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-xhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-anydpi-v26_ic_launcher.xml.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-anydpi-v26/ic_launcher.xml"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-xxxhdpi_ic_launcher_round.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-xxxhdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-hdpi_ic_launcher.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-hdpi/ic_launcher.png"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/layout_activity_otp.xml.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/layout/activity_otp.xml"
+    },
+    {
+        "merged": "id.web.sickas.pelanggan.app-debug-54:/mipmap-xxxhdpi_ic_launcher.png.flat",
+        "source": "id.web.sickas.pelanggan.app-main-56:/mipmap-xxxhdpi/ic_launcher.png"
+    }
+]

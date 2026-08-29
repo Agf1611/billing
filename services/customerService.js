@@ -7,6 +7,7 @@ const { normalizePhoneDigits } = require('./phoneService');
 const { getSetting } = require('../config/settingsManager');
 const whatsappGateway = require('./whatsappGatewayService');
 const whatsappTemplateMedia = require('./whatsappTemplateMediaService');
+const networkIntegration = require('./networkIntegrationService');
 const {
   buildCustomerPortalLoginLink,
   buildCustomerCheckBillingLink,
@@ -691,15 +692,14 @@ function addPortalNotification(customerId, data = {}, options = {}) {
   `).get(result.lastInsertRowid);
 
   if (row?.id && options.push === true) {
-    setImmediate(() => {
-      try {
-        const { getSettingsWithCache } = require('../config/settingsManager');
-        const { isPushConfigured, sendPushToCustomer } = require('./pushNotificationService');
-        const settings = getSettingsWithCache();
-        if (!isPushConfigured(settings)) return;
+    try {
+      const { getSettingsWithCache } = require('../config/settingsManager');
+      const { isPushConfigured } = require('./pushNotificationService');
+      const notificationQueue = require('./notificationQueueService');
+      const settings = getSettingsWithCache();
+      if (isPushConfigured(settings)) {
         const targetTab = String(tab || 'home').replace(/^#/, '') || 'home';
-        Promise.resolve(sendPushToCustomer({ id }, {
-          settings,
+        notificationQueue.enqueuePushExternalIds([`customer-${id}`], {
           title,
           message: body || title,
           targetUrl: `/customer/dashboard#${targetTab}`,
@@ -711,19 +711,17 @@ function addPortalNotification(customerId, data = {}, options = {}) {
             ...(data.payload && typeof data.payload === 'object' ? data.payload : {})
           },
           timeoutMs: Number(options.pushTimeoutMs || 7000)
-        })).catch((error) => {
-          try {
-            const { logger } = require('../config/logger');
-            logger.warn(`[CustomerPortal] Gagal kirim push pelanggan ${id}: ${error.message || String(error)}`);
-          } catch (_) {}
+        }, {
+          dedupeKey: `portal-push:${row.id}`,
+          priority: kind === 'payment' || kind === 'isolation' ? 9 : 6
         });
-      } catch (error) {
-        try {
-          const { logger } = require('../config/logger');
-          logger.warn(`[CustomerPortal] Gagal menyiapkan push pelanggan ${id}: ${error.message || String(error)}`);
-        } catch (_) {}
       }
-    });
+    } catch (error) {
+      try {
+        const { logger } = require('../config/logger');
+        logger.warn(`[CustomerPortal] Gagal memasukkan push pelanggan ${id} ke antrean: ${error.message || String(error)}`);
+      } catch (_) {}
+    }
   }
 
   return row;
@@ -750,7 +748,12 @@ function addPortalNotificationsBulk(customerIds = [], data = {}, options = {}) {
 
 async function deleteCustomer(id) {
   const customer = getCustomerById(id);
-  if (customer && customer.connection_type === 'static' && customer.static_ip) {
+  if (customer && networkIntegration.isRadiusCustomer(customer)) {
+    await runCustomerNetworkSync(
+      `Hapus akses FreeRADIUS pelanggan ${customer.id}`,
+      () => networkIntegration.syncRadiusCustomer({ ...customer, status: 'inactive' }, 'delete')
+    );
+  } else if (customer && customer.connection_type === 'static' && customer.static_ip) {
     const mikrotikSvc = require('./mikrotikService');
     try {
       await mikrotikSvc.removeStaticIp(customer.static_ip, customer.router_id);
@@ -1133,7 +1136,12 @@ async function suspendCustomer(id) {
   updateCustomer(id, { ...customer, status: 'suspended' });
   const mikrotikSvc = require('./mikrotikService');
 
-  if (customer.connection_type === 'hotspot_binding') {
+  if (networkIntegration.isRadiusCustomer(customer)) {
+    await runCustomerNetworkSync(
+      `Sinkron isolir FreeRADIUS pelanggan ${customer.id}`,
+      () => networkIntegration.syncRadiusCustomer({ ...customer, status: 'suspended' }, 'suspend')
+    );
+  } else if (customer.connection_type === 'hotspot_binding') {
     await runCustomerNetworkSync(`Sinkron isolir hotspot pelanggan ${customer.id}`, () => mikrotikSvc.setHotspotBindingCustomerAccess(customer, false));
   } else if (customer.connection_type === 'static' && customer.static_ip) {
     const pkg = getPackageById(customer.package_id);
@@ -1175,7 +1183,12 @@ async function activateCustomer(id) {
   updateCustomer(id, { ...customer, status: 'active' });
   const mikrotikSvc = require('./mikrotikService');
 
-  if (customer.connection_type === 'hotspot_binding') {
+  if (networkIntegration.isRadiusCustomer(customer)) {
+    await runCustomerNetworkSync(
+      `Sinkron aktif FreeRADIUS pelanggan ${customer.id}`,
+      () => networkIntegration.syncRadiusCustomer({ ...customer, status: 'active' }, 'activate')
+    );
+  } else if (customer.connection_type === 'hotspot_binding') {
     await runCustomerNetworkSync(`Sinkron aktif hotspot pelanggan ${customer.id}`, () => mikrotikSvc.setHotspotBindingCustomerAccess(customer, true));
   } else if (customer.connection_type === 'static' && customer.static_ip) {
     const pkg = getPackageById(customer.package_id);

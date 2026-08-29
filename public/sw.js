@@ -72,12 +72,18 @@ self.addEventListener('fetch', (event) => {
     req.mode === 'navigate' &&
     (
       path.startsWith('/admin') ||
+      path.startsWith('/customer') ||
       path.startsWith('/tech') ||
       path.startsWith('/agent') ||
       path.startsWith('/collector')
     );
 
   if (isPortalNavigation) {
+    event.respondWith(fetch(req, { cache: 'no-store' }));
+    return;
+  }
+
+  if (path === '/api/csrf-token') {
     event.respondWith(fetch(req, { cache: 'no-store' }));
     return;
   }

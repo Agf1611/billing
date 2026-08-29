@@ -12,6 +12,7 @@ const views = [
   'views/admin/backup.ejs',
   'views/admin/olts.ejs',
   'views/admin/settings.ejs',
+  'views/admin/monitoring.ejs',
   'views/admin/update.ejs',
   'views/admin/technician_tasks.ejs',
   'views/collector/login.ejs',

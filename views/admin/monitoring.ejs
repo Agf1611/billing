@@ -57,6 +57,24 @@
     .tone-off{--tone-soft:rgba(239,68,68,.18);--icon-soft:rgba(239,68,68,.14);--icon-color:#ff6f7d}
     .tone-rate{--tone-soft:rgba(6,182,212,.18);--icon-soft:rgba(6,182,212,.14);--icon-color:#4ad8eb}
 
+    .noc-panel{padding:14px;border-radius:20px;background:var(--surface-strong);border:1px solid var(--border);box-shadow:var(--shadow-soft)}
+    .noc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+    .noc-head h2{margin:0;font-size:17px;letter-spacing:0}
+    .noc-health{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border-radius:999px;font-size:10px;font-weight:900;text-transform:uppercase}
+    .noc-health.healthy{color:var(--success);background:rgba(34,197,94,.12)}
+    .noc-health.warning{color:var(--warning);background:rgba(245,158,11,.12)}
+    .noc-health.critical{color:var(--danger);background:rgba(239,68,68,.12)}
+    .noc-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+    .noc-metric{padding:10px 11px;border-radius:14px;background:var(--surface);border:1px solid var(--border);min-width:0}
+    .noc-metric small{display:block;color:var(--muted);font-size:9px;font-weight:800;text-transform:uppercase}
+    .noc-metric strong{display:block;margin-top:4px;font-size:20px;line-height:1;letter-spacing:0}
+    .noc-metric span{display:block;margin-top:4px;color:var(--muted);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .noc-issues{display:grid;gap:7px;margin-top:10px}
+    .noc-issue{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;background:var(--surface);border:1px solid var(--border)}
+    .noc-issue strong{display:block;font-size:11px;overflow-wrap:anywhere}
+    .noc-issue span{display:block;margin-top:2px;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+    .noc-issue form{margin:0}
+
     .onu-tools{
       display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:20px;
       background:var(--surface-strong);border:1px solid var(--border);box-shadow:var(--shadow-soft)
@@ -149,6 +167,7 @@
     @media (max-width: 960px){
       .onu-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
       .onu-summary-grid{grid-template-columns:1fr}
+      .noc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
     }
     @media (max-width: 640px){
       .onu-hero{padding:12px 12px 13px;border-radius:18px;flex-direction:column}
@@ -167,6 +186,8 @@
       .onu-tiny-grid{grid-template-columns:1fr 1fr}
       .onu-detail-grid{grid-template-columns:1fr}
       .onu-table{min-width:980px}
+      .noc-panel{padding:11px;border-radius:18px}
+      .noc-head h2{font-size:15px}
       .mo .mb{max-width:100%!important;width:calc(100% - 18px)!important;margin:9px}
       .mbody{padding:12px!important}
       .mh,.mf{padding:11px 12px!important}
@@ -181,13 +202,16 @@
   const systemStatusClass =
     healthStatus.status === 'healthy' ? 'good' :
     healthStatus.status === 'warning' ? 'warn' : 'bad';
+  const noc = (typeof nocSnapshot !== 'undefined' && nocSnapshot) ? nocSnapshot : {
+    severity: 'warning', queue: {}, payments: {}, operations: {}, failedJobs: [], failedWebhooks: [], failedNetworkSyncs: []
+  };
 %>
 <div class="mw">
   <div class="topbar">
     <div class="tb-title">
       <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
       <i class="bi bi-broadcast-pin"></i>
-      <span id="page-title">Monitoring ONU</span>
+      <span id="page-title">NOC & ONU</span>
     </div>
     <div class="tb-right">
       <button class="btn btn-g btn-sm" type="button" onclick="refreshAll()">
@@ -203,6 +227,70 @@
 
   <div class="page admin-shell-page">
     <div class="onu-shell">
+      <section class="noc-panel" id="noc">
+        <div class="noc-head">
+          <h2><i class="bi bi-activity"></i> NOC Operasional</h2>
+          <span class="noc-health <%= noc.severity %>">
+            <i class="bi bi-circle-fill"></i> <%= noc.severity === 'healthy' ? 'Normal' : (noc.severity === 'warning' ? 'Perhatian' : 'Kritis') %>
+          </span>
+        </div>
+        <div class="noc-grid">
+          <div class="noc-metric">
+            <small>Antrean</small>
+            <strong><%= Number(noc.queue?.pending || 0) %></strong>
+            <span><%= Number(noc.queue?.processing || 0) %> diproses</span>
+          </div>
+          <div class="noc-metric">
+            <small>Pesan Gagal</small>
+            <strong><%= Number(noc.queue?.failed || 0) %></strong>
+            <span><%= Number(noc.queue?.sent || 0) %> terkirim</span>
+          </div>
+          <div class="noc-metric">
+            <small>Webhook</small>
+            <strong><%= Number(noc.payments?.failed || 0) %></strong>
+            <span><%= Number(noc.payments?.completed24h || 0) %> sukses 24 jam</span>
+          </div>
+          <div class="noc-metric">
+            <small>Operasional</small>
+            <strong><%= Number(noc.operations?.openTickets || 0) + Number(noc.operations?.approvals || 0) + Number(noc.operations?.networkFailed || 0) %></strong>
+            <span><%= Number(noc.operations?.networkFailed || 0) %> sinkron gagal</span>
+          </div>
+        </div>
+        <% if ((noc.failedJobs || []).length || (noc.failedWebhooks || []).length || (noc.failedNetworkSyncs || []).length) { %>
+          <div class="noc-issues">
+            <% (noc.failedJobs || []).forEach((job) => { %>
+              <div class="noc-issue">
+                <div>
+                  <strong><%= String(job.channel || '').toUpperCase() %> #<%= job.id %> - <%= job.job_type %></strong>
+                  <span><%= job.last_error || 'Pengiriman gagal' %></span>
+                </div>
+                <form method="post" action="/admin/noc/notification-jobs/<%= job.id %>/retry">
+                  <button class="btn btn-g btn-sm" type="submit" title="Kirim ulang"><i class="bi bi-arrow-repeat"></i></button>
+                </form>
+              </div>
+            <% }) %>
+            <% (noc.failedWebhooks || []).forEach((event) => { %>
+              <div class="noc-issue">
+                <div>
+                  <strong>WEBHOOK <%= String(event.provider || '').toUpperCase() %> #<%= event.id %></strong>
+                  <span><%= event.last_error || 'Proses webhook berhenti' %></span>
+                </div>
+                <a class="btn btn-g btn-sm" href="/admin/settings#settings-monitoring" title="Buka log"><i class="bi bi-box-arrow-up-right"></i></a>
+              </div>
+            <% }) %>
+            <% (noc.failedNetworkSyncs || []).forEach((event) => { %>
+              <div class="noc-issue">
+                <div>
+                  <strong><%= String(event.provider || '').toUpperCase() %> - <%= event.customer_name || event.customer_code || ('Pelanggan #' + event.customer_id) %></strong>
+                  <span><%= event.message || 'Sinkron jaringan gagal' %></span>
+                </div>
+                <a class="btn btn-g btn-sm" href="/admin/customers?search=<%= encodeURIComponent(event.customer_code || event.customer_name || '') %>" title="Buka pelanggan"><i class="bi bi-person"></i></a>
+              </div>
+            <% }) %>
+          </div>
+        <% } %>
+      </section>
+
       <section class="onu-hero">
         <div>
           <h2>Monitoring ONU</h2>
@@ -214,6 +302,11 @@
           <span class="onu-pill <%= dependencies.genieacs.status === 'online' ? 'good' : 'bad' %>">
             <i class="bi bi-router"></i> GenieACS <%= String(dependencies.genieacs.status || '-').toUpperCase() %>
           </span>
+          <% if (dependencies.freeradius.status !== 'disabled') { %>
+          <span class="onu-pill <%= dependencies.freeradius.status === 'online' ? 'good' : (dependencies.freeradius.status === 'not_configured' ? 'warn' : 'bad') %>">
+            <i class="bi bi-shield-check"></i> RADIUS <%= String(dependencies.freeradius.status || '-').toUpperCase() %>
+          </span>
+          <% } %>
           <span class="onu-pill <%= routerOnline > 0 ? 'good' : 'warn' %>">
             <i class="bi bi-hdd-network"></i> MikroTik <%= routerOnline %>/<%= routerDeps.length %>
           </span>
@@ -453,6 +546,8 @@ const I18N = {
 let devicesData = [];
 let allDevicesData = [];
 let activeOnuFilter = 'all';
+const requestedDeviceTag = String(new URLSearchParams(window.location.search).get('device') || '').trim();
+let requestedDeviceHandled = false;
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -551,7 +646,7 @@ function deviceLastInform(value) {
       minute: '2-digit'
     });
   } catch (_error) {
-    return value;
+    return escapeHtml(String(value));
   }
 }
 
@@ -596,15 +691,25 @@ function renderDesktopRows(devices) {
         </td>
         <td>
           <div class="onu-actions">
-            <button class="btn btn-g btn-icon btn-sm" type="button" title="Detail" onclick="showDetail('${tag}')"><i class="bi bi-eye"></i></button>
-            <button class="btn btn-p btn-icon btn-sm" type="button" title="SSID" onclick="editSsid('${tag}', ${JSON.stringify(device.ssid || '')})"><i class="bi bi-wifi"></i></button>
-            <button class="btn btn-g btn-icon btn-sm" type="button" title="Password" onclick="editPassword('${tag}')"><i class="bi bi-key"></i></button>
-            <button class="btn btn-d btn-icon btn-sm" type="button" title="Reboot" onclick="rebootDevice('${tag}')"><i class="bi bi-power"></i></button>
+            <button class="btn btn-g btn-icon btn-sm" type="button" title="Detail" data-device-action="detail" data-device-tag="${tag}"><i class="bi bi-eye"></i></button>
+            <button class="btn btn-p btn-icon btn-sm" type="button" title="SSID" data-device-action="ssid" data-device-tag="${tag}" data-device-ssid="${escapeHtml(device.ssid || '')}"><i class="bi bi-wifi"></i></button>
+            <button class="btn btn-g btn-icon btn-sm" type="button" title="Password" data-device-action="password" data-device-tag="${tag}"><i class="bi bi-key"></i></button>
+            <button class="btn btn-d btn-icon btn-sm" type="button" title="Reboot" data-device-action="reboot" data-device-tag="${tag}"><i class="bi bi-power"></i></button>
           </div>
         </td>
       </tr>
     `;
   }).join('');
+  tbody.querySelectorAll('[data-device-action]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const tag = button.dataset.deviceTag || '';
+      const action = button.dataset.deviceAction;
+      if (action === 'detail') showDetail(tag);
+      else if (action === 'ssid') editSsid(tag, button.dataset.deviceSsid || '');
+      else if (action === 'password') editPassword(tag);
+      else if (action === 'reboot') rebootDevice(tag);
+    });
+  });
 }
 
 function getFilteredDevices() {
@@ -651,7 +756,16 @@ async function loadDevices() {
     }
     allDevicesData = Array.isArray(data.devices) ? data.devices : [];
     renderStatCards(allDevicesData);
+    const shouldOpenRequestedDevice = Boolean(requestedDeviceTag && !requestedDeviceHandled);
+    if (shouldOpenRequestedDevice) {
+      requestedDeviceHandled = true;
+      const searchInput = document.getElementById('search-device');
+      if (searchInput) searchInput.value = requestedDeviceTag;
+    }
     applyDeviceFilters();
+    if (shouldOpenRequestedDevice) {
+      await showDetail(requestedDeviceTag);
+    }
   } catch (error) {
     console.error('loadDevices failed', error);
     allDevicesData = [];

@@ -1,0 +1,38 @@
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+
+function wantsJson(req) {
+  return Boolean(
+    req.xhr ||
+    req.is('application/json') ||
+    String(req.get('accept') || '').includes('application/json')
+  );
+}
+
+function loginKey(req) {
+  const ip = ipKeyGenerator(req.ip || req.socket?.remoteAddress || 'unknown');
+  return `${ip}:${String(req.path || '').toLowerCase()}`;
+}
+
+const loginRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: loginKey,
+  skip: (req) => req.method !== 'POST',
+  handler: (req, res) => {
+    const message = 'Terlalu banyak percobaan login. Coba kembali dalam 15 menit.';
+    if (wantsJson(req)) {
+      return res.status(429).json({ success: false, error: 'login_rate_limited', message });
+    }
+    return res.status(429).type('html').send(`<!doctype html>
+      <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>Login dibatasi</title></head><body style="font-family:system-ui;margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f8ff;color:#14213d">
+      <main style="width:min(92vw,420px);padding:24px;border:1px solid #dbe4f3;background:#fff;border-radius:8px">
+      <h1 style="font-size:20px;margin:0 0 10px">Login dibatasi sementara</h1><p style="line-height:1.55;margin:0 0 18px">${message}</p>
+      <button type="button" onclick="history.back()" style="padding:10px 16px;border:0;border-radius:6px;background:#2563eb;color:#fff;font-weight:700">Kembali</button>
+      </main></body></html>`);
+  }
+});
+
+module.exports = { loginRateLimiter };

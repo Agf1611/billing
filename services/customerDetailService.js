@@ -1002,6 +1002,7 @@ async function buildCustomerDetail(customerId, options = {}) {
       uptime: device.uptime || '-',
       model: device.model || '-',
       serialNumber: device.serialNumber || '-',
+      rxPower: meaningfulText(device.rxPower) || '-',
       lastInform: device.lastInform || '-',
       totalUsers: Number(device.totalAssociations || 0) || 0
     } : null,

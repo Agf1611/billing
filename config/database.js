@@ -5,10 +5,10 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 
-const dbDir = path.join(__dirname, '../database');
+const defaultDbPath = path.join(__dirname, '../database/billing.db');
+const dbPath = path.resolve(String(process.env.BILLING_DB_PATH || defaultDbPath));
+const dbDir = path.dirname(dbPath);
 if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
-
-const dbPath = path.join(dbDir, 'billing.db');
 
 function normalizePhoneStorage(input, defaultCountryCode = '62') {
   const raw = String(input || '').trim();
@@ -524,6 +524,41 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
+  CREATE TABLE IF NOT EXISTS payment_webhook_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    event_key TEXT NOT NULL,
+    payload_hash TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'processing',
+    entity_type TEXT DEFAULT '',
+    entity_id INTEGER,
+    attempts INTEGER NOT NULL DEFAULT 1,
+    last_error TEXT DEFAULT '',
+    processed_at DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(provider, event_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS notification_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel TEXT NOT NULL,
+    job_type TEXT NOT NULL,
+    recipient TEXT NOT NULL DEFAULT '',
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    dedupe_key TEXT UNIQUE,
+    priority INTEGER NOT NULL DEFAULT 5,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 5,
+    run_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    locked_at DATETIME,
+    completed_at DATETIME,
+    last_error TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
   CREATE INDEX IF NOT EXISTS idx_voucher_batches_router ON voucher_batches(router_id);
   CREATE INDEX IF NOT EXISTS idx_vouchers_batch ON vouchers(batch_id);
   CREATE INDEX IF NOT EXISTS idx_vouchers_code ON vouchers(code);
@@ -568,6 +603,10 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_webhook_payment_notifs_created ON webhook_payment_notifs(created_at);
   CREATE INDEX IF NOT EXISTS idx_webhook_payment_notifs_service ON webhook_payment_notifs(service);
+  CREATE INDEX IF NOT EXISTS idx_payment_webhook_events_status ON payment_webhook_events(status, updated_at);
+  CREATE INDEX IF NOT EXISTS idx_payment_webhook_events_entity ON payment_webhook_events(entity_type, entity_id);
+  CREATE INDEX IF NOT EXISTS idx_notification_jobs_pending ON notification_jobs(status, run_at, priority, id);
+  CREATE INDEX IF NOT EXISTS idx_notification_jobs_created ON notification_jobs(created_at);
 
   -- ─── INVENTORY / WAREHOUSE ───────────────────────────────────────────
   CREATE TABLE IF NOT EXISTS inventory_categories (
@@ -1248,6 +1287,18 @@ try {
     `);
   }
 } catch (e) {}
+
+try {
+  const { runMigrations } = require('./migrationRunner');
+  const migrationResult = runMigrations(db, { dbPath });
+  if (migrationResult.applied.length) {
+    console.log(`[DB] Migration diterapkan: ${migrationResult.applied.join(', ')}`);
+    if (migrationResult.backupPath) console.log(`[DB] Backup pra-migrasi: ${migrationResult.backupPath}`);
+  }
+} catch (error) {
+  console.error('[DB] Migration gagal:', error.message);
+  throw error;
+}
 
 function normalizePhoneColumnValues(tableName, columnName) {
   const selectStmt = db.prepare(`SELECT id, ${columnName} AS phone_value FROM ${tableName} WHERE COALESCE(TRIM(${columnName}), '') <> ''`);

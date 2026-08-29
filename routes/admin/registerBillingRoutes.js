@@ -91,7 +91,7 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
         ? 'unpaid'
         : 'all';
     const allowedSorts = new Set(['smart', 'paid_latest', 'due_today', 'due_latest', 'name']);
-    const allowedPayChannels = new Set(['all', 'cash', 'online', 'staff', 'admin', 'cashier', 'collector', 'technician', 'agent']);
+    const allowedPayChannels = new Set(['all', 'cash', 'transfer', 'online', 'staff', 'admin', 'cashier', 'collector', 'technician', 'agent']);
     const normalizedSort = allowedSorts.has(String(rawSort || '').trim()) ? String(rawSort).trim() : 'smart';
     const normalizedPayChannel = allowedPayChannels.has(String(rawPayChannel || '').trim()) ? String(rawPayChannel).trim() : 'all';
     const effectiveSort = normalizedSort !== 'smart'
@@ -124,10 +124,6 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       today: now,
       limit: 0
     }));
-    const summary = buildInvoiceSummaryFromList(baseInvoices, {
-      todayStart,
-      getDueDate: getInvoiceDueDateLocal
-    });
     let invoices = applyBillingDayFilter(billingSvc.getAllInvoices({
       month: filterMonth,
       year: filterYear,
@@ -138,6 +134,11 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       today: now,
       limit: 0
     }));
+    const summaryInvoices = normalizedPayChannel === 'all' ? baseInvoices : invoices;
+    const summary = buildInvoiceSummaryFromList(summaryInvoices, {
+      todayStart,
+      getDueDate: getInvoiceDueDateLocal
+    });
     const isIsolatedInvoice = (inv) => String(inv?.customer_status || '').toLowerCase() === 'suspended';
     const isOpenUnpaidInvoice = (inv) => String(inv?.status || '').toLowerCase() === 'unpaid' && !isIsolatedInvoice(inv);
     const isIsolatedUnpaidInvoice = (inv) => String(inv?.status || '').toLowerCase() === 'unpaid' && isIsolatedInvoice(inv);
@@ -161,6 +162,7 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       overdue: overdueCountBase,
       paid: payChannelCountBase.length,
       cash: payChannelCountBase.filter((inv) => ['cash', 'admin', 'cashier', 'collector', 'technician'].includes(String(inv.payment_channel || ''))).length,
+      transfer: payChannelCountBase.filter((inv) => String(inv.payment_channel || '') === 'transfer').length,
       online: payChannelCountBase.filter((inv) => String(inv.payment_channel || '') === 'online').length,
       staff: payChannelCountBase.filter((inv) => ['admin', 'cashier', 'collector', 'technician'].includes(String(inv.payment_channel || ''))).length
     };

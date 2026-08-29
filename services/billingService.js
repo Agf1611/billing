@@ -604,6 +604,7 @@ function ensurePortalReactivationInvoice(customerId, atDate = new Date()) {
 }
 
 function pushPortalInvoiceNotification(invoiceId) {
+  if (process.env.BILLING_DISABLE_NOTIFICATIONS === '1') return null;
   try {
     const invoice = getInvoiceById(invoiceId);
     if (!invoice || !invoice.customer_id) return null;
@@ -625,6 +626,7 @@ function pushPortalInvoiceNotification(invoiceId) {
 }
 
 function queueCustomerPaidNotification(invoiceId, paidByName = 'Admin') {
+  if (process.env.BILLING_DISABLE_NOTIFICATIONS === '1') return null;
   try {
     const invoice = db.prepare(`
       SELECT i.id, i.customer_id, i.period_month, i.period_year, i.amount,
@@ -655,6 +657,7 @@ function queueCustomerPaidNotification(invoiceId, paidByName = 'Admin') {
 }
 
 function queueAdminPaidNotification(invoiceId, paidByName, notes, actor = null, paymentDate = new Date()) {
+  if (process.env.BILLING_DISABLE_NOTIFICATIONS === '1') return;
   try {
     const adminPaymentNotificationSvc = require('./adminPaymentNotificationService');
     Promise.resolve(adminPaymentNotificationSvc.notifyInvoicePaid({
@@ -902,8 +905,15 @@ function getCustomerBillingYearSummary(customerId, year) {
   };
 }
 
-const ONLINE_INVOICE_ACTORS = new Set(['tripay', 'midtrans', 'xendit', 'duitku', 'qris static', 'qris', 'online', 'dana', 'brimo', 'transfer']);
+const ONLINE_INVOICE_ACTORS = new Set(['tripay', 'midtrans', 'xendit', 'duitku', 'qris static', 'qris', 'online', 'dana', 'brimo']);
 const AUTO_ONLINE_INVOICE_ACTORS = new Set(['tripay', 'midtrans', 'xendit', 'duitku', 'qris static', 'qris', 'online']);
+
+function isManualTransferInvoice(paidBy = '', notes = '') {
+  const actor = String(paidBy || '').trim().toLowerCase();
+  const memo = String(notes || '').trim().toLowerCase();
+  if (/^(transfer|bank)(\s|$)/.test(actor)) return true;
+  return /\b(transfer manual|transfer bank|via transfer|rekening bank|bank bri|bank bca|bank bni|bank mandiri)\b/.test(`${actor} ${memo}`);
+}
 
 function normalizeInvoicePaymentChannel(invoice = {}) {
   const status = String(invoice.status || '').trim().toLowerCase();
@@ -917,6 +927,9 @@ function normalizeInvoicePaymentChannel(invoice = {}) {
   if (gateway || ONLINE_INVOICE_ACTORS.has(lowerPaidBy) || notes.includes('webhook')) {
     return { channel: 'online', label: gateway || paidBy || 'Online / Payment Gateway' };
   }
+  if (isManualTransferInvoice(paidBy, notes)) {
+    return { channel: 'transfer', label: paidBy || 'Transfer / Bank' };
+  }
   if (lowerPaidBy.startsWith('admin')) return { channel: 'admin', label: paidBy || 'Admin' };
   if (lowerPaidBy.startsWith('kasir')) return { channel: 'cashier', label: paidBy || 'Kasir' };
   if (lowerPaidBy.startsWith('kolektor')) return { channel: 'collector', label: paidBy || 'Kolektor' };
@@ -929,6 +942,7 @@ function invoiceMatchesPaymentChannel(invoice = {}, payChannel = 'all') {
   if (!channel || channel === 'all') return true;
   const normalized = normalizeInvoicePaymentChannel(invoice).channel;
   if (channel === 'online') return normalized === 'online';
+  if (channel === 'transfer') return normalized === 'transfer';
   if (channel === 'cash') return ['cash', 'admin', 'cashier', 'collector', 'technician'].includes(normalized);
   if (channel === 'staff') return ['admin', 'cashier', 'collector', 'technician'].includes(normalized);
   return normalized === channel;
@@ -1068,41 +1082,57 @@ function getInvoiceById(id) {
 function markAsPaid(invoiceId, paidByName, notes, actor = null) {
   const invId = Number(invoiceId || 0);
   if (!Number.isFinite(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
-
-  const invoiceBefore = db.prepare('SELECT id, customer_id, period_month, period_year, amount, status, due_day_snapshot FROM invoices WHERE id=?').get(invId);
-  if (!invoiceBefore) throw new Error('Tagihan tidak ditemukan');
-  const customerBeforePayment = db.prepare('SELECT id, status FROM customers WHERE id=?').get(invoiceBefore.customer_id);
-
   const paymentDate = new Date();
-  const result = db.prepare(`
-    UPDATE invoices SET status='paid', paid_at=CURRENT_TIMESTAMP, paid_by_name=?, notes=? WHERE id=?
-  `).run(paidByName || 'Admin', notes || '', invId);
+  const paidBy = paidByName || 'Admin';
+  const paymentNotes = notes || '';
+  const commitPayment = db.transaction(() => {
+    const invoice = db.prepare(`
+      SELECT id, customer_id, period_month, period_year, amount, status, due_day_snapshot
+      FROM invoices
+      WHERE id=?
+    `).get(invId);
+    if (!invoice) throw new Error('Tagihan tidak ditemukan');
+    if (String(invoice.status || '').trim().toLowerCase() === 'paid') {
+      return { invoice, changes: 0, alreadyPaid: true };
+    }
 
-  const invoiceAfter = db.prepare('SELECT id, status FROM invoices WHERE id=?').get(invId);
-  if (String(invoiceAfter?.status || '').trim().toLowerCase() !== 'paid') {
-    throw new Error('Status tagihan gagal disimpan sebagai lunas');
-  }
+    const customer = db.prepare('SELECT id, status FROM customers WHERE id=?').get(invoice.customer_id);
+    const update = db.prepare(`
+      UPDATE invoices
+      SET status='paid', paid_at=CURRENT_TIMESTAMP, paid_by_name=?, notes=?
+      WHERE id=? AND lower(trim(status)) <> 'paid'
+    `).run(paidBy, paymentNotes, invId);
+    if (update.changes !== 1) {
+      const current = db.prepare('SELECT status FROM invoices WHERE id=?').get(invId);
+      if (String(current?.status || '').trim().toLowerCase() === 'paid') {
+        return { invoice, changes: 0, alreadyPaid: true };
+      }
+      throw new Error('Status tagihan gagal disimpan sebagai lunas');
+    }
 
-  const wasPaid = String(invoiceBefore?.status || '').toLowerCase() === 'paid';
-  if (result.changes > 0 && invoiceBefore && !wasPaid) {
     voidPreviousUnpaidForPrepaidRestart(
-      invoiceBefore.customer_id,
-      invoiceBefore.period_year,
-      invoiceBefore.period_month,
-      paidByName || 'Admin',
+      invoice.customer_id,
+      invoice.period_year,
+      invoice.period_month,
+      paidBy,
       paymentDate
     );
-    if (isRecoveryBillingStatus(customerBeforePayment?.status)) {
-      shiftCustomerBillingAnchorToPaymentDay(invoiceBefore.customer_id, paymentDate);
+    if (isRecoveryBillingStatus(customer?.status)) {
+      shiftCustomerBillingAnchorToPaymentDay(invoice.customer_id, paymentDate);
     }
-    bookkeepingSvc.upsertInvoiceIncomeEntry(invId, paidByName || 'Admin', paymentDate.toISOString());
-    queueAdminPaidNotification(invId, paidByName || 'Admin', notes || '', actor, paymentDate);
-    queueCustomerPaidNotification(invId, paidByName || 'Admin');
+    bookkeepingSvc.upsertInvoiceIncomeEntry(invId, paidBy, paymentDate.toISOString());
+    return { invoice, changes: 1, alreadyPaid: false };
+  });
+
+  const outcome = commitPayment();
+  if (outcome.changes === 1) {
+    queueAdminPaidNotification(invId, paidBy, paymentNotes, actor, paymentDate);
+    queueCustomerPaidNotification(invId, paidBy);
   }
 
   // Catat audit trail jika berhasil
-  if (result.changes > 0 && actor) {
-    const invoice = db.prepare('SELECT id, customer_id, period_month, period_year, amount FROM invoices WHERE id=?').get(invId);
+  if (outcome.changes === 1 && actor) {
+    const invoice = outcome.invoice;
     if (invoice) {
       auditTrail.logAuditTrail({
         action: 'MARK_INVOICE_PAID',
@@ -1115,8 +1145,8 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
           customer_id: invoice.customer_id,
           period: `${invoice.period_month}/${invoice.period_year}`,
           amount: invoice.amount,
-          paid_by: paidByName || 'Admin',
-          notes: notes || ''
+          paid_by: paidBy,
+          notes: paymentNotes
         },
         ip_address: actor.ip || null,
         user_agent: actor.userAgent || null
@@ -1124,7 +1154,7 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
     }
   }
 
-  return result;
+  return { changes: outcome.changes, alreadyPaid: outcome.alreadyPaid };
 }
 
 function markAsUnpaid(invoiceId, actor = null) {
@@ -1625,6 +1655,7 @@ module.exports = {
   isInvoiceDueForCollection,
   generateMonthlyInvoices, generateInvoicesDueInDays, generateMissingDueInvoices, generateInvoiceForCustomer, ensurePortalReactivationInvoice, createInstallProrataCatchUpInvoice, payInvoiceForCustomerPeriod, payInvoicesForCustomerMonths, getPaidMonthsForCustomerYear, getCustomerBillingYearSummary, getAllInvoices, getInvoiceById,
   markAsPaid, markAsUnpaid, canCancelPaidInvoice, isInvoicePaymentOnline, deleteInvoice,
+  normalizeInvoicePaymentChannel,
   getInvoiceSummary, getMonthlyRevenue,
   getDashboardStats, getRecentPayments, getTopUnpaid,
   getTodayRevenue,

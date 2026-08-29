@@ -4,6 +4,7 @@ const customerDevice = require('../services/customerDeviceService');
 const { getSettingsWithCache } = require('../config/settingsManager');
 const billingSvc = require('../services/billingService');
 const paymentSvc = require('../services/paymentService');
+const paymentIntegritySvc = require('../services/paymentIntegrityService');
 const customerSvc = require('../services/customerService');
 const whatsappGateway = require('../services/whatsappGatewayService');
 const whatsappTemplateMedia = require('../services/whatsappTemplateMediaService');
@@ -50,6 +51,7 @@ const {
   notifyTicketCreated
 } = require('../services/adminPaymentNotificationService');
 const { registerPublicPortalRoutes } = require('./customer/registerPublicPortalRoutes');
+const { registerMobileAppRoutes } = require('./customer/registerMobileAppRoutes');
 const CUSTOMER_PERSISTENT_SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
 const LOGIN_GENIE_PREFETCH_MAX_WAIT_MS = 1200;
 const LOGIN_GENIE_PREFETCH_INTERVAL_MS = 500;
@@ -87,6 +89,10 @@ const ticketUpload = multer({
 function isAjaxRequest(req) {
   return String(req.headers.accept || '').includes('application/json')
     || String(req.headers['x-requested-with'] || '').toLowerCase() === 'xmlhttprequest';
+}
+
+function isNativeCustomerAppRequest(req) {
+  return /MSSCustomerApp\//i.test(String(req?.headers?.['user-agent'] || ''));
 }
 
 function ticketImageUpload(req, res, next) {
@@ -143,6 +149,9 @@ router.use((req, res, next) => {
   res.set('Expires', '0');
   next();
 });
+
+// API aplikasi Android memakai bearer token perangkat, bukan sesi browser portal.
+registerMobileAppRoutes(router);
 
 /** Cocokkan session login (tag GenieACS / PPPoE / nomor) ke baris customers */
 function findCustomerProfileByLoginId(loginId) {
@@ -1936,7 +1945,8 @@ router.get('/dashboard', async (req, res) => {
     notificationUnreadCount: notificationSummary.unreadCount,
     portalPackages,
     packageChangeState,
-    profileChangeState
+    profileChangeState,
+    nativeCustomerApp: isNativeCustomerAppRequest(req)
   });
 });
 
@@ -2286,7 +2296,8 @@ router.post('/change-tag', async (req, res) => {
       notif: dashboardNotif('ID/Tag baru tidak boleh kosong atau sama dengan yang lama.', 'warning'),
       portalPackages: profile ? customerSvc.getPortalPackages(profile.package_id).filter((pkg) => Number(pkg.id || 0) !== Number(profile.package_id || 0)) : [],
       packageChangeState: profile ? buildPortalPackageChangeViewState(profile) : buildPortalPackageChangeViewState(null),
-      profileChangeState: profile ? getCustomerProfileChangeState(profile.id) : getCustomerProfileChangeState(null)
+      profileChangeState: profile ? getCustomerProfileChangeState(profile.id) : getCustomerProfileChangeState(null),
+      nativeCustomerApp: isNativeCustomerAppRequest(req)
     });
   }
   const tagResult = await updateCustomerTag(oldTag, newTag);
@@ -2349,7 +2360,8 @@ router.post('/change-tag', async (req, res) => {
     notif,
     portalPackages: profile ? customerSvc.getPortalPackages(profile.package_id).filter((pkg) => Number(pkg.id || 0) !== Number(profile.package_id || 0)) : [],
     packageChangeState: profile ? buildPortalPackageChangeViewState(profile) : buildPortalPackageChangeViewState(null),
-    profileChangeState: profile ? getCustomerProfileChangeState(profile.id) : getCustomerProfileChangeState(null)
+    profileChangeState: profile ? getCustomerProfileChangeState(profile.id) : getCustomerProfileChangeState(null),
+    nativeCustomerApp: isNativeCustomerAppRequest(req)
   });
 });
 
@@ -2520,9 +2532,10 @@ router.get('/api/notifications', (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
+  const isNativeCustomerApp = isNativeCustomerAppRequest(req);
   req.session.destroy(() => {
     res.clearCookie('connect.sid');
-    res.redirect('/customer/login');
+    res.redirect(isNativeCustomerApp ? '/customer/login?native_logout=1' : '/customer/login');
   });
 });
 
@@ -3306,6 +3319,42 @@ router.post('/payment/callback', express.json(), async (req, res) => {
     logger.info(`[Webhook] ${gateway} callback diterima tapi status belum lunas: order=${gatewayOrderId || '-'} ref=${gatewayReferenceId || '-'} status=${status}`);
   }
 
+  let paymentEventId = null;
+  let paymentEventEntityType = '';
+  let paymentEventEntityId = null;
+  let paymentEventFailure = null;
+  if (gateway && status === 'paid') {
+    const claimed = paymentIntegritySvc.claimEvent({
+      provider: gateway,
+      eventKey: paymentIntegritySvc.buildGatewayEventKey({
+        orderId: gatewayOrderId,
+        referenceId: gatewayReferenceId,
+        payload: req.body
+      }),
+      payload: req.body
+    });
+    if (!claimed.claimed) {
+      logger.info(`[Webhook] Duplikat ${gateway} diabaikan event=${claimed.event?.id || '-'} order=${gatewayOrderId || '-'} ref=${gatewayReferenceId || '-'}`);
+      return res.json({ success: true, duplicate: true });
+    }
+    paymentEventId = Number(claimed.event?.id || 0) || null;
+    res.once('finish', () => {
+      if (!paymentEventId) return;
+      try {
+        if (paymentEventFailure || res.statusCode >= 500) {
+          paymentIntegritySvc.failEvent(paymentEventId, paymentEventFailure || `HTTP ${res.statusCode}`);
+        } else {
+          paymentIntegritySvc.completeEvent(paymentEventId, {
+            entityType: paymentEventEntityType,
+            entityId: paymentEventEntityId
+          });
+        }
+      } catch (eventError) {
+        logger.error(`[Webhook] Gagal memperbarui jurnal event pembayaran #${paymentEventId}: ${eventError.message}`);
+      }
+    });
+  }
+
   if ((gatewayOrderId || gatewayReferenceId) && status === 'paid') {
     const lookupValues = getGatewayOrderLookupValues(gatewayOrderId, gatewayReferenceId);
     const order = lookupValues.length
@@ -3321,6 +3370,8 @@ router.post('/payment/callback', express.json(), async (req, res) => {
     if (order) {
       const orderId = Number(order.id || 0);
       if (!Number.isFinite(orderId) || orderId <= 0) return res.json({ success: true });
+      paymentEventEntityType = 'public_voucher_order';
+      paymentEventEntityId = orderId;
 
       logger.info(`[Webhook] Pembayaran diterima via ${gateway} untuk Voucher Order ID: ${orderId}`);
 
@@ -3434,6 +3485,8 @@ router.post('/payment/callback', express.json(), async (req, res) => {
         }
       } catch (e) {
         logger.error(`[Webhook] Voucher fulfill gagal (order=${orderId}): ${e.message}`);
+        paymentEventFailure = e;
+        return res.status(500).json({ success: false, message: 'Pembayaran diterima, pembuatan voucher perlu dicoba ulang.' });
       }
 
       return res.json({ success: true });
@@ -3456,6 +3509,8 @@ router.post('/payment/callback', express.json(), async (req, res) => {
         .filter(Boolean)
         .filter((invoice) => Number(invoice.customer_id || 0) === Number(bulkMeta.customerId || invoice.customer_id || 0)));
       if (!bulkInvoices.length) return res.json({ success: true });
+      paymentEventEntityType = 'invoice_bulk';
+      paymentEventEntityId = Number(bulkInvoices[0]?.id || 0) || null;
 
       logger.info(`[Webhook] Pembayaran gabungan diterima via ${gateway}: ${bulkInvoices.map((invoice) => `INV-${invoice.id}`).join(', ')}`);
       const paidNow = [];
@@ -3504,6 +3559,8 @@ router.post('/payment/callback', express.json(), async (req, res) => {
     }
 
     logger.info(`[Webhook] Pembayaran diterima via ${gateway} untuk Invoice ID: ${idNum}`);
+    paymentEventEntityType = 'invoice';
+    paymentEventEntityId = idNum;
 
     const checkInv = billingSvc.getInvoiceById(idNum);
     if (checkInv && checkInv.status !== 'paid') {

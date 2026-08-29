@@ -15,6 +15,7 @@
   const selectedDetailSection = String(typeof detailSection !== 'undefined' ? detailSection : '').trim();
   const selectedDetailBucket = String(typeof detailBucket !== 'undefined' ? detailBucket : '').trim();
   const selectedCashHolderKey = String(typeof cashHolder !== 'undefined' ? cashHolder : '').trim().toLowerCase();
+  const selectedSettlementSourceKey = String(typeof settlementSourceKey !== 'undefined' ? settlementSourceKey : '').trim().toLowerCase();
   const selectedCashHolderTransactions = Array.isArray(typeof cashHolderTransactions !== 'undefined' ? cashHolderTransactions : []) ? cashHolderTransactions : [];
   const selectedCategoryDetail = (typeof categoryDetail !== 'undefined' && categoryDetail) ? categoryDetail : null;
   const rawSelectedView = String(typeof view !== 'undefined' ? view : '').trim().toLowerCase();
@@ -103,6 +104,14 @@
     params.set('detail_bucket', 'cash');
     params.set('cash_holder', `${item.role}:${item.entityId == null ? 'null' : item.entityId}`);
     return `/admin/bookkeeping?${params.toString()}#bk-category-detail`;
+  };
+  const bkSettlementUrl = (item) => {
+    const params = new URLSearchParams();
+    params.set('month', String(selectedMonth));
+    params.set('year', String(selectedYear));
+    params.set('view', 'settlements');
+    params.set('settle_from', `${item.role}:${item.entityId == null ? 'null' : item.entityId}`);
+    return `/admin/bookkeeping?${params.toString()}#bk-settlement-form`;
   };
   const incomeCards = [
     { label: 'Transaksi Cash', amount: Number(incomeBreakdown.cash?.amount || 0), count: Number(incomeBreakdown.cash?.count || 0), icon: 'bi-cash-stack', tone: 'cash', bucket: 'cash' },
@@ -1854,7 +1863,7 @@
                         <div class="bk-cash-actions">
                           <a class="btn btn-g btn-sm" href="<%= bkCashHolderUrl(item) %>" aria-label="Lihat transaksi <%= item.label %>"><i class="bi bi-chevron-right"></i></a>
                           <% if (!pageSession.isCashier && item.role !== 'admin' && Number(item.currentBalance || 0) > 0) { %>
-                            <a class="btn btn-p btn-sm" href="<%= bkViewUrl('settlements') %>"><i class="bi bi-box-arrow-in-down"></i> Setor</a>
+                            <a class="btn btn-p btn-sm" href="<%= bkSettlementUrl(item) %>"><i class="bi bi-box-arrow-in-down"></i> Setor</a>
                           <% } %>
                         </div>
                       </div>
@@ -2127,6 +2136,9 @@
                       <span class="bk-balance-chip">Setor masuk <b>Rp <%= Number(item.settlementIn || 0).toLocaleString('id-ID') %></b></span>
                       <span class="bk-balance-chip">Pengeluaran <b>Rp <%= Number(item.expense || 0).toLocaleString('id-ID') %></b></span>
                     </div>
+                    <% if (!pageSession.isCashier && Number(item.currentBalance || 0) > 0) { %>
+                      <a class="btn btn-p btn-sm" href="<%= bkSettlementUrl(item) %>" style="margin-top:10px"><i class="bi bi-box-arrow-in-down"></i> Setor</a>
+                    <% } %>
                   </article>
                 <% }) %>
               <% } %>
@@ -2136,7 +2148,7 @@
             <% if (isSettlementsView) { %>
             <div class="bk-settlement-list">
               <% if (!pageSession.isCashier) { %>
-              <article class="bk-settlement-card">
+              <article class="bk-settlement-card" id="bk-settlement-form">
                 <div class="bk-settlement-head">
                   <div>
                     <strong>Setor ke Admin</strong>
@@ -2153,7 +2165,8 @@
                       <select class="fc" name="from_holder" id="settlementHolderSelect" onchange="syncSettlementHolderFields()" required>
                         <option value="">Pilih petugas</option>
                         <% settlementOptions.forEach((item) => { %>
-                          <option value="<%= item.role %>:<%= item.entityId %>"><%= item.label %><%= item.isActive ? '' : ' (nonaktif)' %></option>
+                          <% const settlementItemKey = `${String(item.role || '').toLowerCase()}:${item.entityId == null ? 'null' : item.entityId}`; %>
+                          <option value="<%= settlementItemKey %>" <%= selectedSettlementSourceKey === settlementItemKey ? 'selected' : '' %>><%= item.label %><%= item.isActive ? '' : ' (nonaktif)' %></option>
                         <% }) %>
                       </select>
                       <input type="hidden" name="from_role" id="settlementFromRole">

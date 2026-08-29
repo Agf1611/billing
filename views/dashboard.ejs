@@ -104,9 +104,10 @@
   const notificationItems = Array.isArray(typeof notifications !== 'undefined' ? notifications : []) ? (typeof notifications !== 'undefined' ? notifications : []) : [];
   const notificationUnread = Math.max(0, Number(typeof notificationUnreadCount !== 'undefined' ? notificationUnreadCount : 0) || 0);
   const pushFeatureEnabled = Boolean(settings?.onesignal_enabled && settings?.onesignal_app_id);
+  const isNativeCustomerShell = Boolean(typeof nativeCustomerApp !== 'undefined' && nativeCustomerApp);
   const oneSignalAppId = String(settings?.onesignal_app_id || '').trim();
   const customerPushExternalId = profileData.id || customerData.id ? `customer-${profileData.id || customerData.id}` : '';
-  const oneSignalDirectEmbedEnabled = Boolean(pushFeatureEnabled && oneSignalAppId && customerPushExternalId);
+  const oneSignalDirectEmbedEnabled = Boolean(!isNativeCustomerShell && pushFeatureEnabled && oneSignalAppId && customerPushExternalId);
   const profileChangeViewState = (typeof profileChangeState !== 'undefined' && profileChangeState) ? profileChangeState : {};
   const activeProfileChangeRequest = profileChangeViewState.activeRequest || null;
   const latestProfileChangeRequest = profileChangeViewState.latestRequest || null;
@@ -212,14 +213,16 @@
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <%- include('partials/pwa_portal', {
-    portalKey: 'customer',
-    manifestPath: '/pwa/customer.webmanifest',
-    scope: '/customer/',
-    themeColor: '#073dcc',
-    appTitle: 'Portal Pelanggan',
-    installLabel: 'Install Pelanggan'
-  }) %>
+  <% if (!isNativeCustomerShell) { %>
+    <%- include('partials/pwa_portal', {
+      portalKey: 'customer',
+      manifestPath: '/pwa/customer.webmanifest',
+      scope: '/customer/',
+      themeColor: '#073dcc',
+      appTitle: 'Portal Pelanggan',
+      installLabel: 'Install Pelanggan'
+    }) %>
+  <% } %>
   <script>
     (function () {
       try {
@@ -455,7 +458,7 @@
       position: sticky;
       top: 0;
       z-index: 1000;
-      padding: calc(env(safe-area-inset-top) + 4px) 14px 8px;
+      padding: calc(env(safe-area-inset-top) + 7px) 14px 9px;
       background: linear-gradient(180deg, rgba(248, 251, 255, 0.94) 0%, rgba(248, 251, 255, 0.78) 100%);
       backdrop-filter: blur(16px);
       border-bottom: 1px solid rgba(110, 140, 198, 0.12);
@@ -465,7 +468,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
     }
 
     .header-menu,
@@ -486,9 +489,11 @@
       flex: 1 1 auto;
       min-width: 0;
       max-width: 100%;
-      min-height: 46px;
-      padding: 7px 10px;
-      gap: 9px;
+      min-height: 44px;
+      padding: 2px 0;
+      gap: 10px;
+      background: transparent;
+      box-shadow: none;
     }
 
     .topbar-left,
@@ -505,12 +510,13 @@
 
     .topbar-right {
       flex: 0 0 auto;
+      gap: 7px;
     }
 
     .header-menu,
     .header-action {
-      width: 38px;
-      height: 38px;
+      width: 40px;
+      height: 40px;
       padding: 0;
       justify-content: center;
       font-size: 16px;
@@ -545,9 +551,9 @@
       position: absolute;
       top: calc(100% + 10px);
       right: 0;
-      width: min(220px, calc(100vw - 40px));
+      width: min(286px, calc(100vw - 28px));
       padding: 10px;
-      border-radius: 18px;
+      border-radius: 20px;
       background: rgba(255, 255, 255, 0.97);
       border: 1px solid rgba(110, 140, 198, 0.16);
       box-shadow: 0 22px 40px rgba(44, 79, 146, 0.18);
@@ -806,6 +812,32 @@
       box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
     }
 
+    html[data-theme="dark"] .topbar-row .brand-chip,
+    body[data-theme="dark"] .topbar-row .brand-chip {
+      background: transparent !important;
+      border-color: transparent;
+      box-shadow: none;
+    }
+
+    html[data-theme="dark"] .topbar-row .account-avatar,
+    body[data-theme="dark"] .topbar-row .account-avatar {
+      background: linear-gradient(145deg, #174fd6 0%, #2f7fff 68%, #20a4df 100%) !important;
+      border-color: rgba(174, 211, 255, 0.72);
+      color: #fff !important;
+      box-shadow: 0 9px 22px rgba(0, 0, 0, 0.32);
+    }
+
+    html[data-theme="dark"] .account-online-dot,
+    body[data-theme="dark"] .account-online-dot {
+      border-color: #111b2d;
+    }
+
+    html[data-theme="dark"] .account-provider-lockup,
+    body[data-theme="dark"] .account-provider-lockup {
+      background: rgba(105, 165, 255, 0.08);
+      border-color: rgba(146, 176, 230, 0.12);
+    }
+
     html[data-theme="dark"] .topbar-row .brand-chip img,
     body[data-theme="dark"] .topbar-row .brand-chip img {
       filter: saturate(1.02) contrast(1.02);
@@ -1054,21 +1086,24 @@
     }
 
     .account-menu-head {
-      padding: 6px 8px 10px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 7px 8px 12px;
       border-bottom: 1px solid rgba(110, 140, 198, 0.12);
       margin-bottom: 8px;
     }
 
     .account-menu-head strong {
       display: block;
-      font-size: 13px;
+      font-size: 13.5px;
       font-weight: 800;
       letter-spacing:0;
     }
 
     .account-menu-head span {
       display: block;
-      margin-top: 4px;
+      margin-top: 3px;
       font-size: 11px;
       color: var(--app-text-soft);
       font-weight: 700;
@@ -1083,12 +1118,32 @@
       text-decoration: none;
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 11px 10px;
-      border-radius: 14px;
+      gap: 11px;
+      padding: 9px 8px;
+      border-radius: 12px;
       font-size: 12px;
       font-weight: 800;
       cursor: pointer;
+    }
+
+    .account-menu button > i {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      color: var(--app-primary);
+      background: rgba(47, 107, 255, 0.09);
+      font-size: 14px;
+    }
+
+    .account-menu button > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .account-menu button:hover,
@@ -1098,13 +1153,35 @@
 
     .account-menu .danger-action {
       color: var(--app-danger);
+      margin-top: 3px;
     }
 
-    .brand-chip img {
-      width: 28px;
-      height: 28px;
+    .account-menu .danger-action > i {
+      color: var(--app-danger);
+      background: rgba(242, 72, 91, 0.09);
+    }
+
+    .brand-logo-frame {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
       object-fit: contain;
       flex: 0 0 auto;
+      background: #fff;
+      border: 1px solid rgba(47, 107, 255, 0.12);
+      box-shadow: 0 8px 20px rgba(25, 62, 126, 0.11);
+      overflow: hidden;
+    }
+
+    .brand-logo-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
     }
 
     .brand-meta {
@@ -1117,7 +1194,7 @@
     }
 
     .brand-meta strong {
-      font-size: 13px;
+      font-size: 14.5px;
       font-weight: 800;
       letter-spacing:0;
       white-space: nowrap;
@@ -1128,7 +1205,7 @@
     .brand-subline {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       min-width: 0;
       max-width: 100%;
       margin-top: 2px;
@@ -1136,11 +1213,101 @@
     }
 
     .brand-app-label {
-      font-size: 10.5px;
+      font-size: 10px;
       color: var(--app-text-soft);
       font-weight: 700;
       white-space: nowrap;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-subline > i {
+      color: #1677ff;
+      font-size: 10px;
       flex: 0 0 auto;
+    }
+
+    .account-avatar {
+      position: relative;
+      border-radius: 13px;
+      color: #fff;
+      background: linear-gradient(145deg, #174fd6 0%, #2f7fff 68%, #20a4df 100%);
+      border: 2px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 9px 20px rgba(20, 78, 190, 0.25);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .account-online-dot {
+      position: absolute;
+      right: -2px;
+      bottom: -2px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #20c77a;
+      border: 2px solid #f8fbff;
+    }
+
+    .account-menu-avatar {
+      width: 40px;
+      height: 40px;
+      margin: 0 !important;
+      border-radius: 12px;
+      display: inline-flex !important;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      color: #fff !important;
+      background: linear-gradient(145deg, #174fd6, #2f7fff);
+      font-size: 12px !important;
+      font-weight: 800 !important;
+    }
+
+    .account-provider-lockup {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 7px 4px 5px;
+      padding: 9px;
+      border-radius: 12px;
+      background: rgba(47, 107, 255, 0.055);
+      border: 1px solid rgba(47, 107, 255, 0.09);
+    }
+
+    .account-provider-lockup img {
+      width: 30px;
+      height: 30px;
+      object-fit: contain;
+      flex: 0 0 auto;
+    }
+
+    .account-provider-lockup div {
+      min-width: 0;
+    }
+
+    .account-provider-lockup span,
+    .account-provider-lockup strong {
+      display: block;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .account-provider-lockup span {
+      color: var(--app-text-soft);
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .account-provider-lockup strong {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--app-text);
     }
 
     .mss-partner-badge {
@@ -5202,10 +5369,14 @@
     }
 
     @media (max-width: 399.98px) {
-      .app-topbar { padding-left: 15px; padding-right: 15px; }
+      .app-topbar { padding-left: 12px; padding-right: 12px; }
       .app-main { padding-left: 15px; padding-right: 15px; padding-bottom: 144px; }
       .topbar-left,
-      .topbar-right { gap: 8px; }
+      .topbar-right { gap: 6px; }
+      .brand-chip { gap: 8px; }
+      .brand-logo-frame { width: 38px; height: 38px; border-radius: 11px; }
+      .brand-meta strong { font-size: 13.5px; }
+      .brand-app-label { font-size: 9.5px; }
       .home-intro h1 { font-size: 14px; }
       .home-intro-line strong { font-size: 20px; }
       .home-code { font-size: 13px; }
@@ -6575,6 +6746,7 @@
       }
       const themeIcon = document.getElementById('portalThemeToggleIcon');
       const themeButton = document.getElementById('portalThemeToggle');
+      const themeMenuLabel = document.getElementById('portalThemeMenuLabel');
       if (themeIcon) {
         themeIcon.className = `bi ${nextTheme === 'dark' ? 'bi-sun-fill' : 'bi-moon-stars'}`;
       }
@@ -6582,6 +6754,7 @@
         const label = nextTheme === 'dark' ? 'Pakai mode terang' : 'Pakai mode gelap';
         themeButton.setAttribute('title', label);
         themeButton.setAttribute('aria-label', label);
+        if (themeMenuLabel) themeMenuLabel.textContent = label;
       }
       if (persist) {
         try {
@@ -7146,6 +7319,8 @@
       if (!menu) return;
       const shouldOpen = forceOpen === null ? !menu.classList.contains('is-open') : Boolean(forceOpen);
       menu.classList.toggle('is-open', shouldOpen);
+      const trigger = document.querySelector('[aria-haspopup="menu"][aria-label^="Akun"]');
+      if (trigger) trigger.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
     }
 
     function closeAccountMenu() {
@@ -7687,7 +7862,9 @@
       const ok = window.confirm('Reboot perangkat pelanggan sekarang? Koneksi akan terputus beberapa menit.');
       if (!ok) return;
       const form = document.getElementById('quickRebootForm');
-      if (form) form.submit();
+      if (!form) return;
+      if (typeof form.requestSubmit === 'function') form.requestSubmit();
+      else form.submit();
     }
 
     function reloadPortalSpeedtest() {

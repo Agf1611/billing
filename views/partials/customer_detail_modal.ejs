@@ -755,6 +755,10 @@
     const codeLabel = customerDetailCurrentCode(customer);
     const activeTab = customerDetailState.activeTab || 'detail';
     const hasLocation = Boolean(customer.lat && customer.lng);
+    const monitoringDeviceToken = String(device?.token || customer.genieacsTag || customer.pppoeUsername || '').trim();
+    const monitoringDeviceUrl = monitoringDeviceToken
+      ? `/admin/monitoring?device=${encodeURIComponent(monitoringDeviceToken)}`
+      : '/admin/monitoring';
     const locationHref = hasLocation
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(String(customer.lat).trim())},${encodeURIComponent(String(customer.lng).trim())}`
       : '';
@@ -1037,6 +1041,7 @@
                 <div class="customer-detail-cell"><div class="label">Uptime Modem</div><div class="value">${escapeCustomerDetailHtml(device.uptime || '-')}</div></div>
                 <div class="customer-detail-cell"><div class="label">Model</div><div class="value">${escapeCustomerDetailHtml(device.model || '-')}</div></div>
                 <div class="customer-detail-cell"><div class="label">Serial</div><div class="value">${escapeCustomerDetailHtml(device.serialNumber || '-')}</div></div>
+                <div class="customer-detail-cell"><div class="label">Redaman RX</div><div class="value">${escapeCustomerDetailHtml(device.rxPower || '-')}</div></div>
               </div>
             ` : `<div class="customer-detail-muted">Data modem belum ditemukan di GenieACS.</div>`}
             ${CUSTOMER_DETAIL_OPTIONS.allowDeviceActions ? `
@@ -1053,8 +1058,9 @@
                 </div>
                 <div class="device-action-card">
                   <label>Akses Modem</label>
-                  <div class="customer-detail-muted" style="font-size:12px">Gunakan untuk paksa reconnect modem pelanggan.</div>
+                  <div class="customer-detail-muted" style="font-size:12px">Redaman RX: <strong>${escapeCustomerDetailHtml(device?.rxPower || '-')}</strong></div>
                   <button type="button" onclick="customerDetailRebootDevice()">Cek / Reboot Modem</button>
+                  <button type="button" onclick="window.location.href='${escapeCustomerDetailHtml(monitoringDeviceUrl)}'">Monitoring ONU</button>
                 </div>
               </div>
             ` : ''}

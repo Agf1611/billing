@@ -27,6 +27,26 @@ function getGenieacsRequestOptions(options = {}) {
   };
 }
 
+async function checkHealth(options = {}) {
+  const requestOptions = getGenieacsRequestOptions({ timeoutMs: Number(options.timeoutMs) || 4000 });
+  if (!requestOptions) return { status: 'disabled', message: 'GenieACS belum dikonfigurasi' };
+  try {
+    const response = await axios.get(`${requestOptions.baseURL}/devices`, {
+      params: { limit: 1, projection: '_id' },
+      auth: requestOptions.auth,
+      timeout: requestOptions.timeout,
+      validateStatus: () => true
+    });
+    const ok = response.status >= 200 && response.status < 300;
+    return {
+      status: ok ? 'online' : 'offline',
+      message: ok ? `GenieACS merespons (${response.status})` : `GenieACS HTTP ${response.status}`
+    };
+  } catch (error) {
+    return { status: 'offline', message: `GenieACS tidak terhubung: ${error.message}` };
+  }
+}
+
 async function findDeviceByTag(tag, options = {}) {
   const requestOptions = getGenieacsRequestOptions(options);
   if (!requestOptions) return null;
@@ -814,6 +834,7 @@ async function updateCustomerTag(oldTag, newTag) {
 }
 
 module.exports = {
+  checkHealth,
   findDeviceByTag,
   findDeviceByPppoe,
   fetchFullDevice,
