@@ -1,0 +1,157 @@
+<%- include('partials/header') %>
+
+<%
+  const profileTech = tech || {};
+  const profileName = String(profileTech.name || techName || 'Teknisi').trim();
+  const profileInitials = profileName.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase() || 'T';
+%>
+
+
+
+<div class="profile-page">
+  <form id="profileForm" method="POST" action="/tech/profile" enctype="multipart/form-data">
+    <section class="profile-summary" aria-labelledby="profileName">
+      <div class="profile-avatar-wrap">
+        <% if (profileTech.avatar_url) { %>
+          <img src="<%= profileTech.avatar_url %>" alt="Foto profil <%= profileName %>" class="profile-avatar" id="avatarPreview">
+          <div class="profile-avatar-fallback" id="avatarFallback" hidden><%= profileInitials %></div>
+        <% } else { %>
+          <img src="" alt="Foto profil <%= profileName %>" class="profile-avatar" id="avatarPreview" hidden>
+          <div class="profile-avatar-fallback" id="avatarFallback"><%= profileInitials %></div>
+        <% } %>
+        <label for="avatarFile" class="profile-avatar-action" title="Ganti foto profil" aria-label="Pilih foto profil baru">
+          <i class="bi bi-camera-fill"></i>
+        </label>
+        <input type="file" id="avatarFile" name="avatar_file" accept="image/jpeg,image/png,image/webp" hidden>
+      </div>
+      <div class="profile-summary-copy">
+        <span class="profile-eyebrow"><i class="bi bi-shield-check"></i>Akun teknisi aktif</span>
+        <h1 class="profile-title" id="profileName"><%= profileName %></h1>
+        <div class="profile-meta">
+          <span><i class="bi bi-person-badge"></i>@<%= profileTech.username || '-' %></span>
+          <span><i class="bi bi-geo-alt"></i><%= profileTech.area || 'Area belum diatur' %></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="profile-form-card mt-3" aria-labelledby="profileFormTitle">
+      <div class="profile-section-head">
+        <div>
+          <h2 id="profileFormTitle">Informasi akun</h2>
+          <p>Pastikan nama dan nomor kontak dapat dikenali admin saat bertugas.</p>
+        </div>
+        <span class="profile-section-icon"><i class="bi bi-person-gear"></i></span>
+      </div>
+
+      <div class="profile-fields">
+        <div class="profile-field">
+          <label for="profileUsername">Username</label>
+          <div class="profile-input-wrap">
+            <i class="bi bi-at"></i>
+            <input id="profileUsername" class="profile-input" type="text" value="<%= profileTech.username || '' %>" readonly aria-readonly="true">
+          </div>
+        </div>
+
+        <div class="profile-field">
+          <label for="profileNameInput">Nama lengkap</label>
+          <div class="profile-input-wrap">
+            <i class="bi bi-person"></i>
+            <input id="profileNameInput" class="profile-input" type="text" name="name" value="<%= profileName %>" minlength="2" maxlength="100" autocomplete="name" required>
+          </div>
+        </div>
+
+        <div class="profile-field">
+          <label for="profilePhone">Nomor HP / WhatsApp</label>
+          <div class="profile-input-wrap">
+            <i class="bi bi-whatsapp"></i>
+            <input id="profilePhone" class="profile-input" type="tel" name="phone" value="<%= profileTech.phone || '' %>" maxlength="30" inputmode="tel" autocomplete="tel" placeholder="Contoh: 081234567890">
+          </div>
+        </div>
+
+        <div class="profile-upload-note">
+          <i class="bi bi-image"></i>
+          <span>Foto JPG, PNG, atau WebP akan dioptimalkan otomatis menjadi WebP dengan ukuran maksimal 500 KB.</span>
+        </div>
+        <span class="profile-file-error" id="avatarError" role="alert"></span>
+
+        <div class="profile-field">
+          <label for="profilePassword">Password baru <span class="text-secondary fw-semibold">(opsional)</span></label>
+          <div class="profile-input-wrap">
+            <i class="bi bi-lock"></i>
+            <input id="profilePassword" class="profile-input" type="password" name="password" minlength="4" maxlength="128" autocomplete="new-password" placeholder="Minimal 4 karakter">
+          </div>
+          <small class="profile-help">Kosongkan jika tidak ingin mengganti password.</small>
+        </div>
+
+        <div class="profile-field">
+          <label for="profilePasswordConfirm">Konfirmasi password baru</label>
+          <div class="profile-input-wrap">
+            <i class="bi bi-shield-lock"></i>
+            <input id="profilePasswordConfirm" class="profile-input" type="password" name="password_confirm" minlength="4" maxlength="128" autocomplete="new-password" placeholder="Ulangi password baru">
+          </div>
+        </div>
+      </div>
+
+      <div class="profile-actions">
+        <button type="submit" class="profile-save" id="profileSaveButton">
+          <i class="bi bi-check2-circle"></i>
+          <span>Simpan perubahan</span>
+        </button>
+      </div>
+    </section>
+  </form>
+</div>
+
+<script>
+  (() => {
+    const form = document.getElementById('profileForm');
+    const avatarInput = document.getElementById('avatarFile');
+    const avatarPreview = document.getElementById('avatarPreview');
+    const avatarFallback = document.getElementById('avatarFallback');
+    const avatarError = document.getElementById('avatarError');
+    const password = document.getElementById('profilePassword');
+    const passwordConfirm = document.getElementById('profilePasswordConfirm');
+    let avatarUrl = '';
+
+    avatarInput.addEventListener('change', () => {
+      const file = avatarInput.files?.[0];
+      avatarError.style.display = 'none';
+      avatarError.textContent = '';
+      if (!file) return;
+
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        avatarInput.value = '';
+        avatarError.textContent = 'Pilih foto dengan format JPG, PNG, atau WebP.';
+        avatarError.style.display = 'block';
+        return;
+      }
+      if (file.size > 12 * 1024 * 1024) {
+        avatarInput.value = '';
+        avatarError.textContent = 'Foto sumber terlalu besar. Pilih foto di bawah 12 MB.';
+        avatarError.style.display = 'block';
+        return;
+      }
+
+      if (avatarUrl) URL.revokeObjectURL(avatarUrl);
+      avatarUrl = URL.createObjectURL(file);
+      avatarPreview.src = avatarUrl;
+      avatarPreview.hidden = false;
+      avatarFallback.hidden = true;
+    });
+
+    form.addEventListener('submit', (event) => {
+      if (password.value !== passwordConfirm.value) {
+        event.preventDefault();
+        passwordConfirm.setCustomValidity('Konfirmasi password baru tidak sama.');
+        passwordConfirm.reportValidity();
+        return;
+      }
+      passwordConfirm.setCustomValidity('');
+    });
+
+    [password,passwordConfirm].forEach(input => input.addEventListener('input', () => passwordConfirm.setCustomValidity('')));
+  })();
+</script>
+
+<%- include('partials/bottom_nav', { activePage: 'profile' }) %>
+

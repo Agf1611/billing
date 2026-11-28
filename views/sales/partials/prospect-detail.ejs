@@ -1,0 +1,22 @@
+<% const displayName=prospect.name||'Prospek'; const initials=displayName.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase(); const safePhone=String(prospect.phone_normalized||prospect.phone||'').replace(/\D/g,''); %>
+<%- include('../components/page_header',{backHref:'/sales/prospects?status='+prospect.status,eyebrow:'Detail Prospek',heading:'Informasi Pelanggan'}) %>
+<section class="prospect-profile">
+  <span class="prospect-profile-avatar"><%= initials %></span>
+  <div><h1><%= displayName %></h1><%- include('../components/status_badge',{status:prospect.status,submissionState:prospect.submission_state}) %></div>
+</section>
+<section class="detail-actions" aria-label="Aksi cepat">
+  <% if(safePhone){ %><a href="tel:+<%= safePhone %>"><i class="bi bi-telephone"></i><span>Telepon</span></a><a href="https://wa.me/<%= safePhone %>" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i><span>WhatsApp</span></a><% } %>
+  <% if(prospect.latitude!=null&&prospect.longitude!=null){ %><a href="https://www.openstreetmap.org/?mlat=<%= prospect.latitude %>&mlon=<%= prospect.longitude %>#map=18/<%= prospect.latitude %>/<%= prospect.longitude %>" target="_blank" rel="noopener"><i class="bi bi-map"></i><span>Lokasi</span></a><% } %>
+</section>
+<section class="sales-card detail-card">
+  <div class="sales-section-head"><div><span>Data prospek</span><h2>Informasi utama</h2></div></div>
+  <dl class="detail-list">
+    <% [['Nomor WhatsApp',prospect.phone,'telephone'],['Email',prospect.email,'envelope'],['Alamat',prospect.address,'geo-alt'],['Patokan',prospect.address_landmark,'signpost'],['Wilayah',prospect.area_name,'map'],['Paket yang diminati',prospect.package_name,'wifi'],['Rencana pemasangan',prospect.preferred_install_date,'calendar3']].forEach(([label,value,icon])=>{ %><div><i class="bi bi-<%= icon %>"></i><dt><%= label %></dt><dd><%= value||'Belum diisi' %></dd></div><% }) %>
+  </dl>
+  <% if(prospect.note){ %><div class="detail-note"><strong>Catatan Sales</strong><p><%= prospect.note %></p></div><% } %>
+  <% if(prospect.review_note){ %><div class="detail-note is-admin"><strong>Catatan Admin</strong><p><%= prospect.review_note %></p></div><% } %>
+</section>
+<section class="sales-card">
+  <div class="sales-section-head"><div><span>Riwayat aktivitas</span><h2>Perjalanan Prospek</h2></div></div>
+  <% if(!history.length){ %><p class="sales-muted">Belum ada riwayat aktivitas.</p><% }else{ %><ol class="activity-timeline"><% history.forEach(event=>{ const eventLabel={submitted:'Prospek dikirim',reviewed:'Siap dipasang',rejected:'Prospek dibatalkan',converted:'Pelanggan terpasang'}[event.status]||event.status; %><li class="is-<%= event.status %>"><span></span><div><strong><%= eventLabel %></strong><time><%= event.created_at %></time><% if(event.note){ %><p><%= event.note %></p><% } %></div></li><% }) %></ol><% } %>
+</section>

@@ -4,17 +4,26 @@
   "description": "RTRWNET billing, customer portal, MikroTik, and GenieACS management system",
   "main": "app-customer.js",
   "scripts": {
-    "start": "node app-customer.js",
-    "dev": "nodemon app-customer.js",
+    "start": "node scripts/start-installed.js",
+    "setup": "node scripts/setup-install.js",
+    "doctor": "node scripts/install-doctor.js",
     "check:syntax": "node scripts/check-syntax.js",
     "check:ejs": "node scripts/smoke-render.js",
-    "scan:static": "node scripts/static-scan.js",
     "smoke:core": "node scripts/smoke-core.js",
+    "scan:static": "node scripts/static-scan.js",
     "test:billing": "node scripts/test-billing-regression.js",
+    "test:sales": "node scripts/test-sales-portal.js",
+    "test:install": "node scripts/test-fresh-install.js",
+    "test:update": "node scripts/test-update.js",
     "migrate:status": "node scripts/migration-status.js",
-    "qa": "npm run check:syntax && npm run check:ejs && npm run smoke:core && npm run scan:static",
+    "test:network-operations": "node scripts/test-network-operations.js",
+    "test:network-planning": "node scripts/test-network-planning.js",
+    "test:network-incidents": "node scripts/test-network-incidents.js",
     "audit:publish": "node scripts/audit-public-release.js",
-    "import:network-map": "node scripts/import-network-map.js"
+    "qa": "node scripts/run-predeploy-checks.js",
+    "predeploy:source": "node scripts/run-predeploy-checks.js",
+    "predeploy:production": "node scripts/predeploy-check.js --production",
+    "release:build": "node scripts/build-release.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^6.7.21",
@@ -31,6 +40,7 @@
     "net-snmp": "^3.26.1",
     "node-cron": "^4.2.1",
     "node-telegram-bot-api": "^0.67.0",
+    "pdfkit": "^0.17.2",
     "pino": "^9.6.0",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0",
@@ -40,15 +50,16 @@
     "winston": "^3.8.2",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
-  "devDependencies": {
-    "nodemon": "^3.1.14"
-  },
   "overrides": {
-    "protobufjs": "^7.5.5"
+    "protobufjs": "^7.5.5",
+    "qs": "^6.17.1",
+    "@cypress/request": "^4.0.1",
+    "request": "npm:@cypress/request@^4.0.1"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "author": "Agf1611",
-  "license": "ISC"
+  "license": "ISC",
+  "private": true
 }

@@ -1,0 +1,6 @@
+<% const amountDetail = invoiceBreakdown(breakdownInvoice, typeof breakdownCustomer !== 'undefined' ? breakdownCustomer : {}, typeof breakdownPaymentAmount !== 'undefined' ? breakdownPaymentAmount : null); %>
+<details class="invoice-amount-detail" style="grid-column:1/-1;width:100%;margin-top:10px;border:1px solid #dce4f0;border-radius:10px;padding:11px 13px;background:var(--surface,#fff);color:var(--text-main,#24344e);font-size:12px;line-height:1.6" <%= typeof breakdownOpen !== 'undefined' && breakdownOpen ? 'open' : '' %>>
+<summary style="cursor:pointer;font-weight:600">Rincian nominal<% if (amountDetail.discount) { %> · termasuk diskon<% } %></summary>
+<div style="margin-top:9px"><% amountDetail.rows.forEach(function(row) { %><div style="display:flex;justify-content:space-between;gap:16px;padding:4px 0;<%= row.total ? 'font-weight:700;border-top:1px solid #e5eaf2;margin-top:4px' : '' %>"><span><%= row.label %></span><span style="white-space:nowrap"><%= row.amount < 0 ? '− ' : '' %>Rp <%= Math.abs(row.amount).toLocaleString('id-ID') %></span></div><% }); %>
+<% amountDetail.info.forEach(function(line) { %><p style="font-size:11px;line-height:1.6;margin:8px 0 0;color:var(--text-soft,#63718a)"><%= line %></p><% }); %>
+</div></details>

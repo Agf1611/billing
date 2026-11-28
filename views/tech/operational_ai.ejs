@@ -1,0 +1,5 @@
+<%- include('partials/header') %>
+<meta name="csrf-token" content="<%= typeof csrfToken!=='undefined'?csrfToken:'' %>">
+<script>document.documentElement.classList.add('operational-tech-chat');<% if(typeof chatEmbedded!=='undefined'&&chatEmbedded){ %>document.documentElement.dataset.aiEmbedded='1';<% } %></script>
+<%- include('../partials/operational_ai_chat',{chatRole:'technician'}) %>
+<%- include('partials/bottom_nav') %>

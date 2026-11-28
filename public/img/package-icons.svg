@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <g id="house" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11 12 4l8 7M6.5 9.5V20h11V9.5M10 20v-6h4v6"/></g>
+    <symbol id="standard" viewBox="0 0 24 24"><use href="#house"/></symbol>
+    <symbol id="mini" viewBox="0 0 24 24"><use href="#house"/></symbol>
+    <symbol id="lite" viewBox="0 0 24 24"><use href="#house"/><circle cx="19" cy="5" r="2" fill="currentColor"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><use href="#house"/><path d="M18 3v5m-2.5-2.5h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="pro" viewBox="0 0 24 24"><use href="#house"/><path d="m19 1-4 5h3l-1 4 5-6h-3z" fill="currentColor"/></symbol>
+  </defs>
+</svg>

@@ -1,0 +1,76 @@
+<%- include('partials/header') %>
+<%
+  const data = (typeof payrollData !== 'undefined' && payrollData) ? payrollData : { summary: {}, items: [], payrolls: [], weeklyArchive: [] };
+  const summary = data.summary || {};
+  const itemRows = Array.isArray(data.items) ? data.items : [];
+  const payrollRows = Array.isArray(data.payrolls) ? data.payrolls : [];
+  const archiveRows = Array.isArray(data.weeklyArchive) ? data.weeklyArchive : [];
+  const activeView = typeof payrollView !== 'undefined' ? payrollView : 'estimate';
+  const selected = (typeof selectedPayroll !== 'undefined' && selectedPayroll) ? selectedPayroll : null;
+  const labels = (typeof taskTypes !== 'undefined' && taskTypes) ? taskTypes : {};
+  const money = (value) => `Rp${Number(value || 0).toLocaleString('id-ID')}`;
+  const monthLabel = (value) => value ? new Date(`${value}-01T12:00:00+07:00`).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) : '-';
+  const statusLabels = { pending: 'Menunggu admin', waiting_resolution: 'Menunggu konfirmasi', approved: 'Disetujui', rejected: 'Perlu diperbaiki', included: 'Masuk slip', paid: 'Dibayar', draft: 'Draft', finalized: 'Final' };
+  const statusIcons = { pending: 'hourglass-split', waiting_resolution: 'person-check', approved: 'check-circle', rejected: 'exclamation-circle', included: 'receipt', paid: 'cash-coin', draft: 'pencil-square', finalized: 'lock' };
+%>
+
+<section class="salary-heading">
+  <div><span class="salary-kicker"><i class="bi bi-wallet2"></i> Payroll Teknisi</span><h1>Gaji Saya</h1><p>Gaji pokok, insentif pekerjaan, dan pembayaran tersusun transparan.</p></div>
+  <span class="salary-period"><i class="bi bi-calendar3"></i><%= monthLabel(data.estimateMonth) %></span>
+</section>
+
+<nav class="salary-tabs" aria-label="Menu gaji saya">
+  <a class="salary-tab <%= activeView === 'estimate' ? 'active' : '' %>" href="/tech/payroll?view=estimate"><i class="bi bi-pie-chart"></i><span>Estimasi</span></a>
+  <a class="salary-tab <%= activeView === 'submissions' ? 'active' : '' %>" href="/tech/payroll?view=submissions"><i class="bi bi-clipboard2-check"></i><span>Pengajuan</span><b><%= itemRows.length %></b></a>
+  <a class="salary-tab <%= activeView === 'slips' ? 'active' : '' %>" href="/tech/payroll?view=slips"><i class="bi bi-receipt"></i><span>Slip & Bayar</span></a>
+  <a class="salary-tab <%= activeView === 'archive' ? 'active' : '' %>" href="/tech/payroll?view=archive"><i class="bi bi-archive"></i><span>Arsip</span></a>
+</nav>
+
+<% if (activeView === 'estimate') { %>
+  <section class="salary-total-card">
+    <div class="salary-total-top"><div><small>Estimasi diterima</small><strong><%= money(summary.estimatedNet) %></strong></div><span class="salary-estimate-badge">Belum final</span></div>
+    <div class="salary-total-grid"><div><span>Gaji pokok</span><b><%= money(summary.baseSalary) %></b></div><div><span>Insentif disetujui</span><b><%= money(Number(summary.approvedEstimate || 0) + Number(summary.draftIncentive || 0)) %></b></div><div><span>Bonus</span><b class="positive">+<%= money(summary.bonusEstimate) %></b></div><div><span>Potongan</span><b class="negative">-<%= money(summary.deductionEstimate) %></b></div></div>
+    <div class="salary-estimate-note"><i class="bi bi-info-circle"></i><span>Nilai ini adalah estimasi. Nominal resmi berlaku setelah admin memfinalkan slip.</span></div>
+  </section>
+  <section class="salary-summary-grid"><article><span class="salary-summary-icon warning"><i class="bi bi-hourglass-split"></i></span><div><small>Menunggu admin</small><strong><%= Number(summary.pendingCount || 0) %></strong></div></article><article><span class="salary-summary-icon"><i class="bi bi-person-check"></i></span><div><small>Menunggu konfirmasi</small><strong><%= Number(summary.waitingCount || 0) %></strong></div></article><article><span class="salary-summary-icon danger"><i class="bi bi-exclamation-circle"></i></span><div><small>Perlu diperbaiki</small><strong><%= Number(summary.rejectedCount || 0) %></strong></div></article></section>
+  <section class="salary-info"><i class="bi bi-shield-check"></i><div><strong>Perhitungan dapat ditelusuri</strong><p>Setiap insentif berasal dari pekerjaan yang telah diperiksa admin. Perubahan gaji pokok berlaku pada periode berikutnya dan tidak mengubah slip lama.</p></div></section>
+<% } %>
+
+<% if (activeView === 'submissions') { %>
+  <section class="salary-section-head"><div><h2>Pengajuan Pekerjaan</h2><p>Periksa status dan tindak lanjuti keputusan admin.</p></div><span><%= itemRows.length %> item</span></section>
+  <% if (!itemRows.length) { %><div class="t-card salary-empty"><i class="bi bi-clipboard2-check"></i><span>Belum ada pekerjaan yang diajukan.</span></div><% } %>
+  <div class="salary-list"><% itemRows.forEach((item) => { const canDispute = ['rejected','approved'].includes(item.status) || (item.status === 'included' && item.payroll_status === 'draft'); %><article class="t-card salary-item"><div class="salary-item-head"><div><h3><%= item.title %></h3><p><%= labels[item.task_type_snapshot] || item.task_type_snapshot %> · <%= item.evidence_count %> foto</p></div><span class="salary-status <%= item.status %>"><i class="bi bi-<%= statusIcons[item.status] || 'circle' %>"></i><%= statusLabels[item.status] || item.status %></span></div><div class="salary-values"><div><small>Tarif pengajuan</small><strong><%= money(item.rate_snapshot) %></strong></div><div><small>Nilai disetujui</small><strong><%= item.approved_amount > 0 ? money(item.approved_amount) : '-' %></strong></div></div><% if (item.rejection_reason) { %><div class="salary-message warning"><strong>Catatan admin</strong><span><%= item.rejection_reason %></span></div><% } %><% if (item.dispute_note) { %><div class="salary-message"><strong>Keberatan terakhir</strong><span><%= item.dispute_note %></span></div><% } %><% if (item.status === 'rejected' || canDispute) { %><button class="btn btn-outline-primary salary-action" type="button" data-payroll-action data-item-id="<%= item.id %>" data-task-id="<%= item.task_id %>" data-title="<%= item.title %>" data-rejected="<%= item.status === 'rejected' ? '1' : '0' %>" data-dispute="<%= canDispute ? '1' : '0' %>"><i class="bi bi-chat-left-text"></i> Tindak Lanjut</button><% } %></article><% }) %></div>
+<% } %>
+
+<% if (activeView === 'slips' || activeView === 'archive') { const rows = activeView === 'archive' ? archiveRows : payrollRows; %>
+  <section class="salary-section-head"><div><h2><%= activeView === 'archive' ? 'Arsip Slip Mingguan' : 'Slip Bulanan & Pembayaran' %></h2><p><%= activeView === 'archive' ? 'Riwayat sebelum sistem payroll bulanan.' : 'Slip final dan riwayat pembayaran gaji.' %></p></div><span><%= rows.length %> slip</span></section>
+  <% if (!rows.length) { %><div class="t-card salary-empty"><i class="bi bi-receipt"></i><span>Belum ada slip pada bagian ini.</span></div><% } %>
+  <div class="salary-list"><% rows.forEach((payroll) => { %><a class="t-card salary-slip" href="/tech/payroll?view=<%= activeView %>&payroll_id=<%= payroll.id %>"><div class="salary-item-head"><div><h3><%= payroll.period_type === 'monthly' ? monthLabel(payroll.period_start.slice(0,7)) : `${payroll.period_start} s.d. ${payroll.period_end}` %></h3><p><%= payroll.items?.length || 0 %> pekerjaan · <%= payroll.adjustments?.length || 0 %> penyesuaian</p></div><span class="salary-status <%= payroll.status %>"><i class="bi bi-<%= statusIcons[payroll.status] || 'receipt' %>"></i><%= statusLabels[payroll.status] || payroll.status %></span></div><div class="salary-slip-total"><span>Upah bersih</span><strong><%= money(payroll.net_total) %></strong></div><% if (payroll.status === 'paid') { %><div class="salary-paid"><i class="bi bi-check-circle-fill"></i>Dibayar <%= String(payroll.paid_at || '-').slice(0,10) %> melalui <%= payroll.payment_method || '-' %></div><% } else if (payroll.status === 'finalized') { %><div class="salary-waiting"><i class="bi bi-hourglass-split"></i>Menunggu pembayaran</div><% } else { %><div class="salary-waiting"><i class="bi bi-pencil-square"></i>Masih disiapkan admin</div><% } %></a><% }) %></div>
+<% } %>
+
+<dialog class="salary-sheet" id="payrollActionSheet"><div class="salary-sheet-head"><div><small>Tindak lanjut pengajuan</small><h2 id="payrollActionTitle">Pekerjaan</h2></div><button type="button" data-close-payroll-sheet aria-label="Tutup"><i class="bi bi-x-lg"></i></button></div><div class="salary-sheet-body"><form id="payrollResubmitForm" class="salary-sheet-form" method="post" enctype="multipart/form-data"><div class="salary-message warning"><strong>Ajukan ulang</strong><span>Tambahkan bukti jika diperlukan. Catatan hasil pekerjaan yang sudah ada tetap digunakan.</span></div><label>Foto bukti tambahan</label><input class="form-control tech-field" type="file" name="evidence" accept="image/jpeg,image/png,image/webp" multiple><button class="btn btn-primary" type="submit"><i class="bi bi-arrow-repeat"></i> Ajukan Ulang</button></form><form id="payrollDisputeForm" class="salary-sheet-form" method="post"><label>Alasan keberatan</label><textarea class="form-control tech-field" name="reason" maxlength="800" required placeholder="Jelaskan nominal atau keputusan yang perlu diperiksa"></textarea><button class="btn btn-outline-primary" type="submit"><i class="bi bi-chat-left-text"></i> Kirim Keberatan</button></form></div></dialog>
+
+<% if (selected) { %><dialog class="salary-sheet salary-slip-sheet" open><div class="salary-sheet-head"><div><small>Rincian slip</small><h2><%= selected.period_type === 'monthly' ? monthLabel(selected.period_start.slice(0,7)) : `${selected.period_start} s.d. ${selected.period_end}` %></h2></div><a href="/tech/payroll?view=<%= activeView %>" aria-label="Tutup"><i class="bi bi-x-lg"></i></a></div><div class="salary-sheet-body"><div class="salary-total-grid"><div><span>Gaji pokok</span><b><%= money(selected.base_salary_snapshot) %></b></div><div><span>Insentif</span><b><%= money(selected.work_total) %></b></div><div><span>Bonus</span><b class="positive">+<%= money(selected.bonus_total) %></b></div><div><span>Potongan</span><b class="negative">-<%= money(selected.deduction_total) %></b></div></div><div class="salary-slip-net"><span>Total bersih</span><strong><%= money(selected.net_total) %></strong></div><div class="salary-breakdown"><% (selected.items || []).forEach((item) => { %><div><span><%= item.title %><small><%= labels[item.task_type_snapshot] || item.task_type_snapshot %></small></span><strong><%= money(item.approved_amount) %></strong></div><% }) %><% (selected.adjustments || []).forEach((adjustment) => { %><div><span><%= adjustment.adjustment_type === 'bonus' ? 'Bonus' : 'Potongan' %><small><%= adjustment.reason %></small></span><strong><%= adjustment.adjustment_type === 'bonus' ? '+' : '-' %><%= money(adjustment.amount) %></strong></div><% }) %></div><% if (['finalized','paid'].includes(selected.status)) { %><a class="btn btn-primary" target="_blank" href="/tech/payroll/<%= selected.id %>/print"><i class="bi bi-download"></i> Unduh Slip PDF</a><% } %><% if (selected.status === 'paid') { %><div class="salary-paid"><i class="bi bi-check-circle-fill"></i>Dibayar <%= String(selected.paid_at || '-').slice(0,10) %> · <%= selected.payment_method || '-' %><%= selected.payment_reference ? ` · ${selected.payment_reference}` : '' %></div><% } %></div></dialog><% } %>
+
+<script>
+(() => {
+  const sheet = document.getElementById('payrollActionSheet');
+  const selectedSheet = document.querySelector('.salary-slip-sheet[open]');
+  const resubmit = document.getElementById('payrollResubmitForm');
+  const dispute = document.getElementById('payrollDisputeForm');
+  if (selectedSheet && typeof selectedSheet.showModal === 'function') {
+    selectedSheet.removeAttribute('open');
+    selectedSheet.showModal();
+  }
+  document.querySelectorAll('[data-payroll-action]').forEach((button) => button.addEventListener('click', () => {
+    document.getElementById('payrollActionTitle').textContent = button.dataset.title || 'Pekerjaan';
+    resubmit.action = `/tech/tasks/${encodeURIComponent(button.dataset.taskId)}/payroll-submit`;
+    dispute.action = `/tech/payroll/items/${encodeURIComponent(button.dataset.itemId)}/dispute`;
+    resubmit.hidden = button.dataset.rejected !== '1';
+    dispute.hidden = button.dataset.dispute !== '1';
+    if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
+  }));
+  document.querySelectorAll('[data-close-payroll-sheet]').forEach((button) => button.addEventListener('click', () => sheet.close()));
+})();
+</script>
+<%- include('partials/bottom_nav') %>

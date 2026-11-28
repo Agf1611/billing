@@ -9,6 +9,8 @@ const customerDevice = require('./customerDeviceService');
 const mikrotikService = require('./mikrotikService');
 const ticketSvc = require('./ticketService');
 const usageSvc = require('./usageService');
+const { probeStaticCustomer } = require('./staticCustomerNetworkService');
+const { parseBillingTimestamp, daysSincePayment } = require('./timeZoneService');
 const pppoeTrafficSamples = new Map();
 const PPPOE_TRAFFIC_SAMPLE_RETENTION_MS = 2 * 60 * 1000;
 const PPPOE_TRAFFIC_MIN_WINDOW_MS = 4500;
@@ -326,11 +328,15 @@ async function resolvePppoeTrafficLiveSingle(username, routerId = null) {
   }
 }
 
-async function resolvePppoeTrafficLive(username, routerId = null, extraRouterIds = []) {
+async function resolvePppoeTrafficLive(username, routerId = null, extraRouterIds = [], options = {}) {
   const normalizedUsername = String(username || '').trim();
   if (!normalizedUsername) return null;
 
-  const candidateRouterIds = resolveCandidateRouterIds(routerId, extraRouterIds, 3);
+  const normalizedRouterId = Number(routerId || 0) > 0 ? Number(routerId) : null;
+  const strictRouter = Boolean(options?.strictRouter && normalizedRouterId);
+  const candidateRouterIds = strictRouter
+    ? [normalizedRouterId]
+    : resolveCandidateRouterIds(routerId, extraRouterIds, 3);
   let firstOffline = null;
 
   for (const candidateRouterId of candidateRouterIds) {
@@ -343,7 +349,7 @@ async function resolvePppoeTrafficLive(username, routerId = null, extraRouterIds
     }
   }
 
-  if (!candidateRouterIds.length || !candidateRouterIds.includes(null)) {
+  if (!strictRouter && (!candidateRouterIds.length || !candidateRouterIds.includes(null))) {
     const fallback = await resolvePppoeTrafficLiveSingle(normalizedUsername, null);
     if (fallback) {
       if (fallback.online) {
@@ -509,13 +515,16 @@ function fetchPppoeSnapshotViaChild(username, routerId = null) {
   });
 }
 
-async function resolvePppoeSnapshot(username, preferredRouterId = null, extraRouterIds = []) {
+async function resolvePppoeSnapshot(username, preferredRouterId = null, extraRouterIds = [], options = {}) {
   const normalizedUsername = String(username || '').trim();
   if (!normalizedUsername) return null;
 
   const tried = new Set();
   const preferredId = Number(preferredRouterId || 0);
-  const routerIds = resolveCandidateRouterIds(preferredId, extraRouterIds, 3);
+  const strictRouter = Boolean(options?.strictRouter && preferredId > 0);
+  const routerIds = strictRouter
+    ? [preferredId]
+    : resolveCandidateRouterIds(preferredId, extraRouterIds, 3);
   let firstSnapshotResult = null;
 
   for (const routerId of routerIds) {
@@ -533,7 +542,7 @@ async function resolvePppoeSnapshot(username, preferredRouterId = null, extraRou
     }
   }
 
-  if (!tried.has('default')) {
+  if (!strictRouter && !tried.has('default')) {
     const fallbackSnapshot = await withTimeout(
       fetchPppoeSnapshotViaChild(normalizedUsername, null),
       2800,
@@ -569,7 +578,11 @@ function resolveBestPppoeState(username, customerRouterId = null) {
       router_id ASC
     LIMIT 5
   `).all(normalizedUsername, preferredRouterId || 0, preferredRouterId || -1);
-  return Array.isArray(rows) && rows.length ? rows[0] : null;
+  if (!Array.isArray(rows) || !rows.length) return null;
+  if (preferredRouterId) {
+    return rows.find((row) => Number(row?.router_id || 0) === preferredRouterId) || null;
+  }
+  return rows[0];
 }
 
 function isRecentPppoeState(row, maxAgeMs = 5 * 60 * 1000) {
@@ -656,22 +669,43 @@ function buildMonthlyBilling(customer, invoices = [], year) {
 }
 
 async function resolveCustomerLiveState(customer, username, deviceToken, pppoeState, options = {}) {
+  if (customer.connection_type === 'static') {
+    const routerId = Number(customer.router_id || 0) || null;
+    const configuredRouter = routerId ? db.prepare('SELECT id FROM routers WHERE id = ?').get(routerId) : null;
+    const config = routerId && !configuredRouter ? null : resolveFastRouterConfig(routerId);
+    const [network, device] = await Promise.all([
+      probeStaticCustomer(customer, config, RosClient),
+      deviceToken ? withTimeout(customerDevice.getCustomerDeviceData(deviceToken, { timeoutMs: 950 }), 1050, null) : null
+    ]);
+    network.modemUptime = device?.uptime || '';
+    network.modemLastInform = device?.lastInform || '';
+    return { network, device, trafficLive: network, stateRouterId: null,
+      snapshotRouterId: routerId, source: network.source };
+  }
   const stateRouterId = Number(pppoeState?.router_id || 0) > 0 ? Number(pppoeState.router_id) : null;
-  const preferredRouterId = stateRouterId || customer.router_id || null;
+  const assignedRouterId = Number(customer?.router_id || 0) > 0 ? Number(customer.router_id) : null;
+  const preferredRouterId = assignedRouterId || stateRouterId || null;
+  const strictAssignedRouter = Boolean(assignedRouterId);
   const forceNetworkRefresh = Boolean(options.forceNetworkRefresh);
   const disableTrafficProbe = Boolean(options.disableTrafficProbe);
-  const candidateRouters = [customer.router_id, stateRouterId].filter(Boolean);
+  const disableDeviceProbe = Boolean(options.disableDeviceProbe);
+  const candidateRouters = strictAssignedRouter ? [assignedRouterId] : [stateRouterId].filter(Boolean);
   const trafficPromise = username && !disableTrafficProbe
-    ? withTimeout(resolvePppoeTrafficLive(username, preferredRouterId, candidateRouters), forceNetworkRefresh ? 6500 : 4500, null)
+    ? withTimeout(
+        resolvePppoeTrafficLive(username, preferredRouterId, candidateRouters, { strictRouter: strictAssignedRouter }),
+        forceNetworkRefresh ? 8500 : 6000,
+        null
+      )
     : Promise.resolve(null);
   const networkPromise = username
     ? withTimeout(
         resolvePppoeSnapshot(
           username,
           preferredRouterId,
-          candidateRouters
+          candidateRouters,
+          { strictRouter: strictAssignedRouter }
         ),
-        forceNetworkRefresh ? 6500 : 3200,
+        forceNetworkRefresh ? 8500 : 5000,
         {
           snapshot: null,
           routerId: preferredRouterId,
@@ -683,7 +717,7 @@ async function resolveCustomerLiveState(customer, username, deviceToken, pppoeSt
         routerId: preferredRouterId,
         source: preferredRouterId ? `router:${Number(preferredRouterId)}` : 'default'
       });
-  const devicePromise = deviceToken
+  const devicePromise = deviceToken && !disableDeviceProbe
     ? withTimeout(
         customerDevice.getCustomerDeviceData(deviceToken, { timeoutMs: 950 }),
         1050,
@@ -694,10 +728,13 @@ async function resolveCustomerLiveState(customer, username, deviceToken, pppoeSt
   const [trafficLive, networkResult, device] = await Promise.all([trafficPromise, networkPromise, devicePromise]);
 
   let network = mergeNetworkSnapshot(networkResult?.snapshot || null, trafficLive || null);
-  const snapshotRouterId = Number(networkResult?.routerId || 0) > 0
-    ? Number(networkResult.routerId)
+  const snapshotRouterId = Number(network?.routerId || trafficLive?.routerId || networkResult?.routerId || 0) > 0
+    ? Number(network?.routerId || trafficLive?.routerId || networkResult.routerId)
     : preferredRouterId;
-  const stateOnline = Number(pppoeState?.is_online || 0) === 1 && isRecentPppoeState(pppoeState);
+  const stateMatchesAssignedRouter = !assignedRouterId || Number(pppoeState?.router_id || 0) === assignedRouterId;
+  const stateOnline = stateMatchesAssignedRouter
+    && Number(pppoeState?.is_online || 0) === 1
+    && isRecentPppoeState(pppoeState);
 
   if (username && stateOnline && (!network || (!meaningfulText(network.uptime) && !meaningfulText(network.remoteAddress, network.activeAddress)))) {
     const refreshed = await withTimeout(
@@ -721,8 +758,8 @@ async function resolveCustomerLiveState(customer, username, deviceToken, pppoeSt
 
   if (needsDeepTraffic) {
     const deepTraffic = await withTimeout(
-      resolvePppoeTrafficLive(username, snapshotRouterId, candidateRouters),
-      forceNetworkRefresh ? 6500 : 3800,
+      resolvePppoeTrafficLive(username, snapshotRouterId, candidateRouters, { strictRouter: strictAssignedRouter }),
+      forceNetworkRefresh ? 8500 : 5500,
       null
     );
     if (deepTraffic) {
@@ -789,6 +826,13 @@ async function buildCustomerDetail(customerId, options = {}) {
     console.error('[CustomerDetail] monthlyBilling gagal dibangun:', error?.message || error);
   }
 
+  const lastPayment = db.prepare(`
+    SELECT id, amount, paid_at, period_month, period_year
+    FROM invoices
+    WHERE customer_id=? AND lower(trim(status))='paid' AND datetime(paid_at) IS NOT NULL
+    ORDER BY datetime(paid_at) DESC, id DESC LIMIT 1
+  `).get(id);
+
   let tickets = [];
   try {
     tickets = ticketSvc.getTicketsByCustomerId(id) || [];
@@ -797,7 +841,8 @@ async function buildCustomerDetail(customerId, options = {}) {
   }
 
   let pppoeState = null;
-  const username = String(customer.pppoe_username || '').trim();
+  const isStatic = customer.connection_type === 'static';
+  const username = isStatic ? '' : String(customer.pppoe_username || '').trim();
   const deviceToken = String(customer.genieacs_tag || customer.pppoe_username || '').trim();
 
   if (username) {
@@ -812,14 +857,17 @@ async function buildCustomerDetail(customerId, options = {}) {
   const liveState = await withTimeout(
     resolveCustomerLiveState(customer, username, deviceToken, pppoeState, {
       forceNetworkRefresh: Boolean(options.forceNetworkRefresh),
-      disableTrafficProbe: false
+      disableTrafficProbe: false,
+      disableDeviceProbe: options.includeDevice === false
     }),
-    options.forceNetworkRefresh ? 8500 : 6000,
+    options.forceNetworkRefresh ? 11000 : 8000,
     {
       network: null,
       device: null,
       stateRouterId: Number(pppoeState?.router_id || 0) > 0 ? Number(pppoeState.router_id) : null,
-      snapshotRouterId: Number(pppoeState?.router_id || 0) > 0 ? Number(pppoeState.router_id) : (customer.router_id || null),
+      snapshotRouterId: Number(customer.router_id || 0) > 0
+        ? Number(customer.router_id)
+        : (Number(pppoeState?.router_id || 0) > 0 ? Number(pppoeState.router_id) : null),
       source: customer.router_id ? `router:${Number(customer.router_id)}` : 'default'
     }
   );
@@ -827,11 +875,17 @@ async function buildCustomerDetail(customerId, options = {}) {
   const network = liveState?.network || null;
   const device = liveState?.device || null;
   const stateRouterId = Number(liveState?.stateRouterId || 0) > 0 ? Number(liveState.stateRouterId) : (Number(pppoeState?.router_id || 0) > 0 ? Number(pppoeState.router_id) : null);
-  const snapshotRouterId = Number(liveState?.snapshotRouterId || 0) > 0 ? Number(liveState.snapshotRouterId) : (stateRouterId || customer.router_id || null);
-  const stateOnline = Number(pppoeState?.is_online || 0) === 1 && isRecentPppoeState(pppoeState);
+  const snapshotRouterId = Number(liveState?.snapshotRouterId || 0) > 0
+    ? Number(liveState.snapshotRouterId)
+    : (Number(customer.router_id || 0) > 0 ? Number(customer.router_id) : stateRouterId);
+  const assignedRouterId = Number(customer.router_id || 0) > 0 ? Number(customer.router_id) : null;
+  const stateMatchesAssignedRouter = !assignedRouterId || Number(pppoeState?.router_id || 0) === assignedRouterId;
+  const stateOnline = stateMatchesAssignedRouter
+    && Number(pppoeState?.is_online || 0) === 1
+    && isRecentPppoeState(pppoeState);
 
   const hasFreshNetworkState = Boolean(network && Object.prototype.hasOwnProperty.call(network, 'online'));
-  const resolvedOnline = Boolean(network?.online) || (!options.forceNetworkRefresh && stateOnline && (!hasFreshNetworkState || network?.online === false));
+  const resolvedOnline = hasFreshNetworkState ? network.online === true : (!isStatic && !options.forceNetworkRefresh && stateOnline);
   const liveDownloadBytes = resolvedOnline ? (Number(network?.bytesOut || 0) || 0) : 0;
   const liveUploadBytes = resolvedOnline ? (Number(network?.bytesIn || 0) || 0) : 0;
   const hasLiveTraffic = Boolean(resolvedOnline && network);
@@ -846,6 +900,7 @@ async function buildCustomerDetail(customerId, options = {}) {
   } else if (String(customer.status || '').toLowerCase() === 'suspended') {
     resolvedStatus = 'Suspended';
   }
+  if (!network && isStatic) resolvedStatus = 'Belum terverifikasi';
 
   if (network && username) {
     try {
@@ -882,7 +937,7 @@ async function buildCustomerDetail(customerId, options = {}) {
     ? (meaningfulText(network?.activeAddress, network?.pppoeIp, network?.remoteAddress) || '-')
     : '-';
   const resolvedUptime = resolvedOnline
-    ? (meaningfulText(network?.uptime, pppoeState?.session_uptime) || 'Online sekarang')
+    ? (meaningfulText(network?.uptime, pppoeState?.session_uptime) || (isStatic ? '-' : 'Online sekarang'))
     : '-';
 
   const packagePrice = Number(customer.package_price || 0) || 0;
@@ -891,6 +946,7 @@ async function buildCustomerDetail(customerId, options = {}) {
   const packagePriceAfterDiscount = Math.max(0, packagePrice - discountAmount);
 
   return {
+    serviceHealth: require('./customerServiceHealth').getCustomer(customer.id),
     customer: {
       id: customer.id,
       name: customer.name,
@@ -898,6 +954,10 @@ async function buildCustomerDetail(customerId, options = {}) {
       address: customer.address || '',
       lat: customer.lat || '',
       lng: customer.lng || '',
+      locationLandmark: customer.location_landmark || '',
+      locationSource: customer.location_source || '',
+      locationAccuracyMeters: customer.location_accuracy_m ?? null,
+      locationConfirmedAt: customer.location_confirmed_at || '',
       notes: customer.notes || '',
       nik: customer.nik || '',
       npwp: customer.npwp || '',
@@ -906,6 +966,14 @@ async function buildCustomerDetail(customerId, options = {}) {
       status: customer.status || 'active',
       createdAt: customer.created_at || '',
       installDate: customer.install_date || '',
+      billingStartedAt: customer.billing_started_at || '',
+      billingType: customer.billing_type || 'prepaid',
+      packageState: require('./prepaidPackageService').state(customer),
+      areaName: customer.area_name || '',
+      salesName: customer.sales_name || '',
+      networkSyncStatus: customer.network_sync_status || 'pending',
+      networkSyncMessage: customer.network_sync_message || '',
+      networkSyncedAt: customer.network_synced_at || '',
       packageName: customer.package_name || '',
       packagePrice,
       discountEnabled: discountEnabled && discountAmount > 0,
@@ -926,6 +994,7 @@ async function buildCustomerDetail(customerId, options = {}) {
       customerCode: customer.customer_code || `SCK${customer.id || ''}`,
       isolateDay: Number(customer.isolate_day || 0) || 0,
       staticIp: customer.static_ip || '',
+      connectionType: customer.connection_type || 'pppoe',
       macAddress: customer.mac_address || ''
     },
     usage: {
@@ -945,7 +1014,13 @@ async function buildCustomerDetail(customerId, options = {}) {
       freshnessSeconds: Number(usageMeta?.freshnessSeconds || 0) || 0,
       usageLagSeconds: Number(usageMeta?.usageLagSeconds || 0) || 0,
       usageSource: String(usageMeta?.usageSource || 'database').trim() || 'database',
-      isAuthoritative: usageMeta?.isAuthoritative !== false
+      isAuthoritative: usageMeta?.isAuthoritative !== false,
+      daily: (Array.isArray(usageMeta?.daily) ? usageMeta.daily : []).map((row) => ({
+        date: row.usage_date,
+        uploadBytes: Math.max(0, Number(row.bytes_in || 0) || 0),
+        downloadBytes: Math.max(0, Number(row.bytes_out || 0) || 0),
+        totalBytes: Math.max(0, Number(row.total_bytes ?? (Number(row.bytes_in || 0) + Number(row.bytes_out || 0))) || 0)
+      }))
     },
     currentInvoice: currentInvoice ? {
       id: currentInvoice.id,
@@ -977,6 +1052,10 @@ async function buildCustomerDetail(customerId, options = {}) {
       username: username,
       profile: meaningfulText(network?.profile, pppoeState?.profile_name, customer.normal_pppoe_profile, customer.package_pppoe_profile, customer.package_name) || '',
       uptime: resolvedUptime,
+      uptimeNote: network?.uptimeNote || '',
+      modemUptime: network?.modemUptime || '',
+      modemLastInform: network?.modemLastInform || '',
+      checkedAt: network?.checkedAt || new Date().toISOString(),
       status: resolvedStatus,
       online: resolvedOnline,
       remoteAddress: resolvedRemoteAddress,
@@ -1006,17 +1085,17 @@ async function buildCustomerDetail(customerId, options = {}) {
       lastInform: device.lastInform || '-',
       totalUsers: Number(device.totalAssociations || 0) || 0
     } : null,
-    technicianHistory: (Array.isArray(tickets) ? tickets : []).map((ticket) => ({
-      id: Number(ticket.id || 0) || 0,
-      subject: ticket.subject || 'Laporan teknisi',
-      message: ticket.message || '',
-      status: String(ticket.status || 'open').toLowerCase(),
-      technicianName: ticket.technician_name || '',
-      createdAt: ticket.created_at || '',
-      updatedAt: ticket.updated_at || ''
-    })),
+    technicianHistory: ticketSvc.getCustomerTechnicalHistory(id),
     billing: {
       year,
+      lastPayment: lastPayment ? {
+        invoiceId: lastPayment.id,
+        amount: Number(lastPayment.amount || 0),
+        paidAt: parseBillingTimestamp(lastPayment.paid_at)?.toISOString() || '',
+        daysAgo: daysSincePayment(lastPayment.paid_at, now),
+        periodMonth: lastPayment.period_month,
+        periodYear: lastPayment.period_year
+      } : null,
       months: monthlyBilling
     }
   };

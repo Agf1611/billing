@@ -3,186 +3,67 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <%- include('partials/theme_init') %>
-  <title>Pengelolaan Akun | <%= company %></title>
+  <title>Petugas & Kas | <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css">
   <style>
-    .role-filters{display:flex;gap:10px;flex-wrap:wrap}
-    .role-chip{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface-soft);color:var(--muted);text-decoration:none;font-weight:800}
-    .role-chip.active{color:var(--text);background:var(--surface-strong);box-shadow:inset 0 0 0 1px var(--border)}
-    .stats-grid{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px;align-items:stretch}
-    .stat-card{flex:0 0 auto;min-width:148px;padding:12px 16px;border-radius:18px;border:1px solid var(--border);background:var(--surface-soft)}
-    .stat-label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
-    .stat-val{font-size:22px;line-height:1;font-weight:800}
-    .role-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;font-size:11px;font-weight:800}
-    .role-badge.tech{background:var(--idim);color:var(--info)}
-    .role-badge.cashier{background:var(--pdim);color:var(--primary)}
-    .role-badge.collector{background:var(--sdim);color:var(--success)}
-    .role-field{display:none}
-    .role-field.show{display:block}
-    @media (max-width: 900px){.stat-card{min-width:132px}}
-    @media (max-width: 640px){.stats-grid{gap:10px}.stat-card{min-width:calc(50% - 5px);padding:11px 14px}.stat-val{font-size:20px}}
+    .staff-page{display:grid;gap:16px}.cash-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--border);background:var(--surface);border-radius:8px;overflow:hidden}.cash-summary-item{padding:16px 18px;min-width:0;border-right:1px solid var(--border)}.cash-summary-item:last-child{border-right:0}.cash-summary-label{display:block;color:var(--muted);font-size:11px;font-weight:800;text-transform:uppercase}.cash-summary-value{display:block;margin-top:6px;font-size:24px;line-height:1.1;font-weight:900;color:var(--text)}.cash-summary-value.money{color:var(--primary)}.staff-toolbar{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}.staff-search{position:relative;flex:1;min-width:210px}.staff-search i{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--muted)}.staff-search input{width:100%;height:44px;padding:0 12px 0 38px;border:1px solid var(--border);border-radius:6px;background:var(--surface-soft);color:var(--text)}.staff-toolbar select{height:44px;min-width:142px;border:1px solid var(--border);border-radius:6px;background:var(--surface-soft);color:var(--text);padding:0 34px 0 12px}.staff-list{border:1px solid var(--border);border-radius:8px;background:var(--surface);overflow:hidden}.staff-list-head,.staff-row{display:grid;grid-template-columns:minmax(230px,1.45fr) 120px 150px 140px 150px 120px;align-items:center;gap:14px;padding:0 16px}.staff-list-head{min-height:46px;background:var(--surface-soft);color:var(--muted);font-size:11px;font-weight:900;text-transform:uppercase;border-bottom:1px solid var(--border)}.staff-row{min-height:82px;border-bottom:1px solid var(--border);transition:background .15s ease}.staff-row:last-child{border-bottom:0}.staff-row:hover{background:var(--surface-soft)}.staff-identity{display:flex;align-items:center;gap:12px;min-width:0}.staff-avatar{width:42px;height:42px;display:grid;place-items:center;flex:0 0 auto;border-radius:8px;background:var(--primary-soft);color:var(--primary);font-weight:900}.staff-name{font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.staff-meta{margin-top:4px;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.role-label,.status-label,.cash-label{display:inline-flex;align-items:center;gap:6px;width:max-content;max-width:100%;padding:5px 8px;border-radius:6px;font-size:11px;font-weight:850}.role-label{background:var(--idim);color:var(--info)}.role-label.admin{background:var(--pdim);color:var(--primary)}.role-label.collector{background:var(--wdim);color:var(--warning)}.status-label.active,.cash-label.clear{background:var(--sdim);color:var(--success)}.status-label.inactive{background:var(--ddim);color:var(--danger)}.cash-label.pending{background:var(--wdim);color:var(--warning)}.staff-amount{font-weight:900}.staff-sub{display:block;margin-top:4px;color:var(--muted);font-size:11px}.staff-actions{display:flex;justify-content:flex-end;gap:6px}.icon-action{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--border);border-radius:6px;background:var(--surface-soft);color:var(--text);text-decoration:none}.icon-action.primary{background:var(--primary);border-color:var(--primary);color:#fff}.config-line{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 16px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}.config-copy strong{display:block;font-size:13px}.config-copy span{display:block;margin-top:3px;color:var(--muted);font-size:12px}.config-form{display:flex;gap:8px;align-items:center}.config-form input{height:40px;border:1px solid var(--border);border-radius:6px;background:var(--surface-soft);color:var(--text);padding:0 10px}.empty-staff{padding:42px;text-align:center;color:var(--muted)}.role-field{display:none}.role-field.show{display:block}
+    @media(max-width:1100px){.cash-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.cash-summary-item:nth-child(2){border-right:0}.cash-summary-item:nth-child(-n+2){border-bottom:1px solid var(--border)}.staff-list{overflow:auto}.staff-list-head,.staff-row{min-width:980px}}
+    @media(max-width:700px){.cash-summary{grid-template-columns:1fr 1fr}.cash-summary-item{padding:13px}.cash-summary-value{font-size:19px}.staff-toolbar{align-items:stretch;flex-wrap:wrap}.staff-search{flex-basis:100%}.staff-toolbar select{width:calc(50% - 5px);min-width:0;flex:none}.staff-toolbar>.btn{flex:1}.staff-list{overflow:hidden}.staff-list-head{display:none}.staff-row{min-width:0;min-height:0;grid-template-columns:1fr 1fr;gap:13px;padding:15px}.staff-identity{grid-column:1/-1}.staff-role{grid-column:1}.staff-held{grid-column:1}.staff-pending{grid-column:2}.staff-cash-state{grid-column:1}.staff-actions{grid-column:2;align-self:end}.config-line{align-items:flex-start;flex-direction:column}.config-form{width:100%}.config-form input{flex:1;min-width:0}.tb-title span{font-size:15px}.tb-right .btn-g{display:none}.tb-right .btn-p{width:42px;min-width:42px;padding:0;font-size:0}.tb-right .btn-p i{font-size:16px}}
   </style>
 </head>
 <body>
 <%- include('partials/sidebar', { activePage: 'accounts', company }) %>
-
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title">
-      <button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
-      <i class="bi bi-people"></i>
-      <span>Pengelolaan Akun</span>
-    </div>
-    <div class="tb-right">
-      <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <button class="btn btn-p btn-sm" onclick="openModal('addAccountModal')"><i class="bi bi-plus-lg"></i> Tambah Akun</button>
-    </div>
+    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-wallet2"></i><span>Petugas & Kas</span></div>
+    <div class="tb-right"><a class="btn btn-g btn-sm" href="/admin/bookkeeping?view=settlements"><i class="bi bi-journal-check"></i> Riwayat Setoran</a><button class="btn btn-p btn-sm" onclick="openModal('addAccountModal')"><i class="bi bi-person-plus"></i> Tambah Petugas</button></div>
   </div>
+  <main class="page staff-page">
+    <% if (msg) { %><div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div><% } %>
+    <section class="cash-summary" aria-label="Ringkasan petugas dan kas">
+      <div class="cash-summary-item"><span class="cash-summary-label">Seluruh Petugas</span><strong class="cash-summary-value"><%= Number(stats?.all || 0) %></strong><span class="staff-sub"><%= Number(stats?.active || 0) %> akun aktif</span></div>
+      <div class="cash-summary-item"><span class="cash-summary-label">Kas di Petugas</span><strong class="cash-summary-value money">Rp <%= Number(stats?.heldAmount || 0).toLocaleString('id-ID') %></strong><span class="staff-sub">Belum diterima admin utama</span></div>
+      <div class="cash-summary-item"><span class="cash-summary-label">Menunggu Persetujuan</span><strong class="cash-summary-value">Rp <%= Number(stats?.pendingAmount || 0).toLocaleString('id-ID') %></strong><span class="staff-sub">Pengajuan sedang dikunci</span></div>
+      <div class="cash-summary-item"><span class="cash-summary-label">Tim Operasional</span><strong class="cash-summary-value"><%= Number(stats?.technician || 0) + Number(stats?.cashier || 0) + Number(stats?.collector || 0) %></strong><span class="staff-sub"><%= Number(stats?.cashier || 0) %> kasir, <%= Number(stats?.collector || 0) %> kolektor</span></div>
+    </section>
 
-  <div class="page">
-    <% if (msg) { %>
-      <div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div>
-    <% } %>
-
-    <div class="stats-grid">
-      <div class="stat-card"><div class="stat-label">Semua Akun</div><div class="stat-val"><%= Number(stats?.all || 0) %></div></div>
-      <div class="stat-card"><div class="stat-label">Teknisi</div><div class="stat-val"><%= Number(stats?.technician || 0) %></div></div>
-      <div class="stat-card"><div class="stat-label">Kasir</div><div class="stat-val"><%= Number(stats?.cashier || 0) %></div></div>
-      <div class="stat-card"><div class="stat-label">Kolektor</div><div class="stat-val"><%= Number(stats?.collector || 0) %></div></div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px">
-      <div class="card-bd">
-        <div class="role-filters">
-          <a href="/admin/accounts?role=all" class="role-chip <%= filterRole === 'all' ? 'active' : '' %>"><i class="bi bi-grid-3x3-gap"></i> Semua</a>
-          <a href="/admin/accounts?role=technician" class="role-chip <%= filterRole === 'technician' ? 'active' : '' %>"><i class="bi bi-person-gear"></i> Teknisi</a>
-          <a href="/admin/accounts?role=cashier" class="role-chip <%= filterRole === 'cashier' ? 'active' : '' %>"><i class="bi bi-person-vcard"></i> Kasir</a>
-          <a href="/admin/accounts?role=collector" class="role-chip <%= filterRole === 'collector' ? 'active' : '' %>"><i class="bi bi-person-badge"></i> Kolektor</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-hd">
-        <h6><i class="bi bi-list-ul"></i> Daftar Akun Pengguna</h6>
-      </div>
-      <div class="tbl-wrap">
-        <table class="dtbl">
-          <thead>
-            <tr>
-              <th>Role</th>
-              <th>Nama</th>
-              <th>Username</th>
-              <th>No. HP</th>
-              <th>Area/Akses</th>
-              <th>Status</th>
-              <th>Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            <% if (!accounts || accounts.length === 0) { %>
-              <tr><td colspan="7" class="text-center text-muted" style="padding:20px">Belum ada akun pada filter ini.</td></tr>
-            <% } else { %>
-              <% accounts.forEach((acc) => { %>
-                <tr>
-                  <td>
-                    <span class="role-badge <%= acc.role %>">
-                      <i class="bi <%= acc.role === 'technician' ? 'bi-person-gear' : acc.role === 'cashier' ? 'bi-person-vcard' : 'bi-person-badge' %>"></i>
-                      <%= acc.role_label %>
-                    </span>
-                  </td>
-                  <td><strong><%= acc.name %></strong></td>
-                  <td><code><%= acc.username %></code></td>
-                  <td><%= acc.phone || '-' %></td>
-                  <td><%= acc.role === 'technician' ? (acc.area || '-') : acc.role_label %></td>
-                  <td><span class="badge <%= acc.is_active ? 'bs' : 'bd' %>"><%= acc.is_active ? t('common.active','Aktif') : t('common.inactive','Nonaktif') %></span></td>
-                  <td>
-                    <div class="d-flex gap-2">
-                      <button class="btn btn-g btn-icon btn-sm" onclick='editAccount(<%- JSON.stringify(acc) %>)'><i class="bi bi-pencil"></i></button>
-                      <form action="/admin/accounts/<%= acc.role %>/<%= acc.id %>/delete" method="POST" onsubmit="return confirm('Hapus akun ini?')">
-                        <button type="submit" class="btn btn-d btn-icon btn-sm"><i class="bi bi-trash"></i></button>
-                      </form>
-                    </div>
-                  </td>
-                </tr>
-              <% }) %>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div class="mo" id="addAccountModal">
-  <div class="mb">
-    <form action="/admin/accounts" method="POST">
-      <div class="mh"><span class="mt">Tambah Akun Pengguna</span><button type="button" class="mc" onclick="closeModal('addAccountModal')">&times;</button></div>
-      <div class="mbody">
-        <div class="fg"><label class="fl">Akses / Role</label><select name="role" class="fs js-role-select" data-target-prefix="add" required><option value="technician">Teknisi</option><option value="cashier">Kasir</option><option value="collector">Kolektor</option></select></div>
-        <div class="fg"><label class="fl">Nama Lengkap</label><input type="text" name="name" class="fc" required></div>
-        <div class="fg"><label class="fl">Username Login</label><input type="text" name="username" class="fc" required></div>
-        <div class="fg"><label class="fl">Password</label><input type="password" name="password" class="fc" required></div>
-        <div class="fg"><label class="fl">No. HP</label><input type="text" name="phone" class="fc" placeholder="08123456789"></div>
-        <div class="fg role-field show" id="add-area-wrap"><label class="fl">Area Tugas</label><input type="text" name="area" class="fc" placeholder="Contoh: Kelurahan A, Blok B"></div>
-      </div>
-      <div class="mf">
-        <button type="button" class="btn btn-g" onclick="closeModal('addAccountModal')">Batal</button>
-        <button type="submit" class="btn btn-p">Simpan</button>
-      </div>
+    <form class="staff-toolbar" method="GET" action="/admin/accounts">
+      <div class="staff-search"><i class="bi bi-search"></i><input name="search" value="<%= search || '' %>" placeholder="Cari nama, username, nomor HP, area"></div>
+      <select name="role" aria-label="Filter peran"><option value="all">Semua peran</option><option value="admin" <%= filterRole==='admin'?'selected':'' %>>Admin utama</option><option value="technician" <%= filterRole==='technician'?'selected':'' %>>Teknisi</option><option value="cashier" <%= filterRole==='cashier'?'selected':'' %>>Kasir</option><option value="collector" <%= filterRole==='collector'?'selected':'' %>>Kolektor</option></select>
+      <select name="status" aria-label="Filter status"><option value="all">Semua status</option><option value="active" <%= accountStatus==='active'?'selected':'' %>>Akun aktif</option><option value="inactive" <%= accountStatus==='inactive'?'selected':'' %>>Akun nonaktif</option><option value="holding" <%= accountStatus==='holding'?'selected':'' %>>Memegang kas</option><option value="pending" <%= accountStatus==='pending'?'selected':'' %>>Menunggu setoran</option></select>
+      <button class="btn btn-p btn-sm" type="submit"><i class="bi bi-funnel"></i> Terapkan</button>
+      <% if (search || filterRole!=='all' || accountStatus!=='all') { %><a class="btn btn-g btn-sm" href="/admin/accounts" title="Reset filter"><i class="bi bi-x-lg"></i></a><% } %>
     </form>
-  </div>
+
+    <section class="staff-list">
+      <div class="staff-list-head"><span>Petugas</span><span>Peran</span><span>Kas dipegang</span><span>Pengajuan</span><span>Status kas</span><span style="text-align:right">Aksi</span></div>
+      <% if (!accounts?.length) { %><div class="empty-staff"><i class="bi bi-person-x" style="font-size:28px"></i><p>Tidak ada petugas yang sesuai filter.</p></div><% } %>
+      <% (accounts || []).forEach((acc) => { const initials=String(acc.name||acc.username||'A').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase(); %>
+        <article class="staff-row">
+          <div class="staff-identity"><div class="staff-avatar"><%= initials %></div><div style="min-width:0"><div class="staff-name"><%= acc.name || '-' %></div><div class="staff-meta">@<%= acc.username || '-' %><%= acc.phone ? ' · '+acc.phone : '' %><%= acc.area ? ' · '+acc.area : '' %></div></div></div>
+          <div class="staff-role"><span class="role-label <%= acc.role %>"><i class="bi <%= acc.role==='admin'?'bi-shield-check':acc.role==='cashier'?'bi-person-vcard':acc.role==='collector'?'bi-person-badge':'bi-person-gear' %>"></i><%= acc.role_label %></span></div>
+          <div class="staff-held"><span class="staff-amount">Rp <%= Number(acc.held_amount || 0).toLocaleString('id-ID') %></span><span class="staff-sub"><%= Number(acc.selectable_count || 0) %> pembayaran</span></div>
+          <div class="staff-pending"><span class="staff-amount">Rp <%= Number(acc.pending_amount || 0).toLocaleString('id-ID') %></span><span class="staff-sub"><%= Number(acc.pending_count || 0) %> pengajuan</span></div>
+          <div class="staff-cash-state"><span class="cash-label <%= Number(acc.cash_shortfall||0)>0||Number(acc.pending_count||0)>0?'pending':'clear' %>"><i class="bi <%= Number(acc.cash_shortfall||0)>0?'bi-exclamation-triangle':Number(acc.pending_count||0)>0?'bi-hourglass-split':'bi-check-circle' %>"></i><%= Number(acc.cash_shortfall||0)>0?'Perlu rekonsiliasi':Number(acc.pending_count||0)>0?'Perlu diproses':Number(acc.held_amount||0)>0?'Belum disetor':'Tuntas' %></span><span class="staff-sub"><%= Number(acc.cash_shortfall||0)>0?'Selisih data Rp '+Number(acc.cash_shortfall||0).toLocaleString('id-ID'):Number(acc.is_active||0)===1?'Akun aktif':'Akun nonaktif' %></span></div>
+          <div class="staff-actions"><a class="icon-action primary" href="/admin/accounts/<%= acc.role %>/<%= acc.id %>" title="Buka rincian"><i class="bi bi-arrow-right"></i></a><% if(acc.role!=='admin'){ %><button class="icon-action" type="button" onclick='editAccount(<%- JSON.stringify(acc).replace(/'/g, "&#39;") %>)' title="Edit petugas"><i class="bi bi-pencil"></i></button><form action="/admin/accounts/<%= acc.role %>/<%= acc.id %>/delete" method="POST" onsubmit="return confirm('<%= acc.has_financial_history ? 'Akun memiliki riwayat keuangan dan akan dinonaktifkan. Lanjutkan?' : 'Hapus akun ini?' %>')"><button class="icon-action" type="submit" title="<%= acc.has_financial_history ? 'Nonaktifkan' : 'Hapus' %>"><i class="bi <%= acc.has_financial_history ? 'bi-person-slash' : 'bi-trash' %>"></i></button></form><% } %></div>
+        </article>
+      <% }) %>
+    </section>
+
+    <section class="config-line">
+      <div class="config-copy"><strong>Mulai pelacakan per invoice</strong><span>Transaksi sebelum tanggal ini diperlakukan sebagai saldo awal, sehingga daftar setoran tetap bersih.</span></div>
+      <form class="config-form" action="/admin/accounts/tracking-start" method="POST" onsubmit="return confirm('Perubahan tanggal dapat mengubah transaksi yang masuk daftar setoran. Lanjutkan?')"><input type="date" name="tracking_start_date" value="<%= trackingConfig?.trackingStartDate || '' %>" required><button class="btn btn-g btn-sm" type="submit"><i class="bi bi-save"></i> Simpan</button></form>
+    </section>
+  </main>
 </div>
 
-<div class="mo" id="editAccountModal">
-  <div class="mb">
-    <form id="editAccountForm" method="POST">
-      <div class="mh"><span class="mt">Edit Akun Pengguna</span><button type="button" class="mc" onclick="closeModal('editAccountModal')">&times;</button></div>
-      <div class="mbody">
-        <div class="fg"><label class="fl">Akses / Role</label><select name="role" id="e-role" class="fs js-role-select" data-target-prefix="edit" required><option value="technician">Teknisi</option><option value="cashier">Kasir</option><option value="collector">Kolektor</option></select></div>
-        <div class="fg"><label class="fl">Nama Lengkap</label><input type="text" name="name" id="e-name" class="fc" required></div>
-        <div class="fg"><label class="fl">Username Login</label><input type="text" name="username" id="e-username" class="fc" required></div>
-        <div class="fg"><label class="fl">Password</label><input type="password" name="password" id="e-password" class="fc" placeholder="Kosongkan jika tidak diubah"></div>
-        <div class="fg"><label class="fl">No. HP</label><input type="text" name="phone" id="e-phone" class="fc"></div>
-        <div class="fg role-field" id="edit-area-wrap"><label class="fl">Area Tugas</label><input type="text" name="area" id="e-area" class="fc"></div>
-        <div class="fg"><label class="fl">Status Akun</label><select name="is_active" id="e-status" class="fs"><option value="1">Aktif</option><option value="0">Nonaktif</option></select></div>
-      </div>
-      <div class="mf">
-        <button type="button" class="btn btn-g" onclick="closeModal('editAccountModal')">Batal</button>
-        <button type="submit" class="btn btn-p">Simpan Perubahan</button>
-      </div>
-    </form>
-  </div>
-</div>
-
+<div class="mo" id="addAccountModal"><div class="mb"><form action="/admin/accounts" method="POST"><div class="mh"><span class="mt">Tambah Petugas</span><button type="button" class="mc" onclick="closeModal('addAccountModal')">&times;</button></div><div class="mbody"><div class="fg"><label class="fl">Peran</label><select name="role" class="fs js-role-select" data-target-prefix="add" required><option value="technician">Teknisi</option><option value="cashier">Kasir</option><option value="collector">Kolektor</option></select></div><div class="fg"><label class="fl">Nama lengkap</label><input name="name" class="fc" required></div><div class="fg"><label class="fl">Username</label><input name="username" class="fc" required></div><div class="fg"><label class="fl">Password</label><input type="password" name="password" class="fc" required></div><div class="fg"><label class="fl">Nomor HP</label><input name="phone" class="fc"></div><div class="fg role-field show" id="add-area-wrap"><label class="fl">Area tugas</label><input name="area" class="fc"></div></div><div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('addAccountModal')">Batal</button><button class="btn btn-p" type="submit">Simpan</button></div></form></div></div>
+<div class="mo" id="editAccountModal"><div class="mb"><form id="editAccountForm" method="POST"><div class="mh"><span class="mt">Edit Petugas</span><button type="button" class="mc" onclick="closeModal('editAccountModal')">&times;</button></div><div class="mbody"><div class="fg"><label class="fl">Peran</label><select name="role" id="e-role" class="fs js-role-select" data-target-prefix="edit" required><option value="technician">Teknisi</option><option value="cashier">Kasir</option><option value="collector">Kolektor</option></select></div><div class="fg"><label class="fl">Nama lengkap</label><input name="name" id="e-name" class="fc" required></div><div class="fg"><label class="fl">Username</label><input name="username" id="e-username" class="fc" required></div><div class="fg"><label class="fl">Password baru</label><input type="password" name="password" id="e-password" class="fc" placeholder="Kosongkan jika tidak diubah"></div><div class="fg"><label class="fl">Nomor HP</label><input name="phone" id="e-phone" class="fc"></div><div class="fg role-field" id="edit-area-wrap"><label class="fl">Area tugas</label><input name="area" id="e-area" class="fc"></div><div class="fg"><label class="fl">Status akun</label><select name="is_active" id="e-status" class="fs"><option value="1">Aktif</option><option value="0">Nonaktif</option></select></div></div><div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('editAccountModal')">Batal</button><button class="btn btn-p" type="submit">Simpan Perubahan</button></div></form></div></div>
 <script>
-function openModal(id){document.getElementById(id).classList.add('show')}
-function closeModal(id){document.getElementById(id).classList.remove('show')}
-
-function syncRoleFields(prefix, role){
-  const wrap = document.getElementById(prefix + '-area-wrap');
-  if (!wrap) return;
-  wrap.classList.toggle('show', role === 'technician');
-}
-
-document.querySelectorAll('.js-role-select').forEach((select) => {
-  syncRoleFields(select.dataset.targetPrefix, select.value);
-  select.addEventListener('change', () => syncRoleFields(select.dataset.targetPrefix, select.value));
-});
-
-function editAccount(acc){
-  document.getElementById('editAccountForm').action = '/admin/accounts/' + acc.role + '/' + acc.id + '/update';
-  document.getElementById('e-role').value = acc.role || 'technician';
-  document.getElementById('e-name').value = acc.name || '';
-  document.getElementById('e-username').value = acc.username || '';
-  document.getElementById('e-password').value = '';
-  document.getElementById('e-phone').value = acc.phone || '';
-  document.getElementById('e-area').value = acc.area || '';
-  document.getElementById('e-status').value = String(acc.is_active ? 1 : 0);
-  syncRoleFields('edit', acc.role || 'technician');
-  openModal('editAccountModal');
-}
+function openModal(id){document.getElementById(id)?.classList.add('show')}function closeModal(id){document.getElementById(id)?.classList.remove('show')}
+function syncRoleFields(prefix,role){document.getElementById(prefix+'-area-wrap')?.classList.toggle('show',role==='technician')}
+document.querySelectorAll('.js-role-select').forEach(select=>{syncRoleFields(select.dataset.targetPrefix,select.value);select.addEventListener('change',()=>syncRoleFields(select.dataset.targetPrefix,select.value))});
+function editAccount(acc){document.getElementById('editAccountForm').action='/admin/accounts/'+acc.role+'/'+acc.id+'/update';document.getElementById('e-role').value=acc.role||'technician';document.getElementById('e-name').value=acc.name||'';document.getElementById('e-username').value=acc.username||'';document.getElementById('e-password').value='';document.getElementById('e-phone').value=acc.phone||'';document.getElementById('e-area').value=acc.area||'';document.getElementById('e-status').value=String(acc.is_active?1:0);syncRoleFields('edit',acc.role);openModal('editAccountModal')}
 </script>
-</body>
-</html>
+</body></html>

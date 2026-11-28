@@ -1,13 +1,14 @@
-﻿const express = require('express');
+const express = require('express');
 const router = express.Router();
 const { getSetting, getSettingsWithCache } = require('../config/settingsManager');
 const agentSvc = require('../services/agentService');
 const billingSvc = require('../services/billingService');
 const customerSvc = require('../services/customerService');
 const employeeLocationSvc = require('../services/employeeLocationService');
-const { buildDynamicQrisDataUrl, hasStaticQrisEnabled } = require('../services/qrisService');
+const { buildDynamicQrisDataUrl, hasStaticQrisEnabled, getStaticQrisHours } = require('../services/qrisService');
 const whatsappGateway = require('../services/whatsappGatewayService');
 const paymentWhatsappNotificationSvc = require('../services/paymentWhatsappNotificationService');
+const { resolveBranding } = require('../services/brandingService');
 
 function requireAgentSession(req, res, next) {
   if (req.session && req.session.isAgent && req.session.agentId) return next();
@@ -27,10 +28,10 @@ function popReceipt(req) {
 }
 
 function company() {
-  return getSetting('company_header', 'PT Media Solusi Sukses');
+  return getSetting('company_header', 'SICKAS');
 }
 function companyLogo() {
-  return String(getSetting('company_logo_url', '/img/mss-logo.png') || '/img/mss-logo.png').trim() || '/img/mss-logo.png';
+  return String(getSetting('company_logo_url', '/img/sickas-logo.png') || '/img/sickas-logo.png').trim() || '/img/sickas-logo.png';
 }
 
 router.use((req, res, next) => {
@@ -121,9 +122,9 @@ router.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json');
   return res.json({
     id: '/agent/',
-    name: 'Portal Agent',
-    short_name: 'Agent',
-    description: `Portal Agent ${String(getSetting('company_header', 'PT Media Solusi Sukses') || 'PT Media Solusi Sukses').trim() || 'PT Media Solusi Sukses'}`,
+    name: 'SICKAS Agen',
+    short_name: 'Agen',
+    description: 'Portal agen SICKAS',
     start_url: '/agent/login?source=pwa',
     scope: '/agent/',
     display: 'standalone',
@@ -132,8 +133,8 @@ router.get('/manifest.webmanifest', (req, res) => {
     background_color: '#f5f8ff',
     theme_color: '#073dcc',
     icons: [
-      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/mss-logo.png') || '/img/mss-logo.png').trim() || '/img/mss-logo.png', sizes: '192x192', purpose: 'any maskable' },
-      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/mss-logo.png') || '/img/mss-logo.png').trim() || '/img/mss-logo.png', sizes: '512x512', purpose: 'any maskable' },
+      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/sickas-logo.png') || '/img/sickas-logo.png').trim() || '/img/sickas-logo.png', sizes: '192x192', purpose: 'any maskable' },
+      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/sickas-logo.png') || '/img/sickas-logo.png').trim() || '/img/sickas-logo.png', sizes: '512x512', purpose: 'any maskable' },
       { src: '/img/pwa-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
     ]
   });
@@ -157,7 +158,8 @@ router.post('/login', express.urlencoded({ extended: true }), (req, res) => {
     req.session.agentName = agent.name;
     return res.redirect('/agent');
   }
-  return res.render('agent/login', { title: 'Login Agent', company: company(), logoUrl: companyLogo(), error: 'Username atau password salah!', form: { username } });
+  require('../services/securityWatchdogService').recordLogin(req);
+  return res.status(401).render('agent/login', { title: 'Login Agent', company: company(), logoUrl: companyLogo(), error: 'Username atau password salah!', form: { username } });
 });
 
 router.get('/logout', (req, res) => {
@@ -233,6 +235,19 @@ async function renderAgentVoucherPage(req, res, pageMode = 'single') {
 
 router.get('/vouchers', requireAgentSession, (req, res) => {
   return res.redirect('/agent/vouchers/single');
+});
+
+router.get('/vouchers/history', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!req.session?.isAgent || !req.session.agentId) return res.status(401).json({ error: 'Silakan login kembali.' });
+  try {
+    const result = await require('../services/voucherHistoryService').lookup({
+      q: req.query.q, status: req.query.status, check: req.query.check === '1', agentId: req.session.agentId
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(error.status === 400 ? 400 : 500).json({ error: error.status === 400 ? error.message : 'Riwayat voucher belum dapat dimuat.' });
+  }
 });
 
 router.get('/vouchers/single', requireAgentSession, async (req, res, next) => {
@@ -334,19 +349,13 @@ router.get('/vouchers/batches/:id/print', requireAgentSession, async (req, res) 
     reprintMode = printableVouchers.length > 0;
   }
   const blockedCount = batchVouchers.filter((v) => v.sold_at || v.used_at).length;
+  const printSettings = getSettingsWithCache();
+  res.set('Cache-Control', 'no-store');
   res.render('agent/print_vouchers_a4', {
     title: 'Print Voucher Agent',
     company: company(),
-    settings: {
-      company_header: company(),
-      company_logo_url: companyLogo(),
-      partner_brand_enabled: getSetting('partner_brand_enabled', false),
-      partner_brand_name: getSetting('partner_brand_name', ''),
-      partner_legal_name: getSetting('partner_legal_name', ''),
-      partner_logo_url: getSetting('partner_logo_url', ''),
-      company_phone: getSetting('company_phone', ''),
-      whatsapp_admin_numbers: getSetting('whatsapp_admin_numbers', [])
-    },
+    settings: printSettings,
+    branding: resolveBranding(printSettings),
     batch: data.batch,
     vouchers: printableVouchers,
     skippedCount: blockedCount,
@@ -382,6 +391,8 @@ router.get('/topup', requireAgentSession, (req, res) => {
   const settings = getSettingsWithCache();
   res.render('agent/topup', {
     title: 'Topup Saldo Agent',
+    qrisHours: getStaticQrisHours(),
+    serverNow: Date.now(),
     company: company(),
     logoUrl: companyLogo(),
     agent,
@@ -409,9 +420,17 @@ router.get('/topup/:id', requireAgentSession, async (req, res) => {
   const agent = agentSvc.getAgentById(agentId);
   const order = agentSvc.getAgentTopupOrder(agentId, req.params.id);
   if (!order) return res.status(404).send('Order topup tidak ditemukan');
-  const qrisDataUrl = order.qris_payload ? await buildDynamicQrisDataUrl(order.qris_payload, { width: 720 }) : '';
+  const serverNow = Date.now();
+  const qrisHours = getStaticQrisHours(new Date(serverNow));
+  const expiresMs = Date.parse(String(order.expires_at || '').replace(' ', 'T') + 'Z');
+  const qrisDisplayUntil = Math.min(expiresMs, Date.parse(qrisHours.closesAt));
+  const qrisDataUrl = qrisHours.open && order.status === 'pending' && qrisDisplayUntil > serverNow && order.qris_payload
+    ? await buildDynamicQrisDataUrl(order.qris_payload, { width: 720 }) : '';
   res.render('agent/topup_order', {
     title: 'Bayar Topup QRIS',
+    qrisHours,
+    qrisDisplayUntil,
+    serverNow,
     company: company(),
     logoUrl: companyLogo(),
     agent,
@@ -586,13 +605,13 @@ router.post('/pulsa', requireAgentSession, express.urlencoded({ extended: true }
       try {
         if (await whatsappGateway.ensureReady(12000)) {
           const msg =
-            `${isSuccess ? 'âœ…' : isFailed ? 'âŒ' : 'â³'} *TRANSAKSI PULSA*\n\n` +
-            `ðŸ“¦ *SKU:* ${sku}\n` +
-            `ðŸŽ¯ *Target:* ${target}\n` +
-            `ðŸ§¾ *Ref ID:* ${result?.tx?.digi_ref_id || '-'}\n` +
-            `ðŸ“¡ *Status:* ${status.toUpperCase()}\n` +
-            `${result?.tx?.digi_sn ? `ðŸ”¢ *SN:* ${result.tx.digi_sn}\n` : ''}` +
-            `${result?.tx?.digi_message ? `ðŸ’¬ *Pesan:* ${result.tx.digi_message}\n` : ''}` +
+            `${isSuccess ? '✅' : isFailed ? '❌' : '⏳'} *TRANSAKSI PULSA*\n\n` +
+            `📦 *SKU:* ${sku}\n` +
+            `🎯 *Target:* ${target}\n` +
+            `🧾 *Ref ID:* ${result?.tx?.digi_ref_id || '-'}\n` +
+            `📡 *Status:* ${status.toUpperCase()}\n` +
+            `${result?.tx?.digi_sn ? `🔢 *SN:* ${result.tx.digi_sn}\n` : ''}` +
+            `${result?.tx?.digi_message ? `💬 *Pesan:* ${result.tx.digi_message}\n` : ''}` +
             `\nTerima kasih.`;
           await whatsappGateway.sendText(buyerPhone, msg);
           waSent = true;
@@ -644,14 +663,14 @@ router.post('/api/pulsa/order', requireAgentSession, express.json({ limit: '50kb
       try {
         if (await whatsappGateway.ensureReady(12000)) {
           const msg =
-            `${isSuccess ? 'âœ…' : isFailed ? 'âŒ' : 'â³'} *TRANSAKSI PULSA*\n\n` +
-            `ðŸ“¦ *SKU:* ${sku}\n` +
-            `ðŸŽ¯ *Target:* ${target}\n` +
-            `ðŸ’° *Harga:* Rp ${Number(result?.tx?.amount_sell || 0).toLocaleString('id-ID')}\n` +
-            `ðŸ§¾ *Ref ID:* ${result?.tx?.digi_ref_id || '-'}\n` +
-            `ðŸ“¡ *Status:* ${status.toUpperCase()}\n` +
-            `${result?.tx?.digi_sn ? `ðŸ”¢ *SN:* ${result.tx.digi_sn}\n` : ''}` +
-            `${result?.tx?.digi_message ? `ðŸ’¬ *Pesan:* ${result.tx.digi_message}\n` : ''}` +
+            `${isSuccess ? '✅' : isFailed ? '❌' : '⏳'} *TRANSAKSI PULSA*\n\n` +
+            `📦 *SKU:* ${sku}\n` +
+            `🎯 *Target:* ${target}\n` +
+            `💰 *Harga:* Rp ${Number(result?.tx?.amount_sell || 0).toLocaleString('id-ID')}\n` +
+            `🧾 *Ref ID:* ${result?.tx?.digi_ref_id || '-'}\n` +
+            `📡 *Status:* ${status.toUpperCase()}\n` +
+            `${result?.tx?.digi_sn ? `🔢 *SN:* ${result.tx.digi_sn}\n` : ''}` +
+            `${result?.tx?.digi_message ? `💬 *Pesan:* ${result.tx.digi_message}\n` : ''}` +
             `\nTerima kasih.`;
           await whatsappGateway.sendText(buyerPhone, msg);
           waSent = true;
@@ -737,15 +756,11 @@ router.get('/print/tx/:id', requireAgentSession, (req, res) => {
     if (tx.type === 'invoice_payment') {
       const invoice = billingSvc.getInvoiceById(tx.invoice_id);
       const customer = customerSvc.getCustomerById(tx.customer_id);
-      const settings = {
-        company_logo_url: companyLogo(),
-        company_address: getSetting('company_address', ''),
-        company_phone: getSetting('company_phone', ''),
-        whatsapp_admin_numbers: getSetting('whatsapp_admin_numbers', [])
-      };
+      const settings = getSettingsWithCache();
       return res.render('agent/print_thermal_invoice', {
         company: company(),
         settings,
+        branding: resolveBranding(settings),
         tx,
         invoice,
         customer

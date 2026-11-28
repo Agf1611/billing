@@ -1,0 +1,27 @@
+<% if (typeof adminReportingPeriod !== 'undefined' && adminReportingPeriod) { const rp = adminReportingPeriod; %>
+<style>
+  #admin-reporting-period{display:flex;align-items:center;gap:5px;margin:0;padding:5px 7px;border:1px solid var(--border,#d9e2ef);border-radius:10px;background:var(--bg2,#fff);color:var(--text,#172033);flex:0 0 auto;max-width:100%}
+  #admin-reporting-period[hidden]{display:none!important}
+  #admin-reporting-period .arp-label{font-size:11px;color:var(--muted,#64748b);margin-right:3px;white-space:nowrap}
+  #admin-reporting-period select{font-family:inherit;font-size:12px;font-weight:600;border:0;border-radius:5px;min-height:30px;background:var(--bg2,#fff);color:inherit;max-width:112px;cursor:pointer}
+  #admin-reporting-period button{border:0;border-radius:6px;background:var(--bg3,#eef3fa);color:inherit;min-width:30px;min-height:30px;cursor:pointer}
+  #admin-reporting-period :focus-visible{outline:2px solid #3274ef;outline-offset:2px}
+  .topbar:has(> #admin-reporting-period){flex-wrap:wrap;gap:8px}
+  .arp-page-fallback{margin:12px 0!important;width:fit-content}
+  @media(max-width:600px){#admin-reporting-period{gap:3px;padding:3px 5px}#admin-reporting-period .arp-label{display:none}#admin-reporting-period select{max-width:94px}.topbar:has(#admin-reporting-period){flex-wrap:wrap;height:auto;min-height:56px;row-gap:6px;padding-bottom:8px}.topbar .tb-right:has(#admin-reporting-period){flex-wrap:wrap;gap:6px}}
+  @media print{#admin-reporting-period{display:none!important}}
+</style>
+<form id="admin-reporting-period" action="/admin/reporting-period" method="post" aria-label="Periode seluruh aplikasi" title="Periode laporan bersama antar-menu" hidden>
+  <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+  <input type="hidden" name="return_to" value="<%= typeof adminReportingReturn !== 'undefined' ? adminReportingReturn : '/admin' %>">
+  <span class="arp-label">Periode</span>
+  <select name="month" aria-label="Bulan seluruh aplikasi">
+    <% ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'].forEach((name,i)=>{ %><option value="<%= i+1 %>" <%= rp.month===i+1?'selected':'' %>><%= name %></option><% }); %>
+  </select>
+  <select name="year" aria-label="Tahun seluruh aplikasi">
+    <% for(let y=Math.min(rp.current.year-3,rp.year);y<=Math.max(rp.current.year+1,rp.year);y++){ %><option value="<%= y %>" <%= y===rp.year?'selected':'' %>><%= y %></option><% } %>
+  </select>
+  <button type="submit" name="reset" value="current" aria-label="Kembali ke bulan ini" title="Kembali ke bulan ini">↺</button>
+</form>
+<script src="/js/admin-reporting-period.js?v=20261128-1" defer></script>
+<% } %>

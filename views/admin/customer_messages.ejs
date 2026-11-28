@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="<%= lang || 'id' %>">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <%- include('partials/theme_init') %>
+  <title><%= title %> | <%= company %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/css/admin.css">
+  <style>
+    .message-page{display:grid;gap:14px}.message-toolbar{display:grid;grid-template-columns:minmax(180px,1.4fr) repeat(3,minmax(120px,.55fr)) repeat(2,minmax(118px,.5fr)) auto;gap:8px;align-items:end}.message-toolbar label{display:grid;gap:5px;font-size:10px;font-weight:800;color:var(--muted);text-transform:uppercase}.message-toolbar .fc{min-width:0}.message-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.message-stat{padding:12px;border:1px solid var(--border);background:var(--surface-soft);border-radius:10px;display:grid;gap:4px}.message-stat span{font-size:10px;color:var(--muted);font-weight:800;text-transform:uppercase}.message-stat strong{font-size:20px;color:var(--text)}.message-list{display:grid;gap:7px}.message-row{display:grid;grid-template-columns:44px minmax(0,1.4fr) minmax(150px,.7fr) minmax(185px,.8fr) auto;gap:10px;align-items:center;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--bg2)}.message-icon{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:rgba(37,99,235,.1);color:#2563eb;font-size:17px}.message-main{min-width:0;display:grid;gap:4px}.message-main strong{font-size:13px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.message-main p{margin:0;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.message-meta{font-size:11px;color:var(--muted);display:grid;gap:4px}.message-meta strong{color:var(--text);font-size:11px}.channel-row{display:flex;flex-wrap:wrap;gap:5px}.channel-pill,.status-pill{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:999px;border:1px solid var(--border);font-size:10px;font-weight:800;color:var(--text);background:var(--surface-soft)}.status-pill.sent{color:#059669;background:rgba(16,185,129,.1)}.status-pill.partial,.status-pill.processing{color:#d97706;background:rgba(245,158,11,.1)}.status-pill.failed,.status-pill.withdrawn{color:#e11d48;background:rgba(244,63,94,.1)}.message-action{width:38px;height:38px;border:1px solid var(--border);background:var(--surface-soft);color:var(--text);border-radius:10px;display:grid;place-items:center;cursor:pointer}.message-empty{padding:36px 16px;text-align:center;color:var(--muted);border:1px dashed var(--border);border-radius:12px}.message-sheet{position:fixed;inset:0;z-index:100;display:none;align-items:flex-end;justify-content:center;background:rgba(2,6,23,.58);padding:14px}.message-sheet.open{display:flex}.message-sheet-card{width:min(720px,100%);max-height:88vh;overflow:auto;background:var(--bg2);border:1px solid var(--border);border-radius:18px 18px 12px 12px;padding:16px;display:grid;gap:14px}.message-sheet-head{display:flex;justify-content:space-between;gap:12px}.message-sheet-head h3{margin:0;color:var(--text);font-size:17px}.message-close{width:40px;height:40px;border:1px solid var(--border);background:var(--surface-soft);color:var(--text);border-radius:10px}.message-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.message-detail-cell{padding:10px;border:1px solid var(--border);border-radius:10px;display:grid;gap:4px}.message-detail-cell span{font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:800}.message-detail-cell strong{font-size:12px;color:var(--text);word-break:break-word}.message-body{white-space:pre-wrap;font-size:13px;line-height:1.6;color:var(--text);padding:12px;border:1px solid var(--border);border-radius:10px}.message-image{width:100%;max-height:320px;object-fit:contain;border-radius:10px;border:1px solid var(--border)}.message-warning{font-size:11px;line-height:1.5;color:#b45309;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.22);padding:10px;border-radius:10px}.message-sheet-actions{display:flex;justify-content:flex-end;gap:8px}.pager{display:flex;justify-content:center;align-items:center;gap:8px}.pager span{font-size:11px;color:var(--muted)}
+    @media(max-width:1050px){.message-toolbar{grid-template-columns:repeat(3,minmax(0,1fr))}.message-toolbar .search-field{grid-column:span 2}.message-row{grid-template-columns:44px minmax(0,1fr) minmax(165px,.8fr) auto}.message-row>.message-meta:nth-of-type(2){display:none}}
+    @media(max-width:700px){.message-toolbar{grid-template-columns:1fr 1fr}.message-toolbar .search-field{grid-column:1/-1}.message-stats{grid-template-columns:repeat(5,96px);overflow-x:auto;padding-bottom:4px}.message-row{grid-template-columns:38px minmax(0,1fr) auto;padding:9px}.message-icon{width:36px;height:36px}.message-row>.message-meta,.message-row>.channel-row{display:none}.message-detail-grid{grid-template-columns:1fr 1fr}.message-sheet-card{padding:14px}.message-sheet-actions{display:grid;grid-template-columns:1fr}.message-sheet-actions .btn{width:100%;justify-content:center}}
+  </style>
+</head>
+<body>
+<%- include('partials/sidebar', { activePage: 'customer_messages', company }) %>
+<%
+  const items = Array.isArray(result?.items) ? result.items : [];
+  const stats = result?.stats || {};
+  const statusLabels = { sent:'Terkirim', processing:'Diproses', partial:'Sebagian gagal', failed:'Gagal', withdrawn:'Ditarik' };
+  const kindLabels = { announcement:'Pengumuman', invoice:'Tagihan', 'due-reminder':'Jatuh tempo', payment:'Pembayaran', ticket:'Tiket', suspension:'Isolir', reactivation:'Aktif kembali', password:'Keamanan', security:'Keamanan', system:'Sistem' };
+  const icons = { announcement:'bi-megaphone', invoice:'bi-receipt', 'due-reminder':'bi-clock-history', payment:'bi-check-circle', ticket:'bi-headset', suspension:'bi-pause-circle', reactivation:'bi-wifi', password:'bi-shield-lock', security:'bi-shield-lock' };
+  const formatTime = (value) => value ? new Date(value).toLocaleString('id-ID', { dateStyle:'medium', timeStyle:'short' }) : '-';
+  const queryForPage = (page) => new URLSearchParams({ search:filters.search||'', kind:filters.kind||'all', status:filters.status||'all', channel:filters.channel||'all', date_from:filters.dateFrom||'', date_to:filters.dateTo||'', page:String(page) }).toString();
+%>
+<div class="mw">
+  <div class="topbar">
+    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-inbox"></i> Pusat Pesan</div>
+    <div class="tb-right"><a href="/admin/whatsapp/broadcast" class="btn btn-p btn-sm"><i class="bi bi-send"></i> Buat Pengumuman</a><button type="button" class="btn btn-g btn-sm tb-theme-btn" data-theme-toggle><i class="bi bi-sun"></i><span>Terang</span></button><a href="/admin/logout" class="btn btn-g btn-sm" aria-label="Logout"><i class="bi bi-box-arrow-left"></i></a></div>
+  </div>
+  <div class="page message-page">
+    <% if (msg) { %><div class="alert alert-<%= msg.type === 'error' ? 'd' : 's' %>"><i class="bi bi-<%= msg.type === 'error' ? 'exclamation-circle' : 'check-circle' %>"></i><span><%= msg.text %></span></div><% } %>
+    <div class="message-stats">
+      <% [['Semua',stats.total],['Terkirim',stats.sent],['Sebagian gagal',stats.partial],['Gagal',stats.failed],['Ditarik',stats.withdrawn]].forEach(([label,value])=>{ %><div class="message-stat"><span><%= label %></span><strong><%= Number(value||0) %></strong></div><% }) %>
+    </div>
+    <div class="card">
+      <div class="card-hd"><h6><i class="bi bi-funnel"></i> Filter Pesan</h6></div>
+      <div class="card-bd">
+        <form class="message-toolbar" method="GET" action="/admin/customer-messages">
+          <label class="search-field">Cari<input class="fc" name="search" value="<%= filters.search %>" placeholder="Judul, isi, target, pembuat"></label>
+          <label>Jenis<select class="fs" name="kind"><option value="all">Semua jenis</option><% Object.entries(kindLabels).forEach(([value,label])=>{ %><option value="<%= value %>" <%= filters.kind===value?'selected':'' %>><%= label %></option><% }) %></select></label>
+          <label>Kanal<select class="fs" name="channel"><% [['all','Semua kanal'],['inbox','Inbox'],['push','Push'],['whatsapp','WhatsApp']].forEach(([value,label])=>{ %><option value="<%= value %>" <%= filters.channel===value?'selected':'' %>><%= label %></option><% }) %></select></label>
+          <label>Status<select class="fs" name="status"><option value="all">Semua status</option><% Object.entries(statusLabels).forEach(([value,label])=>{ %><option value="<%= value %>" <%= filters.status===value?'selected':'' %>><%= label %></option><% }) %></select></label>
+          <label>Dari<input class="fc" type="date" name="date_from" value="<%= filters.dateFrom %>"></label>
+          <label>Sampai<input class="fc" type="date" name="date_to" value="<%= filters.dateTo %>"></label>
+          <button class="btn btn-p" type="submit"><i class="bi bi-check2"></i> Terapkan</button>
+        </form>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hd"><h6><i class="bi bi-list-ul"></i> Riwayat Pengiriman (<%= Number(result?.total||0) %>)</h6></div>
+      <div class="card-bd">
+        <% if (!items.length) { %><div class="message-empty"><i class="bi bi-inbox"></i><div>Belum ada pesan sesuai filter.</div></div><% } else { %>
+        <div class="message-list">
+          <% items.forEach((item)=>{ %>
+          <article class="message-row">
+            <span class="message-icon"><i class="bi <%= icons[item.kind] || 'bi-info-circle' %>"></i></span>
+            <div class="message-main"><strong><%= item.title %></strong><p><%= item.body || '-' %></p></div>
+            <div class="message-meta"><strong><%= item.target_label || `${item.target_count} pelanggan` %></strong><span><%= kindLabels[item.kind] || 'Sistem' %> · <%= formatTime(item.created_at) %></span></div>
+            <div class="channel-row"><span class="channel-pill"><i class="bi bi-inbox"></i> <%= item.inbox_count %></span><span class="channel-pill"><i class="bi bi-bell"></i> <%= item.push_sent_count %>/<%= item.push_queued_count %></span><span class="channel-pill"><i class="bi bi-whatsapp"></i> <%= item.whatsapp_sent_count %>/<%= item.whatsapp_queued_count %></span><span class="status-pill <%= item.status %>"><%= statusLabels[item.status] || item.status %></span></div>
+            <button type="button" class="message-action" data-message-id="<%= Number(item.id) %>" aria-label="Lihat detail"><i class="bi bi-eye"></i></button>
+          </article>
+          <% }) %>
+        </div>
+        <% } %>
+      </div>
+    </div>
+    <% if (Number(result?.pages||1)>1) { %><div class="pager"><a class="btn btn-g btn-sm <%= result.page<=1?'disabled':'' %>" href="?<%= queryForPage(Math.max(1,result.page-1)) %>"><i class="bi bi-chevron-left"></i></a><span>Halaman <%= result.page %> dari <%= result.pages %></span><a class="btn btn-g btn-sm <%= result.page>=result.pages?'disabled':'' %>" href="?<%= queryForPage(Math.min(result.pages,result.page+1)) %>"><i class="bi bi-chevron-right"></i></a></div><% } %>
+  </div>
+</div>
+<div class="message-sheet" id="messageSheet" aria-hidden="true"><div class="message-sheet-card"><div class="message-sheet-head"><div><span class="status-pill" id="detailStatus">Pesan</span><h3 id="detailTitle">Detail Pesan</h3></div><button class="message-close" type="button" onclick="closeMessageSheet()"><i class="bi bi-x-lg"></i></button></div><img class="message-image" id="detailImage" alt="Lampiran pesan" hidden><div class="message-body" id="detailBody"></div><div class="message-detail-grid" id="detailGrid"></div><div class="message-warning"><i class="bi bi-info-circle"></i> Menarik pesan hanya menghapus salinan dari Inbox portal. Push dan WhatsApp yang sudah diterima tidak dapat ditarik.</div><div class="message-sheet-actions"><form id="withdrawForm" method="POST"><button class="btn btn-d" id="withdrawButton" type="submit"><i class="bi bi-arrow-counterclockwise"></i> Tarik dari Inbox</button></form><button class="btn btn-g" type="button" onclick="closeMessageSheet()">Tutup</button></div></div></div>
+<script>
+  function toggleSidebar(){document.querySelector('.sidebar')?.classList.toggle('open')}
+  const statusLabels=<%- JSON.stringify(statusLabels) %>;
+  const messageItems=<%- JSON.stringify(items).replace(/</g, '\\u003c') %>;
+  function esc(value){return String(value??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+  function openMessageSheet(item){const sheet=document.getElementById('messageSheet');if(!sheet)return;document.getElementById('detailTitle').textContent=item.title||'Detail Pesan';document.getElementById('detailBody').textContent=item.body||'Tidak ada isi pesan.';const image=document.getElementById('detailImage');if(item.image_url){image.src=item.image_url;image.hidden=false}else{image.hidden=true;image.removeAttribute('src')}const status=document.getElementById('detailStatus');status.textContent=statusLabels[item.status]||item.status||'Pesan';status.className=`status-pill ${item.status||''}`;document.getElementById('detailGrid').innerHTML=[['Target',item.target_label||`${item.target_count||0} pelanggan`],['Jenis',item.kind||'system'],['Pembuat',item.created_by||'Sistem'],['Inbox',item.inbox_count||0],['Push',`${item.push_sent_count||0} berhasil · ${item.push_failed_count||0} gagal`],['WhatsApp',`${item.whatsapp_sent_count||0} berhasil · ${item.whatsapp_failed_count||0} gagal`]].map(([label,value])=>`<div class="message-detail-cell"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');const form=document.getElementById('withdrawForm');form.action=`/admin/customer-messages/${Number(item.id)}/withdraw`;form.onsubmit=()=>confirm('Tarik pesan ini dari seluruh Inbox pelanggan? Push dan WhatsApp tidak dapat ditarik.');document.getElementById('withdrawButton').disabled=item.status==='withdrawn';sheet.classList.add('open');sheet.setAttribute('aria-hidden','false');document.body.style.overflow='hidden'}
+  function closeMessageSheet(){const sheet=document.getElementById('messageSheet');sheet?.classList.remove('open');sheet?.setAttribute('aria-hidden','true');document.body.style.overflow=''}
+  document.querySelectorAll('[data-message-id]').forEach((button)=>button.addEventListener('click',()=>{const item=messageItems.find((entry)=>Number(entry.id)===Number(button.dataset.messageId));if(item)openMessageSheet(item)}));document.getElementById('messageSheet')?.addEventListener('click',(event)=>{if(event.target.id==='messageSheet')closeMessageSheet()});document.addEventListener('keydown',(event)=>{if(event.key==='Escape')closeMessageSheet()});
+</script>
+</body>
+</html>

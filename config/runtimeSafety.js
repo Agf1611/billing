@@ -14,6 +14,12 @@ function isSelfUpdateEnabled(settings = {}, env = process.env) {
   return String(env?.NODE_ENV || '').trim().toLowerCase() !== 'production';
 }
 
+function isUsablePaymentNotifSecret(value) {
+  const normalized = String(value || '').trim();
+  if (normalized.length < 8) return false;
+  return !/^(?:change[_-]?me.*|changeme|secret|password|12345678|webhook[_-]?secret)$/i.test(normalized);
+}
+
 function resolveSafeBackRedirect(req, fallback = '/') {
   const target = String(req?.get?.('Referrer') || req?.get?.('Referer') || '').trim();
   const defaultTarget = String(fallback || '/').trim() || '/';
@@ -71,7 +77,7 @@ function getRuntimeConfigurationWarnings(settings = {}, env = process.env) {
   const isProduction = String(env?.NODE_ENV || '').trim().toLowerCase() === 'production';
   const publicBaseUrl = String(settings?.public_base_url || '').trim();
   const appUrl = String(settings?.app_url || '').trim();
-  const paymentNotifSecret = String(settings?.payment_notif_secret || env?.MY_WEBHOOK_SECRET || '').trim();
+  const paymentNotifSecret = String(env?.MY_WEBHOOK_SECRET || settings?.payment_notif_secret || '').trim();
   const sessionSecret = normalize(settings?.session_secret || '');
   const adminPassword = normalize(settings?.admin_password || '');
 
@@ -99,7 +105,7 @@ function getRuntimeConfigurationWarnings(settings = {}, env = process.env) {
     });
   }
 
-  if (!paymentNotifSecret || paymentNotifSecret.length < 8) {
+  if (!isUsablePaymentNotifSecret(paymentNotifSecret)) {
     warnings.push({
       code: 'payment-notif-secret',
       level: 'warning',
@@ -112,6 +118,7 @@ function getRuntimeConfigurationWarnings(settings = {}, env = process.env) {
 
 module.exports = {
   isSelfUpdateEnabled,
+  isUsablePaymentNotifSecret,
   resolveSafeBackRedirect,
   installSafeRedirectMiddleware,
   getRuntimeConfigurationWarnings

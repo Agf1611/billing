@@ -1,81 +1,6 @@
 <%- include('partials/header') %>
 
-<style>
-  .pool-head{
-    display:flex;
-    align-items:flex-start;
-    justify-content:space-between;
-    gap:12px;
-  }
-  .pool-head-copy h5{
-    margin:0;
-    font-size:21px;
-    font-weight:900;
-    letter-spacing:0;
-  }
-  .pool-head-copy p{
-    margin:6px 0 0;
-    color:var(--tech-muted);
-    font-size:12px;
-    line-height:1.5;
-  }
-  .pool-counter{
-    width:46px;
-    height:46px;
-    border-radius:16px;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    background:linear-gradient(180deg, rgba(255,114,134,.18), rgba(255,114,134,.1));
-    border:1px solid rgba(255,114,134,.24);
-    color:var(--tech-danger);
-    font-size:16px;
-    font-weight:900;
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
-  }
-  .pool-list{
-    display:grid;
-    gap:10px;
-  }
-  .pool-ticket{
-    display:grid;
-    gap:10px;
-    padding:13px 14px;
-    background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.03));
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
-  }
-  .pool-ticket-top{
-    display:flex;
-    align-items:flex-start;
-    justify-content:space-between;
-    gap:10px;
-  }
-  .pool-ticket-name{
-    font-size:15px;
-    font-weight:800;
-    letter-spacing:0;
-  }
-  .pool-ticket-meta,
-  .pool-ticket-message{
-    color:var(--tech-muted);
-    font-size:12px;
-    line-height:1.5;
-  }
-  .pool-ticket-message{
-    padding:10px 11px;
-    border-radius:16px;
-    border:1px solid var(--tech-border);
-    background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02));
-  }
-  .pool-empty{
-    text-align:center;
-    padding:44px 20px;
-  }
-  .pool-empty i{
-    font-size:42px;
-    color:var(--tech-success);
-  }
-</style>
+
 
 <div class="t-card pool-head">
   <div class="pool-head-copy">
@@ -88,7 +13,7 @@
 <% if (tickets.length === 0) { %>
   <div class="t-card pool-empty">
     <i class="bi bi-emoji-smile"></i>
-    <p class="text-secondary mt-2 small mb-0"><%= t('tech.pool.empty', 'Tidak ada keluhan baru saat ini.') %><br><%= t('tech.pool.empty_hint', 'Semua pelanggan berjalan normal.') %></p>
+    <p class="text-secondary mt-2 small mb-0"><%= t('tech.pool.empty', 'Tidak ada keluhan baru saat ini.') %><br>Periksa menu Tugas untuk pekerjaan yang sudah diberikan kepada Anda.</p>
   </div>
 <% } else { %>
   <div class="pool-list">
@@ -98,7 +23,7 @@
           <span class="badge-status badge-open">
             <i class="bi bi-exclamation-circle-fill"></i> <%= t('tech.ticket.open', 'Belum Ditangani') %>
           </span>
-          <span class="text-secondary" style="font-size: 11px;"><%= new Date(ticket.created_at).toLocaleString('id-ID', {day: '2-digit', month: 'short', hour: '2-digit', minute:'2-digit'}) %></span>
+          <span class="pool-ticket-time"><%= formatBillingDateTime(ticket.created_at) %></span>
         </div>
 
         <div class="pool-ticket-name"><%= ticket.customer_name %></div>
@@ -112,7 +37,7 @@
         </div>
 
         <form method="POST" action="/tech/tickets/<%= ticket.id %>/take">
-          <button type="submit" class="btn btn-primary btn-action" onclick="return confirm(<%- JSON.stringify(t('tech.pool.take_confirm', 'Ambil tiket ini untuk Anda kerjakan sekarang?')) %>)">
+          <button type="submit" class="btn btn-primary btn-action" onclick="return confirm(<%= JSON.stringify(t('tech.pool.take_confirm', 'Ambil tiket ini untuk Anda kerjakan sekarang?')) %>)">
             <i class="bi bi-hand-index-thumb-fill me-2"></i> <%= t('tech.pool.take_action', 'Ambil Tugas Ini') %>
           </button>
         </form>

@@ -1,8 +1,8 @@
 ﻿{
   "id": "/pwa/customer",
-  "name": "Portal Pelanggan",
-  "short_name": "Pelanggan",
-  "description": "Portal Pelanggan PT Media Solusi Sukses",
+  "name": "SICKAS Pelanggan",
+  "short_name": "SICKAS",
+  "description": "Portal pelanggan SICKAS",
   "start_url": "/customer/login?source=pwa",
   "scope": "/customer/",
   "display": "standalone",
@@ -14,8 +14,8 @@
   "background_color": "#f5f8ff",
   "theme_color": "#073dcc",
   "icons": [
-    { "src": "/img/mss-logo.png", "sizes": "192x192", "purpose": "any maskable" },
-    { "src": "/img/mss-logo.png", "sizes": "512x512", "purpose": "any maskable" },
+    { "src": "/img/sickas-pwa-192.png", "sizes": "192x192", "purpose": "any maskable" },
+    { "src": "/img/sickas-pwa-512.png", "sizes": "512x512", "purpose": "any maskable" },
     { "src": "/img/pwa-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }

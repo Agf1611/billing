@@ -1,0 +1,9 @@
+<% if (c.status === 'suspended') { %>
+  <div class="customer-payment-history" aria-label="Pembayaran terakhir">
+    <span><i class="bi bi-calendar-check" aria-hidden="true"></i> Bayar terakhir</span>
+    <% if (c.last_payment_days != null) { %>
+      <strong><%= formatBillingDateTime(c.last_paid_at) %></strong>
+      <span class="<%= c.last_payment_days >= 60 ? 'text-danger' : '' %>"><%= c.last_payment_days === 0 ? 'Hari ini' : c.last_payment_days + ' hari sejak pembayaran' %></span>
+    <% } else { %><strong>Belum ada pembayaran tercatat</strong><% } %>
+  </div>
+<% } %>

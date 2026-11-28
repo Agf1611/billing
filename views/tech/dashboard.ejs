@@ -2,6 +2,8 @@
 
 <% const operationalTasksList = typeof operationalTasks !== 'undefined' && Array.isArray(operationalTasks) ? operationalTasks : []; %>
 <% const outageIncidents = typeof openOutages !== 'undefined' && Array.isArray(openOutages) ? openOutages : []; %>
+<% const recentWorkList = typeof recentCompletedWork !== 'undefined' && Array.isArray(recentCompletedWork) ? recentCompletedWork : []; %>
+<% const payrollCard = (typeof payrollSummary !== 'undefined' && payrollSummary) ? payrollSummary : { approvedEstimate: 0, pendingCount: 0 }; %>
 
 <% 
   const taskTypeMap = {
@@ -15,7 +17,9 @@
   };
   const taskStatusMap = {
     assigned: 'Ditugaskan',
+    en_route: 'Menuju Lokasi',
     in_progress: 'Dikerjakan',
+    waiting_customer: 'Menunggu Pelanggan',
     done: 'Selesai',
     cancelled: 'Dibatalkan'
   };
@@ -25,858 +29,79 @@
     high: 'Tinggi',
     urgent: 'Urgent'
   };
-  const activeTaskPreview = operationalTasksList.slice(0, 3);
-  const todayTicketCount = Array.isArray(tickets) ? tickets.length : 0;
-  function buildRouteHref(value) {
-    const query = String(value || '').trim();
-    return query ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}` : '';
+  const jakartaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  const activeTaskPreview = operationalTasksList.slice(0, 4);
+  function parseDatabaseDate(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return null;
+    const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : `${raw.replace(' ', 'T')}Z`;
+    const parsed = new Date(normalized);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  function formatCompletedDate(value, includeTime = true) {
+    const parsed = parseDatabaseDate(value);
+    if (!parsed) return '-';
+    return parsed.toLocaleString('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      ...(includeTime ? { hour: '2-digit', minute: '2-digit' } : {})
+    });
+  }
+  function buildRouteHref(lat, lng, fallback) {
+    const latitude = Number(lat);
+    const longitude = Number(lng);
+    const hasCoordinates = lat != null && lng != null && String(lat).trim() !== '' && String(lng).trim() !== '' && Number.isFinite(latitude) && Number.isFinite(longitude)
+      && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+      && !(latitude === 0 && longitude === 0);
+    const destination = hasCoordinates ? `${latitude},${longitude}` : String(fallback || '').trim();
+    return destination
+      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=driving&dir_action=navigate`
+      : '';
   }
 %>
 
-<style>
-  .tech-hero-card {
-    position: relative;
-    overflow: hidden;
-    display: grid;
-    gap: 14px;
-    padding: 16px;
-    background:
-      linear-gradient(145deg, rgba(111, 141, 255, .18), rgba(77, 189, 255, .08)),
-      var(--tech-panel);
-  }
 
-  .tech-hero-card::after {
-    content: "";
-    position: absolute;
-    inset: auto -48px -62px auto;
-    width: 164px;
-    height: 164px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(111, 141, 255, .22) 0%, rgba(111, 141, 255, 0) 72%);
-    pointer-events: none;
-  }
 
-  .tech-hero-copy {
-    position: relative;
-    z-index: 1;
-  }
-
-  .tech-hero-kicker {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 11px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, .08);
-    border: 1px solid rgba(255, 255, 255, .12);
-    color: var(--tech-primary);
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: .04em;
-    text-transform: uppercase;
-    margin-bottom: 10px;
-  }
-
-  .tech-hero-title {
-    font-size: 24px;
-    font-weight: 900;
-    letter-spacing:0;
-    line-height: 1.05;
-    margin-bottom: 6px;
-  }
-
-  .tech-hero-text {
-    color: var(--tech-muted);
-    font-size: 13px;
-    line-height: 1.55;
-    max-width: 34rem;
-  }
-
-  .tech-command-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    position: relative;
-    z-index: 1;
-  }
-
-  .tech-command-card {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    padding: 14px 13px;
-    border-radius: 20px;
-    border: 1px solid var(--tech-border);
-    background: linear-gradient(180deg, rgba(255, 255, 255, .065), rgba(255, 255, 255, .04));
-    min-height: 108px;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
-  }
-
-  .dash-outage-list {
-    display: grid;
-    gap: 10px;
-    margin-bottom: 18px;
-  }
-
-  .dash-outage-card {
-    display: grid;
-    gap: 10px;
-    padding: 14px;
-    border-radius: 18px;
-    border: 1px solid rgba(248, 113, 113, .22);
-    background: linear-gradient(180deg, rgba(127, 29, 29, .18), rgba(30, 41, 59, .92));
-  }
-
-  .dash-outage-top {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .dash-outage-title {
-    font-size: 16px;
-    font-weight: 800;
-    letter-spacing:0;
-  }
-
-  .dash-outage-copy {
-    color: var(--tech-muted);
-    font-size: 12px;
-    line-height: 1.5;
-  }
-
-  .dash-outage-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 11px;
-    border-radius: 999px;
-    background: rgba(248, 113, 113, .14);
-    color: #fecaca;
-    border: 1px solid rgba(248, 113, 113, .22);
-    font-size: 11px;
-    font-weight: 800;
-    white-space: nowrap;
-  }
-
-  .dash-outage-meta {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .dash-outage-meta-box {
-    padding: 10px 11px;
-    border-radius: 14px;
-    border: 1px solid var(--tech-border);
-    background: rgba(255, 255, 255, .04);
-  }
-
-  .dash-outage-meta-box label {
-    display: block;
-    margin-bottom: 4px;
-    color: var(--tech-muted);
-    font-size: 10px;
-    letter-spacing: .06em;
-    text-transform: uppercase;
-  }
-
-  .dash-outage-meta-box strong {
-    color: var(--tech-text);
-    font-size: 13px;
-    font-weight: 800;
-  }
-
-  .tech-command-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 14px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--tech-primary-soft);
-    color: var(--tech-primary);
-    font-size: 18px;
-  }
-
-  .tech-command-title {
-    font-size: 13px;
-    font-weight: 800;
-    line-height: 1.2;
-  }
-
-  .tech-command-desc {
-    color: var(--tech-muted);
-    font-size: 11px;
-    line-height: 1.45;
-  }
-
-  .tech-command-count {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    width: max-content;
-    padding: 5px 9px;
-    border-radius: 999px;
-    background: rgba(255,255,255,.08);
-    border: 1px solid rgba(255,255,255,.08);
-    font-size: 10px;
-    font-weight: 800;
-    color: var(--tech-text);
-  }
-
-  .dash-section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 12px;
-  }
-
-  .dash-section-title {
-    margin: 0;
-    color: var(--tech-muted);
-    font-weight: 800;
-    text-transform: uppercase;
-    font-size: 13px;
-    letter-spacing: 1px;
-  }
-
-  .dash-section-link {
-    color: var(--tech-primary);
-    text-decoration: none;
-    font-size: 12px;
-    font-weight: 700;
-  }
-
-  .dash-task-list {
-    display: grid;
-    gap: 10px;
-    margin-bottom: 18px;
-  }
-
-  .dash-task-card {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 10px;
-    align-items: center;
-    padding: 11px 12px;
-  }
-
-  .dash-task-main {
-    min-width: 0;
-  }
-
-  .dash-task-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-    align-items: center;
-    margin-bottom: 5px;
-  }
-
-  .dash-task-title {
-    font-size: 14px;
-    font-weight: 800;
-    line-height: 1.25;
-    margin-bottom: 4px;
-  }
-
-  .dash-task-customer {
-    font-size: 12.5px;
-    color: var(--tech-text);
-    font-weight: 600;
-    margin-bottom: 4px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .dash-task-subline {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-    color: var(--tech-muted);
-    font-size: 11px;
-  }
-
-  .dash-task-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 8px;
-    border-radius: 999px;
-    border: 1px solid var(--tech-border);
-    background: var(--tech-bg-soft-2);
-    max-width: 100%;
-  }
-
-  .dash-task-address {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 6px;
-    color: var(--tech-muted);
-    font-size: 11px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .dash-task-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-
-  .dash-task-icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 12px;
-    border: 1px solid var(--tech-border);
-    background: var(--tech-bg-soft-2);
-    color: var(--tech-text);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    text-decoration: none;
-    font-size: 15px;
-  }
-
-  .dash-task-btn {
-    min-height: 36px;
-    border-radius: 12px;
-    padding: 7px 11px;
-    font-size: 12px;
-    font-weight: 800;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-  }
-
-  .dash-task-detail-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 9px;
-    margin-bottom: 12px;
-  }
-
-  .dash-task-detail-cell {
-    border: 1px solid var(--tech-border);
-    background: var(--tech-bg-soft-2);
-    border-radius: 14px;
-    padding: 10px 11px;
-  }
-
-  .dash-task-detail-label {
-    display: block;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: .08em;
-    color: var(--tech-muted);
-    margin-bottom: 4px;
-    font-weight: 800;
-  }
-
-  .dash-task-detail-value {
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--tech-text);
-    word-break: break-word;
-  }
-
-  .dash-task-block {
-    border: 1px solid var(--tech-border);
-    background: var(--tech-bg-soft-2);
-    border-radius: 14px;
-    padding: 11px 12px;
-    margin-bottom: 10px;
-  }
-
-  .dash-task-block-title {
-    font-size: 11px;
-    font-weight: 800;
-    color: var(--tech-primary);
-    margin-bottom: 6px;
-    text-transform: uppercase;
-    letter-spacing: .06em;
-  }
-
-  .dash-ticket-card {
-    display: grid;
-    gap: 10px;
-    padding: 13px 14px;
-    background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.03));
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
-  }
-
-  .dash-ticket-top {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .dash-ticket-name {
-    font-size: 15px;
-    font-weight: 800;
-    letter-spacing:0;
-  }
-
-  .dash-ticket-meta,
-  .dash-ticket-message {
-    color: var(--tech-muted);
-    font-size: 12px;
-    line-height: 1.5;
-  }
-
-  .dash-ticket-message {
-    padding: 10px 11px;
-    border-radius: 16px;
-    border: 1px solid var(--tech-border);
-    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02));
-  }
-
-  .dash-split-modal-actions .btn,
-  .dash-split-modal-actions form {
-    flex: 1 1 0;
-    margin: 0;
-  }
-
-  .dash-split-modal-actions .btn-link {
-    min-height: 52px;
-    font-weight: 800;
-  }
-
-  .dash-empty-cta {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    margin-top: 14px;
-  }
-
-  .dash-empty-cta .btn {
-    min-height: 46px;
-    border-radius: 16px;
-    font-weight: 800;
-  }
-
-  .dash-ticket-actions {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .dash-ticket-actions .btn,
-  .dash-ticket-actions a {
-    min-height: 44px;
-    border-radius: 15px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-size: 11px;
-    font-weight: 800;
-    padding: 8px 6px;
-  }
-
-  .dash-action-mini {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    line-height: 1;
-  }
-
-  .dash-action-mini i {
-    font-size: 14px;
-  }
-
-  .dash-action-mini small {
-    font-size: 9px;
-    font-weight: 800;
-    letter-spacing: .02em;
-  }
-
-  @media (max-width: 768px) {
-    .dash-task-card {
-      grid-template-columns: 1fr;
-    }
-
-    .dash-outage-meta {
-      grid-template-columns: 1fr;
-    }
-
-    .dash-task-actions {
-      justify-content: stretch;
-    }
-
-    .dash-task-actions form,
-    .dash-task-actions a,
-    .dash-task-actions button {
-      flex: 1 1 auto;
-    }
-
-    .dash-task-icon {
-      flex: 0 0 38px !important;
-    }
-  }
-
-  @media (max-width: 576px) {
-    html[data-theme="light"] .tech-hero-title,
-    html[data-theme="light"] .tech-command-title,
-    html[data-theme="light"] .dash-task-customer,
-    html[data-theme="light"] .dash-ticket-name,
-    html[data-theme="light"] .dash-section-title {
-      color: #102044 !important;
-    }
-
-    html[data-theme="light"] .tech-command-desc,
-    html[data-theme="light"] .dash-task-title,
-    html[data-theme="light"] .dash-task-address,
-    html[data-theme="light"] .dash-ticket-meta,
-    html[data-theme="light"] .dash-ticket-message {
-      color: #627391 !important;
-    }
-
-    html[data-theme="light"] .dash-outage-card {
-      background: #fff7f7;
-      border-color: rgba(248, 113, 113, .18);
-      box-shadow: 0 8px 18px rgba(248, 113, 113, .08);
-    }
-
-    html[data-theme="light"] .dash-outage-title {
-      color: #102044 !important;
-    }
-
-    .tech-hero-card {
-      padding: 0;
-      gap: 12px;
-      background: transparent;
-      border: 0;
-      box-shadow: none;
-      margin-bottom: 12px;
-    }
-
-    .tech-hero-card::after {
-      display: none;
-    }
-
-    .tech-hero-copy {
-      padding: 2px 2px 0;
-    }
-
-    .tech-hero-kicker,
-    .tech-hero-text {
-      display: none;
-    }
-
-    .tech-hero-title {
-      font-size: 17px;
-      letter-spacing:0;
-      margin: 0 0 4px;
-    }
-
-    .tech-hero-card {
-      padding: 0;
-      gap: 10px;
-    }
-
-    .tech-command-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-    }
-
-    .tech-command-card {
-      min-height: 86px;
-      padding: 11px 10px;
-      border-radius: 16px;
-      gap: 7px;
-      background: var(--tech-panel);
-      box-shadow: 0 10px 24px rgba(15, 23, 42, .08);
-    }
-
-    .tech-command-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: 12px;
-      font-size: 16px;
-    }
-
-    .tech-command-title {
-      font-size: 12.5px;
-    }
-
-    .tech-command-desc {
-      display: none;
-    }
-
-    .tech-command-count {
-      padding: 4px 7px;
-      font-size: 9px;
-    }
-
-    .stat-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 7px;
-      margin-bottom: 13px;
-    }
-
-    .stat-box {
-      padding: 9px 7px;
-      border-radius: 14px;
-      text-align: center;
-      box-shadow: 0 8px 18px rgba(15, 23, 42, .07);
-    }
-
-    .stat-box::after,
-    .stat-box .stat-icon {
-      display: none;
-    }
-
-    .stat-box .lbl {
-      margin-bottom: 5px;
-      font-size: 8px;
-      letter-spacing: .05em;
-      line-height: 1.2;
-    }
-
-    .stat-box .val {
-      font-size: 18px;
-    }
-
-    .dash-section-head {
-      margin-bottom: 8px;
-    }
-
-    .dash-section-title {
-      color: var(--tech-text);
-      font-size: 13px;
-      letter-spacing: 0;
-      text-transform: none;
-    }
-
-    .dash-section-link {
-      font-size: 11px;
-    }
-
-    .dash-task-card {
-      grid-template-columns: minmax(0, 1fr) auto;
-      padding: 10px 10px 10px 11px;
-      gap: 8px;
-      border-radius: 15px;
-      margin-bottom: 0;
-      box-shadow: 0 8px 18px rgba(15, 23, 42, .07);
-    }
-
-    .dash-task-list {
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-
-    .dash-task-row {
-      margin-bottom: 4px;
-      gap: 5px;
-    }
-
-    .dash-task-row .dash-task-pill {
-      display: none;
-    }
-
-    .dash-task-row .badge-status {
-      padding: 4px 7px;
-      font-size: 9px;
-    }
-
-    .dash-task-title {
-      font-size: 12px;
-      color: var(--tech-muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .dash-task-customer {
-      font-size: 13px;
-      font-weight: 900;
-      margin-bottom: 3px;
-    }
-
-    .dash-task-subline {
-      display: none;
-    }
-
-    .dash-task-address {
-      font-size: 10.5px;
-      margin-top: 4px;
-    }
-
-    .dash-task-actions {
-      align-self: center;
-      justify-content: center;
-      gap: 6px;
-      flex-direction: column;
-      flex-wrap: nowrap;
-    }
-
-    .dash-task-actions a.dash-task-icon:not(:first-child) {
-      display: none;
-    }
-
-    .dash-task-icon,
-    .dash-task-btn {
-      width: 36px;
-      height: 36px;
-      min-height: 36px;
-      padding: 0;
-      border-radius: 12px;
-      font-size: 0;
-    }
-
-    .dash-task-icon i,
-    .dash-task-btn i {
-      font-size: 15px;
-      margin: 0 !important;
-    }
-
-    .dash-task-actions form {
-      margin: 0;
-      flex: 0 0 auto;
-    }
-
-    .dash-outage-list {
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-
-    .dash-outage-card {
-      padding: 11px;
-      border-radius: 15px;
-    }
-
-    .dash-outage-title {
-      font-size: 13px;
-    }
-
-    .dash-outage-copy,
-    .dash-outage-meta {
-      display: none;
-    }
-
-    .dash-outage-badge {
-      padding: 5px 8px;
-      font-size: 10px;
-    }
-
-    .dash-task-detail-grid {
-      grid-template-columns: 1fr;
-      gap: 8px;
-    }
-
-    .dash-ticket-card {
-      gap: 8px;
-      padding: 10px 11px;
-      border-radius: 15px;
-    }
-
-    .dash-ticket-name {
-      font-size: 13px;
-    }
-
-    .dash-ticket-meta,
-    .dash-ticket-message {
-      font-size: 11px;
-    }
-
-    .dash-ticket-message {
-      padding: 8px 9px;
-      border-radius: 12px;
-    }
-
-    .dash-ticket-actions {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 6px;
-    }
-
-    .dash-empty-cta {
-      grid-template-columns: 1fr;
-    }
-  }
-</style>
-
-<div class="t-card tech-hero-card">
-  <div class="tech-hero-copy">
-    <span class="tech-hero-kicker"><i class="bi bi-lightning-charge"></i>Kerja lapangan</span>
-    <div class="tech-hero-title">Halo, <%= techName %></div>
-    <div class="tech-hero-text">Buka aksi utama tanpa banyak pindah halaman.</div>
-  </div>
-  <div class="tech-command-grid">
-    <a href="/tech/customers/new" class="tech-command-card">
-      <span class="tech-command-icon"><i class="bi bi-person-plus"></i></span>
-      <span class="tech-command-title">Tambah Pelanggan</span>
-      <span class="tech-command-desc">Input calon pelanggan baru.</span>
-    </a>
-    <a href="/tech/tasks" class="tech-command-card">
-      <span class="tech-command-icon"><i class="bi bi-clipboard2-check"></i></span>
-      <span class="tech-command-title">Tugas Hari Ini</span>
-      <span class="tech-command-desc">Pekerjaan aktif dan jadwal.</span>
-      <span class="tech-command-count"><i class="bi bi-list-check"></i> <%= activeTaskPreview.length %> tugas</span>
-    </a>
-    <a href="/tech/pool" class="tech-command-card">
-      <span class="tech-command-icon"><i class="bi bi-broadcast-pin"></i></span>
-      <span class="tech-command-title">Gangguan</span>
-      <span class="tech-command-desc">Tiket baru yang belum ditangani.</span>
-      <span class="tech-command-count"><i class="bi bi-bell"></i> <%= todayTicketCount %> tiket</span>
-    </a>
-    <a href="/tech/history" class="tech-command-card">
-      <span class="tech-command-icon"><i class="bi bi-clock-history"></i></span>
-      <span class="tech-command-title">Riwayat</span>
-      <span class="tech-command-desc">Pekerjaan yang sudah selesai.</span>
-    </a>
-  </div>
+<div class="tech-welcome">
+  <h2>Halo, <%= String(techName || 'Teknisi').trim().split(/\s+/)[0] %></h2>
+  <p>Pekerjaan lapangan Anda dalam satu tempat.</p>
 </div>
 
-<div class="stat-grid">
-  <div class="stat-box">
+<div class="stat-grid tech-summary-band">
+  <div class="stat-box stat-box--assigned">
     <span class="stat-icon"><i class="bi bi-clipboard2-check"></i></span>
-    <div class="lbl">Job Ditugaskan</div>
+    <div class="lbl">Ditugaskan</div>
     <div class="val text-primary"><%= stats.taskAssigned || 0 %></div>
   </div>
-  <div class="stat-box">
-    <span class="stat-icon" style="color:var(--tech-warning)"><i class="bi bi-tools"></i></span>
-    <div class="lbl"><%= t('tech.dashboard.in_progress', 'Sedang Dikerjakan') %></div>
-    <div class="val text-warning"><%= stats.inProgress %></div>
+  <div class="stat-box stat-box--progress">
+    <span class="stat-icon stat-icon--warning"><i class="bi bi-tools"></i></span>
+    <div class="lbl">Dikerjakan</div>
+    <div class="val text-warning"><%= Number(stats.taskInProgress || 0) %></div>
   </div>
-  <div class="stat-box">
-    <span class="stat-icon" style="color:var(--tech-success)"><i class="bi bi-check2-circle"></i></span>
-    <div class="lbl"><%= t('tech.dashboard.resolved_today', 'Selesai Hari Ini') %></div>
-    <div class="val text-success"><%= stats.resolved %></div>
+  <div class="stat-box stat-box--due">
+    <span class="stat-icon stat-icon--danger"><i class="bi bi-alarm"></i></span>
+    <div class="lbl">Jadwal Hari Ini</div>
+    <div class="val text-danger"><%= Number(stats.taskScheduledToday || stats.taskDueToday || 0) %></div>
   </div>
-  <div class="stat-box">
-    <span class="stat-icon" style="color:var(--tech-danger)"><i class="bi bi-alarm"></i></span>
-    <div class="lbl">Deadline Hari Ini</div>
-    <div class="val text-danger"><%= stats.taskDueToday || 0 %></div>
+  <div class="stat-box stat-box--done">
+    <span class="stat-icon stat-icon--success"><i class="bi bi-check2-circle"></i></span>
+    <div class="lbl">Selesai Bulan Ini</div>
+    <div class="val text-success"><%= Number(stats.taskDoneThisMonth || 0) %></div>
   </div>
 </div>
 
+<% if (outageIncidents.length > 0) { %>
+<details class="tech-outage-notice">
+<summary>Gangguan massal aktif · <%= outageIncidents.length %> area — lihat dampak</summary>
 <div class="dash-section-head">
   <h6 class="dash-section-title">
     <i class="bi bi-broadcast-pin me-1"></i> Gangguan Massal Aktif (<%= outageIncidents.length %>)
   </h6>
-  <a href="/tech/api/outages" class="dash-section-link" target="_blank" rel="noopener">Lihat API</a>
+  <a href="/tech/monitoring" class="dash-section-link">Monitoring ONU</a>
 </div>
 
-<% if (outageIncidents.length === 0) { %>
-  <div class="text-center py-4">
-    <i class="bi bi-broadcast-pin text-primary" style="font-size: 34px;"></i>
-    <p class="text-secondary mt-2 small">Belum ada area gangguan massal aktif. Sistem hanya menghitung pelanggan aktif, bukan isolir atau nonaktif.</p>
-  </div>
-<% } else { %>
   <div class="dash-outage-list">
     <% outageIncidents.forEach((outage) => { %>
       <div class="dash-outage-card">
@@ -898,24 +123,25 @@
           </div>
           <div class="dash-outage-meta-box">
             <label>Sejak</label>
-            <strong><%= outage.detectedAt ? new Date(outage.detectedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-' %></strong>
+            <strong><%= formatCompletedDate(outage.detectedAt) %> WIB</strong>
           </div>
         </div>
       </div>
     <% }) %>
   </div>
+</details>
 <% } %>
 
 <div class="dash-section-head">
   <h6 class="dash-section-title">
-    <i class="bi bi-clipboard-check me-1"></i> Prioritas Hari Ini
+    Pekerjaan Anda
   </h6>
-  <a href="/tech/tasks" class="dash-section-link">Lihat semua</a>
+  <a href="/tech/tasks" class="dash-section-link">Semua tugas <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
 </div>
 
 <% if (activeTaskPreview.length === 0) { %>
   <div class="text-center py-4">
-    <i class="bi bi-clipboard-check text-primary" style="font-size: 34px;"></i>
+    <i class="bi bi-clipboard-check tech-empty-icon"></i>
     <p class="text-secondary mt-2 small">Belum ada pekerjaan aktif saat ini.</p>
     <div class="dash-empty-cta">
       <a href="/tech/pool" class="btn btn-primary"><i class="bi bi-broadcast-pin me-2"></i>Ambil Tiket Baru</a>
@@ -925,17 +151,21 @@
 <% } else { %>
   <div class="dash-task-list">
     <% activeTaskPreview.forEach((task) => { %>
-      <% const taskStatusKey = task.status === 'done' ? 'resolved' : task.status === 'in_progress' ? 'in_progress' : 'open'; %>
+      <% const existingEvidenceCount = Number(task.evidence_count || 0); %>
+      <% const taskIsOverdue = ['assigned','en_route','in_progress','waiting_customer'].includes(task.status) && task.due_date && String(task.due_date).slice(0, 10) < jakartaToday; %>
+        <% const taskStatusKey = task.status === 'done' ? 'resolved' : task.status === 'waiting_customer' ? 'in_progress' : ['en_route','in_progress'].includes(task.status) ? task.status : 'open'; %>
       <% const customerName = task.customer_name || task.linked_customer_name || 'Pelanggan umum'; %>
       <% const customerPhone = task.customer_phone || task.linked_customer_phone || ''; %>
       <% const shortLocation = task.customer_address || task.location_note || 'Lokasi menyusul'; %>
-      <% const routeHref = buildRouteHref(task.customer_address || task.location_note || customerName); %>
+      <% const routeHref = buildRouteHref(task.customer_lat, task.customer_lng, task.customer_address || task.location_note || ''); %>
       <div class="t-card dash-task-card">
         <div class="dash-task-main">
           <div class="dash-task-row">
             <span class="badge-status badge-<%= taskStatusKey %>"><%= taskStatusMap[task.status] || task.status %></span>
             <span class="dash-task-pill"><i class="bi bi-tags"></i><%= taskTypeMap[task.task_type] || task.task_type %></span>
             <span class="dash-task-pill"><i class="bi bi-flag"></i><%= taskPriorityMap[task.priority] || task.priority %></span>
+            <% if (taskIsOverdue) { %><span class="dash-task-pill" style="color:var(--danger)"><i class="bi bi-exclamation-triangle"></i><strong>Terlambat</strong></span><% } %>
+            <% if (Number(task.schedule_conflict_count || 0) > 0) { %><span class="dash-task-pill" style="color:var(--danger)"><i class="bi bi-calendar-x"></i><strong>Jadwal bentrok</strong></span><% } %>
           </div>
           <div class="dash-task-title"><%= task.title %></div>
           <div class="dash-task-customer"><%= customerName %></div>
@@ -948,41 +178,51 @@
 
         <div class="dash-task-actions">
           <button type="button" class="dash-task-icon" data-bs-toggle="modal" data-bs-target="#dashTaskDetailModal<%= task.id %>" title="Lihat detail">
-            <i class="bi bi-eye"></i>
+            <i class="bi bi-eye" aria-hidden="true"></i><span>Detail</span>
           </button>
           <% if (customerPhone) { %>
             <a href="<%= buildWhatsAppLink(customerPhone) %>" class="dash-task-icon" title="Chat WhatsApp">
-              <i class="bi bi-whatsapp"></i>
+              <i class="bi bi-whatsapp" aria-hidden="true"></i><span>WhatsApp</span>
             </a>
           <% } %>
           <% if (routeHref) { %>
             <a href="<%= routeHref %>" target="_blank" rel="noopener" class="dash-task-icon" title="Buka rute">
-              <i class="bi bi-sign-turn-right"></i>
+              <i class="bi bi-sign-turn-right" aria-hidden="true"></i><span>Rute</span>
             </a>
           <% } %>
-          <% if (task.status === 'assigned') { %>
+          <% if (task.status === 'assigned' && !task.acknowledged_at) { %>
+            <form method="POST" action="/tech/tasks/<%= task.id %>/acknowledge">
+              <button type="submit" class="btn btn-primary"><i class="bi bi-hand-thumbs-up"></i> Terima tugas</button>
+            </form>
+          <% } else if (task.status === 'assigned') { %>
+            <form method="POST" action="/tech/tasks/<%= task.id %>/depart">
+              <button type="submit" class="btn btn-primary"><i class="bi bi-sign-turn-right"></i> Berangkat</button>
+            </form>
+          <% } else if (task.status === 'en_route') { %>
             <form method="POST" action="/tech/tasks/<%= task.id %>/start">
-              <button type="submit" class="btn btn-primary dash-task-btn"><i class="bi bi-play-circle"></i> Mulai</button>
+              <button type="submit" class="btn btn-primary"><i class="bi bi-tools"></i> Mulai</button>
             </form>
           <% } else if (task.status === 'in_progress') { %>
-            <button type="button" class="btn btn-success dash-task-btn" data-bs-toggle="modal" data-bs-target="#dashCompleteTaskModal<%= task.id %>">
-              <i class="bi bi-check-circle"></i> Selesai
+            <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#dashCompleteTaskModal<%= task.id %>">
+              <i class="bi bi-check-circle"></i> Kirim hasil
             </button>
+          <% } else if (task.status === 'waiting_customer') { %>
+            <a href="/tech/tasks?status=waiting_customer" class="btn btn-outline-primary"><i class="bi bi-hourglass-split"></i> Menunggu</a>
           <% } else { %>
-            <a href="/tech/tasks" class="btn btn-outline-success dash-task-btn"><i class="bi bi-list-check"></i> Riwayat</a>
+            <a href="/tech/tasks" class="btn btn-outline-success"><i class="bi bi-list-check"></i> Riwayat</a>
           <% } %>
         </div>
       </div>
 
-      <div class="modal fade" id="dashTaskDetailModal<%= task.id %>" tabindex="-1" aria-hidden="true">
+      <div class="modal fade tech-modal-card" id="dashTaskDetailModal<%= task.id %>" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-          <div class="modal-content tech-modal-card">
+          <div class="modal-content">
             <div class="modal-header">
               <div>
                 <div class="small text-secondary mb-1"><%= taskTypeMap[task.task_type] || task.task_type %> / <%= taskStatusMap[task.status] || task.status %></div>
                 <h6 class="modal-title mb-0"><%= task.title %></h6>
               </div>
-              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup detail"></button>
             </div>
             <div class="modal-body">
               <div class="dash-task-detail-grid">
@@ -1016,7 +256,7 @@
                 <div class="dash-task-block-title">Alamat / Lokasi</div>
                 <div class="dash-task-detail-value"><%= task.customer_address || '-' %></div>
                 <% if (task.location_note) { %>
-                  <div class="dash-task-detail-value" style="margin-top:8px;color:var(--tech-muted)"><strong style="color:var(--tech-text)">Patokan:</strong> <%= task.location_note %></div>
+                  <div class="dash-task-detail-value dash-task-detail-note"><strong>Patokan:</strong> <%= task.location_note %></div>
                 <% } %>
               </div>
 
@@ -1028,7 +268,7 @@
               <% if (task.task_type === 'install' && (Number(task.create_pppoe_secret || 0) || task.pppoe_username || task.normal_pppoe_profile)) { %>
                 <div class="dash-task-block">
                   <div class="dash-task-block-title">Akun Internet</div>
-                  <div class="dash-task-detail-grid" style="margin-bottom:0">
+                  <div class="dash-task-detail-grid dash-task-detail-grid--flush">
                     <div class="dash-task-detail-cell">
                       <span class="dash-task-detail-label">Mode Secret Baru</span>
                       <div class="dash-task-detail-value"><%= Number(task.create_pppoe_secret || 0) ? 'Ya' : 'Tidak' %></div>
@@ -1050,8 +290,8 @@
               <% } %>
 
               <% if (task.completion_note) { %>
-                <div class="dash-task-block" style="margin-bottom:0">
-                  <div class="dash-task-block-title" style="color:var(--tech-success)">Catatan Selesai</div>
+                <div class="dash-task-block dash-task-block--flush">
+                  <div class="dash-task-block-title dash-task-block-title--success">Catatan Selesai</div>
                   <div class="dash-task-detail-value"><%= task.completion_note %></div>
                 </div>
               <% } %>
@@ -1067,21 +307,26 @@
       </div>
 
       <% if (task.status === 'in_progress') { %>
-        <div class="modal fade" id="dashCompleteTaskModal<%= task.id %>" tabindex="-1" aria-hidden="true">
+        <% const taskEvidenceRequired = ['install', 'repair', 'maintenance', 'relocation'].includes(String(task.task_type || '')); %>
+        <div class="modal fade tech-modal-card" id="dashCompleteTaskModal<%= task.id %>" tabindex="-1" aria-hidden="true">
           <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content tech-modal-card">
+            <div class="modal-content">
               <div class="modal-header">
                 <h6 class="modal-title mb-0">Selesaikan Job</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup form"></button>
               </div>
-              <form method="POST" action="/tech/tasks/<%= task.id %>/complete">
+              <form method="POST" action="/tech/tasks/<%= task.id %>/complete" enctype="multipart/form-data">
                 <div class="modal-body">
-                  <label class="form-label text-secondary small">Catatan Penyelesaian</label>
-                  <textarea class="form-control tech-textarea" name="completion_note" rows="3" placeholder="Contoh: pemasangan selesai, ONU normal, pelanggan sudah online"></textarea>
+                  <label class="form-label text-secondary small" for="dash-completion-note-<%= task.id %>">Catatan Penyelesaian</label>
+                  <textarea id="dash-completion-note-<%= task.id %>" class="form-control tech-textarea" name="completion_note" rows="3" required placeholder="Contoh: pemasangan selesai, ONU normal, pelanggan sudah online"></textarea>
+                  <label class="form-label text-secondary small mt-3" for="dash-task-evidence-<%= task.id %>">Foto Bukti <span class="fw-normal">(<%= taskEvidenceRequired ? 'Wajib' : 'Opsional' %>)</span></label>
+                  <input id="dash-task-evidence-<%= task.id %>" class="form-control tech-field" type="file" name="evidence" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple data-tech-evidence-input data-tech-evidence-status="#dash-task-evidence-status-<%= task.id %>" data-tech-evidence-upload-url="/tech/tasks/<%= task.id %>/evidence" data-max-files="5">
+                  <div id="dash-task-evidence-status-<%= task.id %>" class="tech-evidence-status" aria-live="polite"><i class="bi bi-camera"></i><span><%= existingEvidenceCount > 0 ? `${existingEvidenceCount} foto sudah tersimpan. Anda boleh menambah foto.` : (taskEvidenceRequired ? 'Unggah minimal satu foto sebelum mengirim hasil pekerjaan.' : 'Foto opsional untuk jenis pekerjaan ini.') %></span></div>
+                  <div class="field-hint">Maksimal 5 foto JPG, PNG, atau WebP. Foto kamera sampai 12 MB diterima dan disimpan maksimal 500 KB.</div>
                 </div>
                 <div class="modal-footer">
                   <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
-                  <button type="submit" class="btn btn-success btn-sm">Simpan Selesai</button>
+                  <button type="submit" class="btn btn-success btn-sm"><%= task.ticket_id ? 'Kirim Hasil' : 'Simpan Selesai' %></button>
                 </div>
               </form>
             </div>
@@ -1092,89 +337,65 @@
   </div>
 <% } %>
 
-<h6 class="mb-3 text-secondary fw-bold text-uppercase" style="font-size: 13px; letter-spacing: 1px;">
-  <i class="bi bi-headset me-1"></i> Tiket Keluhan Aktif (<%= tickets.length %>)
-</h6>
+<%- include('partials/dashboard_tickets', { buildRouteHref, taskStatusMap }) %>
 
-<% if (tickets.length === 0) { %>
-  <div class="text-center py-5">
-    <i class="bi bi-check2-circle text-success" style="font-size: 40px;"></i>
-    <p class="text-secondary mt-2 small">Tidak ada tiket keluhan aktif saat ini.<br>Silakan cek tab "Tiket Baru" jika ada gangguan pelanggan yang belum ditangani.</p>
+<section class="tech-field-tools" aria-labelledby="field-tools-title">
+  <h2 id="field-tools-title">Alat lapangan</h2>
+  <div class="tech-field-tool-links">
+    <a href="/tech/customers"><%- include('partials/icon', { iconName: 'people' }) %>Pelanggan<%- include('partials/icon', { iconName: 'chevron' }) %></a>
+    <a href="/tech/monitoring"><%- include('partials/icon', { iconName: 'monitor' }) %>Monitoring ONU<%- include('partials/icon', { iconName: 'chevron' }) %></a>
+    <a href="/tech/map"><%- include('partials/icon', { iconName: 'map' }) %>Peta jaringan<%- include('partials/icon', { iconName: 'chevron' }) %></a>
+    <a href="/tech/pool"><%- include('partials/icon', { iconName: 'tasks' }) %>Tiket baru (<%= Number(stats.open || 0) %>)<%- include('partials/icon', { iconName: 'chevron' }) %></a>
+  </div>
+</section>
+
+<a href="/tech/payroll" class="t-card tech-payroll-card">
+  <div>
+    <div>Estimasi upah disetujui</div>
+    <div class="tech-payroll-value">Rp<%= Number(payrollCard.approvedEstimate || 0).toLocaleString('id-ID') %></div>
+    <div class="tech-payroll-meta"><%= Number(payrollCard.pendingCount || 0) %> pekerjaan menunggu persetujuan admin</div>
+  </div>
+  <span class="tech-payroll-arrow">Lihat upah <i class="bi bi-chevron-right" aria-hidden="true"></i></span>
+</a>
+
+<div class="dash-section-head dash-section-head--history">
+  <div>
+    <h6 class="dash-section-title"><i class="bi bi-clock-history me-1"></i> Pekerjaan Selesai Terbaru</h6>
+    <div class="dash-section-caption">Diurutkan berdasarkan waktu penyelesaian.</div>
+  </div>
+  <a href="/tech/history" class="dash-section-link">Lihat riwayat</a>
+</div>
+
+<% if (recentWorkList.length === 0) { %>
+  <div class="t-card dash-compact-empty">
+    <span class="dash-compact-empty-icon"><i class="bi bi-check2-circle"></i></span>
+    <div>
+      <strong>Belum ada pekerjaan selesai</strong>
+      <span>Riwayat akan muncul setelah job atau tiket diselesaikan.</span>
+    </div>
   </div>
 <% } else { %>
-  <% tickets.forEach(ticket => { %>
-    <% const ticketRouteHref = buildRouteHref(ticket.customer_address || ticket.customer_name || ''); %>
-    <div class="t-card dash-ticket-card">
-      <div class="dash-ticket-top">
-        <span class="badge-status badge-<%= ticket.status %>">
-          <% let statusLabel = ticket.status; if (ticket.status === 'open') statusLabel = t('tech.ticket.open', 'Belum Ditangani'); if (ticket.status === 'in_progress') statusLabel = t('tech.ticket.in_progress', 'Sedang Dikerjakan'); if (ticket.status === 'resolved') statusLabel = t('tech.ticket.resolved', 'Selesai'); %>
-          <% if(ticket.status === 'in_progress') { %> <i class="bi bi-tools"></i> <%= statusLabel %> <% } else { %> <%= statusLabel %> <% } %>
+  <div class="dash-history-list">
+    <% recentWorkList.slice(0, 5).forEach((work) => { %>
+      <a class="t-card dash-history-card" href="<%= work.detail_url || '/tech/history' %>">
+        <span class="dash-history-icon dash-history-icon--<%= work.kind === 'ticket' ? 'ticket' : 'task' %>">
+          <i class="bi bi-<%= work.kind === 'ticket' ? 'headset' : 'wrench-adjustable-circle' %>"></i>
         </span>
-        <span class="text-secondary" style="font-size: 11px;"><%= new Date(ticket.created_at).toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'}) %></span>
-      </div>
-
-      <div class="dash-ticket-name"><%= ticket.customer_name %></div>
-      <div class="dash-ticket-meta">
-        <i class="bi bi-geo-alt-fill me-1"></i><%= ticket.customer_address || t('tech.ticket.no_address', 'Tidak ada alamat') %><br>
-        <i class="bi bi-telephone-fill me-1"></i><a href="<%= buildWhatsAppLink(ticket.customer_phone) %>" class="text-decoration-none text-info"><%= ticket.customer_phone || '-' %></a>
-      </div>
-
-      <div class="dash-ticket-message">
-        <div class="fw-semibold text-primary"><%= ticket.subject %></div>
-        <div><%= ticket.message %></div>
-      </div>
-      <div class="dash-ticket-actions">
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#resolveModal<%= ticket.id %>" title="Selesai">
-          <span class="dash-action-mini"><i class="bi bi-check-circle-fill"></i><small>Selesai</small></span>
-        </button>
-        <% if (ticket.customer_phone) { %>
-          <a class="btn btn-outline-success" href="<%= buildWhatsAppLink(ticket.customer_phone) %>" title="WhatsApp">
-            <span class="dash-action-mini"><i class="bi bi-whatsapp"></i><small>WA</small></span>
-          </a>
-        <% } else { %>
-          <button type="button" class="btn btn-outline-secondary" disabled title="WhatsApp">
-            <span class="dash-action-mini"><i class="bi bi-whatsapp"></i><small>WA</small></span>
-          </button>
-        <% } %>
-        <% if (ticketRouteHref) { %>
-          <a class="btn btn-outline-info" href="<%= ticketRouteHref %>" target="_blank" rel="noopener" title="Rute">
-            <span class="dash-action-mini"><i class="bi bi-sign-turn-right"></i><small>Rute</small></span>
-          </a>
-        <% } else { %>
-          <button type="button" class="btn btn-outline-secondary" disabled title="Rute">
-            <span class="dash-action-mini"><i class="bi bi-sign-turn-right"></i><small>Rute</small></span>
-          </button>
-        <% } %>
-        <a class="btn btn-outline-primary" href="/tech/pool" title="Lihat">
-          <span class="dash-action-mini"><i class="bi bi-eye"></i><small>Detail</small></span>
-        </a>
-      </div>
-
-      <!-- Modal Selesai -->
-      <div class="modal fade" id="resolveModal<%= ticket.id %>" tabindex="-1">
-        <div class="modal-dialog modal-dialog-centered">
-          <div class="modal-content tech-modal-card">
-            <div class="modal-header">
-              <h6 class="modal-title"><%= t('tech.ticket.resolve_title', 'Selesaikan Tugas') %></h6>
-              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body text-center py-4">
-              <i class="bi bi-check-circle-fill text-success" style="font-size: 40px;"></i>
-              <p class="mt-3 mb-0" style="font-size: 14px;"><%= t('tech.ticket.resolve_confirm_prefix', 'Apakah Anda yakin tugas untuk keluhan') %> <b>"<%= ticket.subject %>"</b> pelanggan <b><%= ticket.customer_name %></b> <%= t('tech.ticket.resolve_confirm_suffix', 'sudah selesai dikerjakan?') %></p>
-            </div>
-            <div class="modal-footer flex-nowrap p-0 dash-split-modal-actions">
-              <button type="button" class="btn btn-link text-secondary text-decoration-none col-6 m-0" style="border-right:1px solid var(--tech-border)" data-bs-dismiss="modal"><%= t('tech.ticket.cancel', 'Batal') %></button>
-              <form method="POST" action="/tech/tickets/<%= ticket.id %>/update" class="col-6 m-0">
-                <input type="hidden" name="status" value="resolved">
-                <button type="submit" class="btn btn-link text-success text-decoration-none fw-bold w-100 m-0"><%= t('tech.ticket.yes_resolved', 'Ya, Selesai') %></button>
-              </form>
-            </div>
-          </div>
-        </div>
-      </div>
-
-    </div>
-  <% }) %>
+        <span class="dash-history-copy">
+          <span class="dash-history-eyebrow"><%= work.kind === 'ticket' ? 'Tiket pelanggan' : (taskTypeMap[work.work_type] || 'Job lapangan') %></span>
+          <strong><%= work.title || 'Pekerjaan selesai' %></strong>
+          <span><%= work.customer_name || 'Pelanggan umum' %></span>
+        </span>
+        <span class="dash-history-meta">
+          <time datetime="<%= work.completed_at || '' %>"><%= formatCompletedDate(work.completed_at) %></time>
+          <% if (Number(work.evidence_count || 0) > 0) { %>
+            <small><i class="bi bi-images"></i> <%= Number(work.evidence_count || 0) %> foto</small>
+          <% } %>
+        </span>
+        <i class="bi bi-chevron-right dash-history-chevron"></i>
+      </a>
+    <% }) %>
+  </div>
 <% } %>
 
 <%- include('partials/bottom_nav') %>

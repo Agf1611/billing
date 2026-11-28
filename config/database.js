@@ -87,6 +87,7 @@ db.exec(`
     name TEXT NOT NULL,
     phone TEXT DEFAULT '',
     area TEXT DEFAULT '',
+    avatar_url TEXT DEFAULT '',
     is_active INTEGER DEFAULT 1,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
@@ -303,6 +304,52 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
+  CREATE TABLE IF NOT EXISTS isp_uplinks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT '',
+    router_id INTEGER REFERENCES routers(id) ON DELETE SET NULL,
+    role TEXT NOT NULL DEFAULT 'primary',
+    interface_name TEXT NOT NULL DEFAULT '',
+    routing_table TEXT NOT NULL DEFAULT '',
+    probe_targets_json TEXT NOT NULL DEFAULT '["1.1.1.1","8.8.8.8","9.9.9.9"]',
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    notify_admin INTEGER NOT NULL DEFAULT 1,
+    notify_customers INTEGER NOT NULL DEFAULT 0,
+    failover_enabled INTEGER NOT NULL DEFAULT 0,
+    failover_uplink_id INTEGER REFERENCES isp_uplinks(id) ON DELETE SET NULL,
+    current_status TEXT NOT NULL DEFAULT 'unknown',
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    consecutive_successes INTEGER NOT NULL DEFAULT 0,
+    first_failure_at DATETIME,
+    last_checked_at DATETIME,
+    last_up_at DATETIME,
+    last_down_at DATETIME,
+    last_latency_ms REAL,
+    last_error TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS isp_outage_incidents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uplink_id INTEGER NOT NULL REFERENCES isp_uplinks(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'open',
+    started_at DATETIME NOT NULL,
+    confirmed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    recovered_at DATETIME,
+    duration_seconds INTEGER NOT NULL DEFAULT 0,
+    failed_targets_json TEXT NOT NULL DEFAULT '[]',
+    last_error TEXT NOT NULL DEFAULT '',
+    failover_status TEXT NOT NULL DEFAULT 'not_configured',
+    failover_uplink_id INTEGER REFERENCES isp_uplinks(id) ON DELETE SET NULL,
+    affected_customer_count INTEGER NOT NULL DEFAULT 0,
+    admin_notified_at DATETIME,
+    customers_notified_at DATETIME,
+    recovery_notified_at DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
   CREATE TABLE IF NOT EXISTS customer_portal_notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
@@ -416,6 +463,7 @@ db.exec(`
     profile_name TEXT NOT NULL,
     validity TEXT DEFAULT '',
     price INTEGER NOT NULL DEFAULT 0,
+    buyer_name TEXT DEFAULT '',
     buyer_phone TEXT NOT NULL,
     status TEXT DEFAULT 'pending',
     paid_at DATETIME,
@@ -426,7 +474,11 @@ db.exec(`
     wa_sent INTEGER NOT NULL DEFAULT 0,
     wa_sent_at DATETIME,
     wa_error TEXT DEFAULT '',
+    payment_wa_sent INTEGER NOT NULL DEFAULT 0,
+    payment_wa_sent_at DATETIME,
+    payment_wa_error TEXT DEFAULT '',
     payment_gateway TEXT DEFAULT '',
+    payment_method TEXT DEFAULT '',
     payment_order_id TEXT DEFAULT '',
     payment_link TEXT DEFAULT '',
     payment_reference TEXT DEFAULT '',
@@ -600,6 +652,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_mass_outage_detected ON mass_outage_incidents(detected_at);
   CREATE INDEX IF NOT EXISTS idx_mass_outage_zone_status ON mass_outage_incidents(zone_key, status);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_mass_outage_open_unique ON mass_outage_incidents(router_key, zone_key) WHERE status = 'open';
+  CREATE INDEX IF NOT EXISTS idx_isp_uplinks_router ON isp_uplinks(router_id, is_enabled);
+  CREATE INDEX IF NOT EXISTS idx_isp_outage_uplink_started ON isp_outage_incidents(uplink_id, started_at DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_isp_outage_open_unique ON isp_outage_incidents(uplink_id) WHERE status = 'open';
 
   CREATE INDEX IF NOT EXISTS idx_webhook_payment_notifs_created ON webhook_payment_notifs(created_at);
   CREATE INDEX IF NOT EXISTS idx_webhook_payment_notifs_service ON webhook_payment_notifs(service);
@@ -781,6 +836,21 @@ try { db.exec("ALTER TABLE tickets ADD COLUMN last_message_at DATETIME"); } catc
 try { db.exec("ALTER TABLE tickets ADD COLUMN last_admin_reply_at DATETIME"); } catch (e) {}
 try { db.exec("ALTER TABLE tickets ADD COLUMN last_customer_reply_at DATETIME"); } catch (e) {}
 try { db.exec("ALTER TABLE tickets ADD COLUMN closed_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN category TEXT NOT NULL DEFAULT 'other'"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN priority TEXT NOT NULL DEFAULT 'normal'"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN response_due_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN resolution_due_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN first_response_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN assigned_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN waiting_customer_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN reopened_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN resolution_note TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN customer_rating INTEGER"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN customer_feedback TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN archived_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN archived_by_name TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN response_breach_notified_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE tickets ADD COLUMN resolution_breach_notified_at DATETIME"); } catch (e) {}
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket_id ON ticket_messages(ticket_id, id)"); } catch (e) {}
 try { db.exec("ALTER TABLE ticket_messages ADD COLUMN telegram_chat_id TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_ticket_messages_telegram_message_id ON ticket_messages(telegram_message_id)"); } catch (e) {}
@@ -788,7 +858,14 @@ try { db.exec("CREATE INDEX IF NOT EXISTS idx_ticket_messages_telegram_chat_mess
 try { db.exec("CREATE TABLE IF NOT EXISTS ticket_telegram_links (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, telegram_chat_id TEXT NOT NULL, telegram_message_id TEXT NOT NULL, purpose TEXT DEFAULT 'ticket', created_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(telegram_chat_id, telegram_message_id))"); } catch (e) {}
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_ticket_telegram_links_lookup ON ticket_telegram_links(telegram_chat_id, telegram_message_id)"); } catch (e) {}
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_tickets_customer_status ON tickets(customer_id, status)"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_tickets_queue ON tickets(archived_at, status, priority, response_due_at, resolution_due_at)"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_tickets_technician_status ON tickets(technician_id, status)"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN payment_method TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE public_voucher_orders ADD COLUMN payment_method TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE public_voucher_orders ADD COLUMN buyer_name TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE public_voucher_orders ADD COLUMN payment_wa_sent INTEGER NOT NULL DEFAULT 0"); } catch (e) {}
+try { db.exec("ALTER TABLE public_voucher_orders ADD COLUMN payment_wa_sent_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE public_voucher_orders ADD COLUMN payment_wa_error TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN payment_order_id TEXT"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN payment_link TEXT"); } catch (e) {}
 try { db.exec("ALTER TABLE invoices ADD COLUMN payment_reference TEXT"); } catch (e) {}
@@ -832,6 +909,13 @@ try { db.exec("ALTER TABLE olts ADD COLUMN enable_password TEXT"); } catch (e) {
 try { db.exec("CREATE TABLE IF NOT EXISTS olt_vlan_push_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, olt_id INTEGER REFERENCES olts(id) ON DELETE SET NULL, onu_index TEXT DEFAULT '', onu_name TEXT DEFAULT '', vlan INTEGER NOT NULL DEFAULT 0, vlan_mode TEXT DEFAULT 'tag', lan_ports TEXT DEFAULT '', ssid_ports TEXT DEFAULT '', dry_run INTEGER NOT NULL DEFAULT 1, commands TEXT DEFAULT '', output TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', error TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at DATETIME DEFAULT CURRENT_TIMESTAMP)"); } catch (e) {}
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_olt_vlan_push_logs_olt_created ON olt_vlan_push_logs(olt_id, created_at)"); } catch (e) {}
 try { db.exec("ALTER TABLE routers ADD COLUMN os_mode TEXT DEFAULT 'auto'"); } catch (e) {}
+try { db.exec("ALTER TABLE routers ADD COLUMN wg_enabled INTEGER NOT NULL DEFAULT 0"); } catch (e) {}
+try { db.exec("ALTER TABLE routers ADD COLUMN wg_tunnel_ip TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE routers ADD COLUMN wg_public_key TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE routers ADD COLUMN wg_listen_port INTEGER NOT NULL DEFAULT 51821"); } catch (e) {}
+try { db.exec("ALTER TABLE routers ADD COLUMN wg_allowed_ips TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE routers ADD COLUMN wg_last_applied_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE routers ADD COLUMN wg_last_error TEXT DEFAULT ''"); } catch (e) {}
 
 try { db.exec("ALTER TABLE voucher_batches ADD COLUMN updated_at DATETIME DEFAULT CURRENT_TIMESTAMP"); } catch (e) {}
 try { db.exec("ALTER TABLE vouchers ADD COLUMN last_seen_comment TEXT DEFAULT ''"); } catch (e) {}
@@ -917,6 +1001,13 @@ try { db.exec("ALTER TABLE customers ADD COLUMN normal_pppoe_profile TEXT DEFAUL
 try { db.exec("ALTER TABLE customers ADD COLUMN promo_cycles_used INTEGER DEFAULT 0"); } catch (e) {}
 try { db.exec("ALTER TABLE customers ADD COLUMN portal_notifications_seen_at DATETIME"); } catch (e) {}
 try { db.exec("ALTER TABLE customers ADD COLUMN updated_at DATETIME"); } catch (e) {}
+// Penahan isolir untuk pelanggan yang diberi kelonggaran pembayaran oleh admin.
+try { db.exec("ALTER TABLE customers ADD COLUMN isolation_hold_mode TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE customers ADD COLUMN isolation_hold_until DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE customers ADD COLUMN isolation_hold_reason TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE customers ADD COLUMN isolation_hold_created_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE customers ADD COLUMN isolation_hold_created_by TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_customers_isolation_hold ON customers(isolation_hold_mode, isolation_hold_until)"); } catch (e) {}
 try { db.exec("ALTER TABLE customer_usage_runtime ADD COLUMN last_session_id TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE customer_usage_runtime ADD COLUMN last_uptime_seconds INTEGER DEFAULT 0"); } catch (e) {}
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_customer_portal_notifications_customer_created ON customer_portal_notifications(customer_id, created_at DESC)"); } catch (e) {}
@@ -951,6 +1042,22 @@ db.exec(`
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   CREATE INDEX IF NOT EXISTS idx_usage_runtime_seen ON customer_usage_runtime(last_seen_at);
+  `);
+
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS customer_usage_daily (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+      usage_date TEXT NOT NULL,
+      bytes_in INTEGER NOT NULL DEFAULT 0,
+      bytes_out INTEGER NOT NULL DEFAULT 0,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(customer_id, usage_date)
+    );
+  CREATE INDEX IF NOT EXISTS idx_usage_daily_customer_date
+    ON customer_usage_daily(customer_id, usage_date DESC);
+  CREATE INDEX IF NOT EXISTS idx_usage_daily_date
+    ON customer_usage_daily(usage_date);
   `);
 
   db.exec(`
@@ -1040,6 +1147,7 @@ db.exec(`
     to_entity_id INTEGER,
     to_label TEXT NOT NULL DEFAULT 'Admin',
     amount INTEGER NOT NULL DEFAULT 0,
+    reporting_scope TEXT NOT NULL DEFAULT 'operational',
     notes TEXT DEFAULT '',
     created_by_role TEXT DEFAULT '',
     created_by_name TEXT DEFAULT '',
@@ -1049,8 +1157,118 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_cash_settlements_from ON cash_settlements(from_role, from_entity_id);
   CREATE INDEX IF NOT EXISTS idx_cash_settlements_to ON cash_settlements(to_role, to_entity_id);
 `);
+try { db.exec("ALTER TABLE cash_settlements ADD COLUMN reporting_scope TEXT NOT NULL DEFAULT 'operational'"); } catch (e) {}
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_cash_settlements_reporting_scope ON cash_settlements(reporting_scope, settlement_date)"); } catch (e) {}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cash_settlement_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_code TEXT NOT NULL UNIQUE,
+    from_role TEXT NOT NULL DEFAULT 'technician',
+    from_entity_id INTEGER NOT NULL,
+    from_label TEXT NOT NULL DEFAULT '',
+    method TEXT NOT NULL DEFAULT 'cash',
+    amount INTEGER NOT NULL DEFAULT 0,
+    allocated_amount INTEGER NOT NULL DEFAULT 0,
+    unallocated_amount INTEGER NOT NULL DEFAULT 0,
+    proof_url TEXT DEFAULT '',
+    proof_original_name TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    settlement_id INTEGER REFERENCES cash_settlements(id) ON DELETE SET NULL,
+    requested_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    decided_at DATETIME,
+    decided_by_role TEXT DEFAULT '',
+    decided_by_id INTEGER,
+    decided_by_name TEXT DEFAULT '',
+    decision_notes TEXT DEFAULT '',
+    reversal_settlement_id INTEGER REFERENCES cash_settlements(id) ON DELETE SET NULL,
+    reversed_at DATETIME,
+    reversed_by_role TEXT DEFAULT '',
+    reversed_by_id INTEGER,
+    reversed_by_name TEXT DEFAULT '',
+    reversal_reason TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS cash_settlement_request_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL REFERENCES cash_settlement_requests(id) ON DELETE CASCADE,
+    bookkeeping_entry_id INTEGER REFERENCES bookkeeping_entries(id) ON DELETE SET NULL,
+    invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+    customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+    customer_name_snapshot TEXT NOT NULL DEFAULT '',
+    period_month INTEGER,
+    period_year INTEGER,
+    amount INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(request_id, bookkeeping_entry_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_cash_settlement_requests_source
+    ON cash_settlement_requests(from_role, from_entity_id, status, requested_at);
+  CREATE INDEX IF NOT EXISTS idx_cash_settlement_requests_status
+    ON cash_settlement_requests(status, requested_at);
+  CREATE INDEX IF NOT EXISTS idx_cash_settlement_request_items_request
+    ON cash_settlement_request_items(request_id);
+  CREATE INDEX IF NOT EXISTS idx_cash_settlement_request_items_entry
+    ON cash_settlement_request_items(bookkeeping_entry_id);
+`);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cash_settlement_tracking_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    tracking_start_date DATE NOT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  INSERT OR IGNORE INTO cash_settlement_tracking_config (id, tracking_start_date)
+  VALUES (1, date('now', 'localtime'));
+`);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cash_settlement_reconciliations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reconciliation_code TEXT NOT NULL UNIQUE,
+    from_role TEXT NOT NULL,
+    from_entity_id INTEGER NOT NULL,
+    from_label TEXT NOT NULL DEFAULT '',
+    total_amount INTEGER NOT NULL DEFAULT 0,
+    reconciled_through DATETIME,
+    is_complete INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_by_role TEXT NOT NULL DEFAULT '',
+    created_by_name TEXT NOT NULL DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS cash_settlement_reconciliation_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reconciliation_id INTEGER NOT NULL REFERENCES cash_settlement_reconciliations(id) ON DELETE CASCADE,
+    bookkeeping_entry_id INTEGER NOT NULL REFERENCES bookkeeping_entries(id) ON DELETE RESTRICT,
+    invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+    customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+    customer_name_snapshot TEXT NOT NULL DEFAULT '',
+    period_month INTEGER,
+    period_year INTEGER,
+    amount INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bookkeeping_entry_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_cash_reconciliations_source
+    ON cash_settlement_reconciliations(from_role, from_entity_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_cash_reconciliation_items_batch
+    ON cash_settlement_reconciliation_items(reconciliation_id);
+`);
 
 try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN holder_role TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE cash_settlement_requests ADD COLUMN reversal_settlement_id INTEGER REFERENCES cash_settlements(id) ON DELETE SET NULL"); } catch (e) {}
+try { db.exec("ALTER TABLE cash_settlement_requests ADD COLUMN reversed_at DATETIME"); } catch (e) {}
+try { db.exec("ALTER TABLE cash_settlement_requests ADD COLUMN reversed_by_role TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE cash_settlement_requests ADD COLUMN reversed_by_id INTEGER"); } catch (e) {}
+try { db.exec("ALTER TABLE cash_settlement_requests ADD COLUMN reversed_by_name TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec("ALTER TABLE cash_settlement_requests ADD COLUMN reversal_reason TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN holder_entity_id INTEGER"); } catch (e) {}
 try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN holder_label TEXT DEFAULT ''"); } catch (e) {}
 try { db.exec("ALTER TABLE bookkeeping_entries ADD COLUMN payment_method TEXT DEFAULT 'cash'"); } catch (e) {}
@@ -1122,6 +1340,57 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_technician_tasks_tech ON technician_tasks(technician_id);
   CREATE INDEX IF NOT EXISTS idx_technician_tasks_due ON technician_tasks(due_date);
   CREATE INDEX IF NOT EXISTS idx_technician_tasks_created ON technician_tasks(created_at);
+`);
+
+try { db.exec("ALTER TABLE technician_tasks ADD COLUMN ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL"); } catch (e) {}
+try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_technician_tasks_ticket_unique ON technician_tasks(ticket_id) WHERE ticket_id IS NOT NULL"); } catch (e) {}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS ticket_read_states (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    actor_type TEXT NOT NULL,
+    actor_id INTEGER NOT NULL DEFAULT 0,
+    last_read_message_id INTEGER NOT NULL DEFAULT 0,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(ticket_id, actor_type, actor_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_ticket_read_states_actor
+    ON ticket_read_states(actor_type, actor_id, ticket_id);
+
+  CREATE TABLE IF NOT EXISTS ticket_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    task_id INTEGER REFERENCES technician_tasks(id) ON DELETE SET NULL,
+    event_type TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT '',
+    actor_type TEXT NOT NULL DEFAULT 'system',
+    actor_id INTEGER,
+    actor_name TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    idempotency_key TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_ticket_events_ticket
+    ON ticket_events(ticket_id, id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_ticket_events_idempotency
+    ON ticket_events(idempotency_key) WHERE idempotency_key IS NOT NULL AND idempotency_key <> '';
+
+  CREATE TABLE IF NOT EXISTS ticket_tracking_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    technician_id INTEGER NOT NULL REFERENCES technicians(id) ON DELETE CASCADE,
+    started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ended_at DATETIME,
+    ended_reason TEXT NOT NULL DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_ticket_tracking_ticket
+    ON ticket_tracking_sessions(ticket_id, ended_at);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_ticket_tracking_active_technician
+    ON ticket_tracking_sessions(technician_id) WHERE ended_at IS NULL;
 `);
 
 try {
@@ -1288,6 +1557,35 @@ try {
   }
 } catch (e) {}
 
+// The migration adds monthly columns; ensure a fresh installation has its legacy table first.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS technician_payrolls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    technician_id INTEGER NOT NULL REFERENCES technicians(id) ON DELETE RESTRICT,
+    period_start DATE NOT NULL,
+    period_end DATE NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    work_total INTEGER NOT NULL DEFAULT 0,
+    bonus_total INTEGER NOT NULL DEFAULT 0,
+    deduction_total INTEGER NOT NULL DEFAULT 0,
+    net_total INTEGER NOT NULL DEFAULT 0,
+    finalized_at DATETIME,
+    finalized_by_id INTEGER,
+    finalized_by_name TEXT DEFAULT '',
+    paid_at DATETIME,
+    paid_by_role TEXT DEFAULT '',
+    paid_by_id INTEGER,
+    paid_by_name TEXT DEFAULT '',
+    payment_method TEXT DEFAULT '',
+    payment_reference TEXT DEFAULT '',
+    payment_note TEXT DEFAULT '',
+    bookkeeping_entry_id INTEGER REFERENCES bookkeeping_entries(id) ON DELETE SET NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(technician_id, period_start, period_end)
+  );
+`);
+
 try {
   const { runMigrations } = require('./migrationRunner');
   const migrationResult = runMigrations(db, { dbPath });
@@ -1329,5 +1627,159 @@ function normalizePhoneColumnValues(tableName, columnName) {
     /* ignore normalization bootstrap issues */
   }
 });
+
+try { db.exec("ALTER TABLE technicians ADD COLUMN avatar_url TEXT DEFAULT ''"); } catch (e) {}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS technician_pay_rates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_type TEXT NOT NULL UNIQUE,
+    amount INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    updated_by_role TEXT DEFAULT '',
+    updated_by_name TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS technician_task_evidence (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL REFERENCES technician_tasks(id) ON DELETE CASCADE,
+    original_name TEXT DEFAULT '',
+    stored_name TEXT NOT NULL,
+    public_url TEXT NOT NULL,
+    mime_type TEXT DEFAULT '',
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    uploaded_by_id INTEGER REFERENCES technicians(id) ON DELETE SET NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS technician_compensation_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL UNIQUE REFERENCES technician_tasks(id) ON DELETE CASCADE,
+    technician_id INTEGER NOT NULL REFERENCES technicians(id) ON DELETE CASCADE,
+    task_type_snapshot TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    rate_snapshot INTEGER NOT NULL DEFAULT 0,
+    override_amount INTEGER,
+    approved_amount INTEGER NOT NULL DEFAULT 0,
+    override_reason TEXT DEFAULT '',
+    rejection_reason TEXT DEFAULT '',
+    dispute_note TEXT DEFAULT '',
+    disputed_at DATETIME,
+    submitted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at DATETIME,
+    reviewed_by_role TEXT DEFAULT '',
+    reviewed_by_id INTEGER,
+    reviewed_by_name TEXT DEFAULT '',
+    payroll_id INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS technician_payrolls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    technician_id INTEGER NOT NULL REFERENCES technicians(id) ON DELETE RESTRICT,
+    period_start DATE NOT NULL,
+    period_end DATE NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    work_total INTEGER NOT NULL DEFAULT 0,
+    bonus_total INTEGER NOT NULL DEFAULT 0,
+    deduction_total INTEGER NOT NULL DEFAULT 0,
+    net_total INTEGER NOT NULL DEFAULT 0,
+    finalized_at DATETIME,
+    finalized_by_id INTEGER,
+    finalized_by_name TEXT DEFAULT '',
+    paid_at DATETIME,
+    paid_by_role TEXT DEFAULT '',
+    paid_by_id INTEGER,
+    paid_by_name TEXT DEFAULT '',
+    payment_method TEXT DEFAULT '',
+    payment_reference TEXT DEFAULT '',
+    payment_note TEXT DEFAULT '',
+    bookkeeping_entry_id INTEGER REFERENCES bookkeeping_entries(id) ON DELETE SET NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(technician_id, period_start, period_end)
+  );
+
+  CREATE TABLE IF NOT EXISTS technician_payroll_adjustments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    payroll_id INTEGER NOT NULL REFERENCES technician_payrolls(id) ON DELETE CASCADE,
+    adjustment_type TEXT NOT NULL,
+    amount INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL,
+    correction_for_compensation_id INTEGER REFERENCES technician_compensation_items(id) ON DELETE SET NULL,
+    created_by_role TEXT DEFAULT '',
+    created_by_id INTEGER,
+    created_by_name TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS technician_base_salary_rates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    technician_id INTEGER NOT NULL REFERENCES technicians(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    effective_month TEXT NOT NULL,
+    created_by_role TEXT NOT NULL DEFAULT '',
+    created_by_id INTEGER,
+    created_by_name TEXT NOT NULL DEFAULT '',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(technician_id, effective_month)
+  );
+
+  CREATE TABLE IF NOT EXISTS technician_payroll_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    monthly_start_month TEXT NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  INSERT OR IGNORE INTO technician_payroll_config (id, monthly_start_month)
+  VALUES (1, strftime('%Y-%m', 'now', '+7 hours', 'start of month', '+1 month'));
+
+  CREATE INDEX IF NOT EXISTS idx_tech_evidence_task ON technician_task_evidence(task_id);
+  CREATE INDEX IF NOT EXISTS idx_tech_comp_status ON technician_compensation_items(status);
+  CREATE INDEX IF NOT EXISTS idx_tech_comp_technician ON technician_compensation_items(technician_id);
+  CREATE INDEX IF NOT EXISTS idx_tech_comp_payroll ON technician_compensation_items(payroll_id);
+  CREATE INDEX IF NOT EXISTS idx_tech_payroll_status ON technician_payrolls(status);
+  CREATE INDEX IF NOT EXISTS idx_tech_payroll_period ON technician_payrolls(period_start, period_end);
+  CREATE INDEX IF NOT EXISTS idx_tech_base_salary_effective ON technician_base_salary_rates(technician_id, effective_month DESC);
+  DROP INDEX IF EXISTS idx_tech_payroll_correction_unique;
+  DROP INDEX IF EXISTS idx_tech_payroll_correction_period_unique;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_tech_payroll_correction_period_unique
+    ON technician_payroll_adjustments(payroll_id, correction_for_compensation_id, adjustment_type)
+    WHERE correction_for_compensation_id IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_bookkeeping_technician_payroll_posted
+    ON bookkeeping_entries(source_type, source_id)
+    WHERE source_type = 'technician_payroll' AND status = 'posted';
+`);
+
+try { db.exec("ALTER TABLE technician_compensation_items ADD COLUMN dispute_note TEXT DEFAULT ''"); } catch (e) {}
+try { db.exec('ALTER TABLE technician_compensation_items ADD COLUMN disputed_at DATETIME'); } catch (e) {}
+try { db.exec("ALTER TABLE technician_payrolls ADD COLUMN period_type TEXT NOT NULL DEFAULT 'weekly'"); } catch (e) {}
+try { db.exec('ALTER TABLE technician_payrolls ADD COLUMN base_salary_snapshot INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
+try { db.exec('CREATE INDEX IF NOT EXISTS idx_tech_payroll_period_type ON technician_payrolls(period_type, period_start, period_end)'); } catch (e) {}
+try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_tech_payroll_one_draft ON technician_payrolls(technician_id) WHERE status = 'draft'"); } catch (e) {}
+
+for (const taskType of ['install', 'repair', 'survey', 'maintenance', 'collection', 'relocation', 'other']) {
+  db.prepare(`
+    INSERT OR IGNORE INTO technician_pay_rates (task_type, amount, is_active)
+    VALUES (?, 0, 1)
+  `).run(taskType);
+}
+
+// Preserve first recorded use for single vouchers, including zero-price sales.
+if (!db.prepare('PRAGMA table_info(agent_transactions)').all().some(column => column.name === 'voucher_used_at')) {
+  db.exec('ALTER TABLE agent_transactions ADD COLUMN voucher_used_at DATETIME');
+}
+
+// Package purchases keep their entitlement on the paid invoice; old monthly billing remains unchanged.
+for (const [table,columns] of Object.entries({customers:{package_reopened_at:'DATETIME'},invoices:{
+  package_started_at:'DATETIME',package_expires_at:'DATETIME',package_anchor_day:'INTEGER',
+  package_order_expires_at:'DATETIME',package_promo_applied:'INTEGER DEFAULT 0'
+}})) {
+  const existing=new Set(db.prepare('PRAGMA table_info('+table+')').all().map(c=>c.name));
+  for(const [name,type] of Object.entries(columns))if(!existing.has(name))db.exec('ALTER TABLE '+table+' ADD COLUMN '+name+' '+type);
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_invoice_package_expiry ON invoices(customer_id,package_expires_at)');
 
 module.exports = db;

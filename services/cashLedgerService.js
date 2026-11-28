@@ -1,12 +1,13 @@
 const db = require('../config/database');
 
-const TRACKED_ROLES = ['admin', 'cashier', 'collector', 'technician'];
-const STAFF_ROLES = ['cashier', 'collector', 'technician'];
+const TRACKED_ROLES = ['admin', 'cashier', 'collector', 'technician', 'sales'];
+const STAFF_ROLES = ['cashier', 'collector', 'technician', 'sales'];
 const ROLE_META = {
   admin: { label: 'Admin', prefix: 'Admin', table: null },
   cashier: { label: 'Kasir', prefix: 'Kasir', table: 'cashiers' },
   collector: { label: 'Kolektor', prefix: 'Kolektor', table: 'collectors' },
   technician: { label: 'Teknisi', prefix: 'Teknisi', table: 'technicians' },
+  sales: { label: 'Sales / Kang Tagih', prefix: 'Sales', table: 'sales_people', usernameColumn: 'phone', activeWhere: 'can_collect=1' },
   bank: { label: 'Rekening Perusahaan', prefix: '', table: null },
   other: { label: 'Lainnya', prefix: '', table: null },
   agent: { label: 'Agent', prefix: 'Agent', table: null }
@@ -83,15 +84,38 @@ function findManagedEntity(role, label = '') {
   const table = ROLE_META[normalizedRole]?.table;
   if (!table) return null;
 
+  const usernameColumn = ROLE_META[normalizedRole]?.usernameColumn || 'username';
   const username = extractUsername(label);
   if (username) {
-    const byUsername = db.prepare(`SELECT id, username, name, is_active FROM ${table} WHERE LOWER(username) = LOWER(?) LIMIT 1`).get(username);
+    const byUsername = db.prepare(`SELECT id, ${usernameColumn} AS username, name, is_active FROM ${table} WHERE LOWER(${usernameColumn}) = LOWER(?) LIMIT 1`).get(username);
     if (byUsername) return byUsername;
   }
 
   const strippedName = stripRolePrefix(label, normalizedRole);
   if (!strippedName) return null;
-  return db.prepare(`SELECT id, username, name, is_active FROM ${table} WHERE LOWER(name) = LOWER(?) LIMIT 1`).get(strippedName) || null;
+  const managed = db.prepare(`SELECT id, ${usernameColumn} AS username, name, is_active FROM ${table} WHERE LOWER(name) = LOWER(?) LIMIT 1`).get(strippedName);
+  if (managed) return managed;
+
+  // Akun petugas lama bisa sudah dinonaktifkan/dihapus, tetapi identitasnya
+  // tetap sah pada riwayat setoran. Gunakan riwayat itu agar uang historis
+  // kembali ke bucket petugas yang sama dan tidak menjadi saldo tanpa pemilik.
+  const historical = db.prepare(`
+    SELECT from_entity_id AS id, '' AS username, from_label AS name, 0 AS is_active
+    FROM cash_settlements
+    WHERE LOWER(COALESCE(from_role,''))=LOWER(?)
+      AND COALESCE(from_entity_id,0)>0
+      AND (
+        LOWER(COALESCE(from_label,'')) LIKE '%' || LOWER(?) || '%'
+        OR (? != '' AND LOWER(COALESCE(from_label,'')) LIKE '%(@' || LOWER(?) || ')%')
+      )
+    ORDER BY datetime(created_at) DESC, id DESC LIMIT 1
+  `).get(normalizedRole, strippedName, username, username);
+  if (!historical) return null;
+  return {
+    ...historical,
+    name: strippedName,
+    username: extractUsername(historical.name)
+  };
 }
 
 function normalizeHolderFromPaidByName(name = '') {
@@ -118,11 +142,39 @@ function normalizeHolderFromPaidByName(name = '') {
     const entity = findManagedEntity('technician', raw);
     return { role: 'technician', entityId: entity ? Number(entity.id || 0) : null, label: entity ? buildManagedLabel('technician', entity) : raw, known: Boolean(entity) };
   }
+  if (lower.startsWith('sales')) {
+    const entity = findManagedEntity('sales', raw);
+    return { role: 'sales', entityId: entity ? Number(entity.id || 0) : null, label: entity ? buildManagedLabel('sales', entity) : raw, known: Boolean(entity) };
+  }
   if (lower.startsWith('agent')) {
     return { role: 'agent', entityId: null, label: raw, known: false };
   }
   if (lower.includes('cash') || lower.includes('tunai')) {
     return { role: 'admin', entityId: 0, label: 'Admin', known: true };
+  }
+  // Data lama sering hanya menyimpan nama/username petugas tanpa awalan peran.
+  // Cocokkan identitas itu ke akun operasional agar saldo historis tetap muncul.
+  // Kasir didahulukan karena pembayaran loket paling sering memakai nama polos;
+  // setelah itu teknisi, kolektor, dan sales.
+  for (const role of ['cashier', 'technician', 'collector', 'sales']) {
+    const meta = ROLE_META[role];
+    const usernameColumn = meta.usernameColumn || 'username';
+    const activeWhere = meta.activeWhere ? ` AND ${meta.activeWhere}` : '';
+    const entity = db.prepare(`
+      SELECT id, ${usernameColumn} AS username, name, is_active
+      FROM ${meta.table}
+      WHERE (LOWER(TRIM(COALESCE(name,'')))=LOWER(?)
+             OR LOWER(TRIM(COALESCE(${usernameColumn},'')))=LOWER(?))${activeWhere}
+      ORDER BY COALESCE(is_active,1) DESC, id ASC LIMIT 1
+    `).get(raw, raw);
+    if (entity) {
+      return {
+        role,
+        entityId: Number(entity.id || 0),
+        label: buildManagedLabel(role, entity),
+        known: true
+      };
+    }
   }
   return { role: 'other', entityId: null, label: raw, known: false };
 }
@@ -164,8 +216,11 @@ function normalizeHolderFromContext(data = {}) {
 function listManagedCashHolders({ includeInactive = true } = {}) {
   const holders = [{ role: 'admin', entityId: 0, label: 'Admin', name: 'Admin', username: '', isActive: true }];
   for (const role of STAFF_ROLES) {
-    const table = ROLE_META[role].table;
-    const rows = db.prepare(`SELECT id, username, name, is_active, created_at FROM ${table} ORDER BY COALESCE(name, username, '') ASC`).all();
+    const meta = ROLE_META[role];
+    const table = meta.table;
+    const usernameColumn = meta.usernameColumn || 'username';
+    const where = meta.activeWhere ? ` WHERE ${meta.activeWhere}` : '';
+    const rows = db.prepare(`SELECT id, ${usernameColumn} AS username, name, is_active, created_at FROM ${table}${where} ORDER BY COALESCE(name, ${usernameColumn}, '') ASC`).all();
     for (const row of rows) {
       const isActive = Number(row.is_active ?? 1) === 1;
       if (!includeInactive && !isActive) continue;
@@ -241,7 +296,7 @@ function buildBalanceMap({ month = '', year = '' } = {}) {
   };
 
   const entryParams = [];
-  const entryWhere = buildPeriodWhere('entry_date', month, year, entryParams);
+  const entryWhere = buildPeriodWhere('bookkeeping_entries.entry_date', month, year, entryParams);
   const entries = db.prepare(`
     SELECT
       id, type, amount, entry_date, source_type,
@@ -271,10 +326,13 @@ function buildBalanceMap({ month = '', year = '' } = {}) {
 
   const settlementParams = [];
   const settlementWhere = buildPeriodWhere('settlement_date', month, year, settlementParams);
+  const settlementReportingFilter = (month || year)
+    ? " AND COALESCE(reporting_scope, 'operational') = 'operational'"
+    : '';
   const settlements = db.prepare(`
     SELECT id, from_role, from_entity_id, from_label, to_role, to_entity_id, to_label, amount
     FROM cash_settlements
-    ${settlementWhere}
+    ${settlementWhere}${settlementReportingFilter}
   `).all(...settlementParams);
 
   for (const row of settlements) {
@@ -290,16 +348,37 @@ function buildBalanceMap({ month = '', year = '' } = {}) {
   return holderSeed;
 }
 
-function getCashBalances({ month = '', year = '' } = {}) {
+function getCashBalances({ month = '', year = '', balanceScope = 'cumulative' } = {}) {
   const balanceMap = buildBalanceMap({ month, year });
+  const pendingByHolder = new Map(db.prepare(`
+    SELECT from_role, from_entity_id, SUM(amount) AS amount
+    FROM cash_settlement_requests WHERE status='pending'
+    GROUP BY from_role, from_entity_id
+  `).all().map((row) => [`${row.from_role}:${row.from_entity_id}`, Number(row.amount || 0)]));
+  const hasPeriodFilter = Boolean(month || year);
+  const cumulativeMap = hasPeriodFilter && balanceScope !== 'period'
+    ? buildBalanceMap()
+    : null;
   const rows = [];
   for (const bucket of balanceMap.values()) {
     const incomeTotal = Number(bucket.invoiceIncome || 0) + Number(bucket.manualIncome || 0);
-    const currentBalance = incomeTotal + Number(bucket.settlementIn || 0) - Number(bucket.expense || 0) - Number(bucket.settlementOut || 0);
+    const periodBalance = incomeTotal + Number(bucket.settlementIn || 0) - Number(bucket.expense || 0) - Number(bucket.settlementOut || 0);
+    const bucketKey = `${bucket.role}:${bucket.entityId == null ? 'null' : Number(bucket.entityId)}`;
+    const cumulativeBucket = cumulativeMap?.get(bucketKey);
+    const cumulativeIncome = Number(cumulativeBucket?.invoiceIncome || 0) + Number(cumulativeBucket?.manualIncome || 0);
+    const rawBalance = cumulativeBucket
+      ? cumulativeIncome + Number(cumulativeBucket.settlementIn || 0) - Number(cumulativeBucket.expense || 0) - Number(cumulativeBucket.settlementOut || 0)
+      : periodBalance;
+    const currentBalance = Math.max(0, rawBalance);
+    const cashShortfall = Math.max(0, -rawBalance);
+    const pendingSettlementAmount = Number(pendingByHolder.get(bucketKey) || 0);
+    const availableToSettle = Math.max(0, currentBalance - pendingSettlementAmount);
     const hasActivity = incomeTotal > 0 || Number(bucket.expense || 0) > 0 || Number(bucket.settlementIn || 0) > 0 || Number(bucket.settlementOut || 0) > 0;
     if (bucket.role !== 'admin' && !bucket.isActive && !hasActivity && currentBalance === 0) continue;
-    if (bucket.role !== 'admin' && !bucket.isActive && currentBalance === 0) continue;
-    const statusLabel = currentBalance <= 0
+    if (bucket.role !== 'admin' && !bucket.isActive && currentBalance === 0 && cashShortfall === 0) continue;
+    const statusLabel = cashShortfall > 0
+      ? 'Perlu rekonsiliasi'
+      : currentBalance <= 0
       ? 'Saldo 0'
       : Number(bucket.settlementOut || 0) <= 0
         ? 'Belum setor'
@@ -322,7 +401,12 @@ function getCashBalances({ month = '', year = '' } = {}) {
       expenseCount: Number(bucket.expenseCount || 0),
       settlementInCount: Number(bucket.settlementInCount || 0),
       settlementOutCount: Number(bucket.settlementOutCount || 0),
+      periodBalance,
+      rawBalance,
+      cashShortfall,
       currentBalance,
+      pendingSettlementAmount,
+      availableToSettle,
       statusLabel
     });
   }
@@ -445,6 +529,7 @@ function getSettlementSummary({ month = '', year = '' } = {}) {
       COUNT(DISTINCT from_role || ':' || COALESCE(CAST(from_entity_id AS TEXT), 'null')) AS staff_count
     FROM cash_settlements
     ${where}
+      AND COALESCE(reporting_scope, 'operational') = 'operational'
   `).get(...params) || {};
   return {
     totalCount: Number(summary.total_count || 0),
@@ -461,6 +546,7 @@ function listSettlements({ month = '', year = '', limit = 120 } = {}) {
     SELECT *
     FROM cash_settlements
     ${where}
+      AND COALESCE(reporting_scope, 'operational') = 'operational'
     ORDER BY settlement_date DESC, id DESC
     LIMIT ${maxLimit}
   `).all(...params).map((row) => ({
@@ -521,6 +607,7 @@ function listCashHolderTransactions({ role = '', entityId = null, month = '', ye
     SELECT s.*
     FROM cash_settlements s
     ${settlementWhere}
+      AND COALESCE(s.reporting_scope, 'operational') = 'operational'
       AND (
         (LOWER(COALESCE(s.from_role, '')) = ? AND COALESCE(s.from_entity_id, -1) = ?)
         OR
@@ -572,6 +659,10 @@ function createSettlement(data = {}) {
   const notes = String(data.notes || '').trim();
   const createdByRole = String(data.created_by_role || 'admin').trim().toLowerCase() || 'admin';
   const createdByName = String(data.created_by_name || 'Admin').trim() || 'Admin';
+  const toRole = String(data.to_role || 'admin').trim().toLowerCase();
+  if (!['admin', 'bank'].includes(toRole)) throw new Error('Tujuan setoran tidak valid.');
+  const toEntityId = toRole === 'admin' ? 0 : null;
+  const toLabel = toRole === 'admin' ? 'Admin' : 'Rekening Perusahaan';
 
   return db.prepare(`
     INSERT INTO cash_settlements (
@@ -579,12 +670,15 @@ function createSettlement(data = {}) {
       from_role, from_entity_id, from_label,
       to_role, to_entity_id, to_label,
       amount, notes, created_by_role, created_by_name
-    ) VALUES (?, ?, ?, ?, 'admin', 0, 'Admin', ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     settlementDate,
     fromRole,
     fromEntityId,
     source.label,
+    toRole,
+    toEntityId,
+    toLabel,
     amount,
     notes,
     createdByRole,
@@ -660,12 +754,15 @@ function getBookkeepingDashboard({ month = '', year = '' } = {}) {
 
 function buildExportData({ month = '', year = '' } = {}) {
   const dashboard = getBookkeepingDashboard({ month, year });
+  const officeCash = require('./financialAccountService').getAccountBalances({ month, year }).find((row) => row.code === 'CASH_OFFICE');
   const entryParams = [];
   const entryWhere = buildPeriodWhere('entry_date', month, year, entryParams);
   const entries = db.prepare(`
     SELECT
-      entry_date, type, category, description, amount,
-      source_type, created_by_name, holder_role, holder_label,
+      bookkeeping_entries.id, entry_date, type, category, description, amount,
+      source_type, source_id, created_by_name, holder_role, holder_label,
+      payment_method, payment_channel, payment_provider,
+      fa.name AS financial_account_name,
       COALESCE(status, 'posted') AS status,
       (
         SELECT COUNT(1)
@@ -674,8 +771,9 @@ function buildExportData({ month = '', year = '' } = {}) {
           AND aa.archived_at IS NULL
       ) AS attachment_count
     FROM bookkeeping_entries
+    LEFT JOIN financial_accounts fa ON fa.id=bookkeeping_entries.financial_account_id
     ${entryWhere}
-    ORDER BY entry_date DESC, id DESC
+    ORDER BY bookkeeping_entries.entry_date DESC, bookkeeping_entries.id DESC
   `).all(...entryParams);
 
   return {
@@ -725,24 +823,30 @@ function buildExportData({ month = '', year = '' } = {}) {
       SetorMasuk: row.settlementIn,
       SetorKeluar: row.settlementOut,
       Saldo: row.currentBalance,
+      SelisihData: row.cashShortfall,
       Status: row.statusLabel
     })),
     entries: entries.map((row) => ({
       Tanggal: row.entry_date || '',
+      Nomor: row.id ? `BK-${row.id}` : '',
       Jenis: String(row.type || '').toLowerCase() === 'income' ? 'Masuk' : 'Keluar',
       Kategori: row.category || '',
       Keterangan: row.description || '',
       PetugasInput: row.created_by_name || '',
       PemegangKas: row.holder_label || '',
       PeranKas: roleLabel(row.holder_role),
+      AkunKeuangan: row.financial_account_name || 'Belum ditentukan',
+      Kanal: row.payment_channel || row.payment_method || '',
+      Provider: row.payment_provider || '',
       Sumber: row.source_type || '',
+      ReferensiSumber: row.source_id || '',
       Status: String(row.status || 'posted') === 'void' ? 'Batal' : 'Posted',
       Lampiran: Number(row.attachment_count || 0),
       Nominal: Number(row.amount || 0)
     })),
     summaryRows: [
-      { Metrik: 'Total Petugas Bersaldo', Nilai: dashboard.balances.filter((row) => row.role !== 'admin' && row.currentBalance > 0).length },
-      { Metrik: 'Kas Admin Bersih', Nilai: Number(dashboard.adminBalance?.currentBalance || 0) },
+      { Metrik: 'Total Petugas Bersaldo', Nilai: dashboard.balances.filter((row) => STAFF_ROLES.includes(row.role) && row.currentBalance > 0).length },
+      { Metrik: 'Saldo Kas Tunai Kantor', Nilai: Number(officeCash?.currentBalance || 0) },
       { Metrik: 'Total Setor Periode', Nilai: Number(dashboard.settlementSummary.totalAmount || 0) },
       { Metrik: 'Jumlah Setor Periode', Nilai: Number(dashboard.settlementSummary.totalCount || 0) }
     ]

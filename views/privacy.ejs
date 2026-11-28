@@ -2,10 +2,19 @@
 <html lang="<%= lang || 'id' %>">
 
 <head>
-  <% const logoSrc = (settings && settings.company_logo_url) ? settings.company_logo_url : '/img/mss-logo.png'; %>
+  <%
+    const privacyBranding = typeof branding !== 'undefined' && branding ? branding : {};
+    const privacyProvider = privacyBranding.provider || { enabled: false };
+    const legalCompany = privacyProvider.enabled
+      ? (privacyProvider.legalName || privacyProvider.displayName || privacyProvider.brandName)
+      : company;
+    const logoSrc = privacyProvider.enabled && privacyProvider.logoUrl
+      ? privacyProvider.logoUrl
+      : ((settings && settings.company_logo_url) ? settings.company_logo_url : '/img/sickas-logo.png');
+  %>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title><%= t('customer.pages.privacy.meta_title', 'Kebijakan Privasi') %> | <%= company %></title>
+  <title><%= t('customer.pages.privacy.meta_title', 'Kebijakan Privasi') %> | <%= legalCompany %></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -434,11 +443,11 @@
     <section class="hero-card">
       <div class="brand-row">
         <div class="brand-mark">
-          <img src="<%= logoSrc %>" alt="Logo <%= company %>">
+          <img src="<%= logoSrc %>" alt="Logo <%= legalCompany %>">
         </div>
         <div class="brand-copy">
           <strong>Portal Pelanggan</strong>
-          <span><%= company %></span>
+          <span><%= legalCompany %></span>
         </div>
       </div>
 
@@ -489,7 +498,7 @@
 
     <section class="content-card">
       <div class="lead-copy">
-        <%- String(t('customer.pages.privacy.p1', 'Di <strong>{company}</strong>, privasi pelanggan kami adalah prioritas utama. Dokumen Kebijakan Privasi ini menjelaskan jenis informasi pribadi yang kami kumpulkan dan bagaimana kami menggunakannya.')).replace('{company}', company) %>
+        <%- String(t('customer.pages.privacy.p1', 'Di <strong>{company}</strong>, privasi pelanggan kami adalah prioritas utama. Dokumen Kebijakan Privasi ini menjelaskan jenis informasi pribadi yang kami kumpulkan dan bagaimana kami menggunakannya.')).replace('{company}', legalCompany) %>
       </div>
 
       <div class="section-list">
@@ -556,7 +565,7 @@
     </section>
 
     <div class="footer">
-      &copy; <%= new Date().getFullYear() %> <%= company %> • <%= t('customer.pages.privacy.footer_tagline', 'Keamanan Data Anda adalah Komitmen Kami') %>
+      &copy; <%= new Date().getFullYear() %> <%= legalCompany %> • <%= t('customer.pages.privacy.footer_tagline', 'Keamanan Data Anda adalah Komitmen Kami') %>
     </div>
   </div>
 

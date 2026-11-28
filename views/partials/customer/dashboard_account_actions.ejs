@@ -1,0 +1,14 @@
+<div class="customer-account-actions customer-action-list" aria-label="Pengaturan dan layanan akun">
+  <button type="button" onclick="openAppTab('settings')"><i class="bi bi-wifi"></i><span>WiFi Saya</span><i class="bi bi-chevron-right"></i></button>
+  <button type="button" onclick="openNotificationsPanel()"><i class="bi bi-bell"></i><span>Notifikasi</span><i class="bi bi-chevron-right"></i></button>
+  <button type="button" onclick="window.location.assign('/customer/subscription')"><i class="bi bi-file-earmark-text"></i><span>Formulir berlangganan</span><i class="bi bi-chevron-right"></i></button>
+  <button type="button" onclick="window.location.assign('/customer/subscription#subscription-terms')"><i class="bi bi-shield-check"></i><span>Syarat dan ketentuan</span><i class="bi bi-chevron-right"></i></button>
+  <button type="button" onclick="openAppMenu()"><i class="bi bi-grid"></i><span>Semua layanan</span><i class="bi bi-chevron-right"></i></button>
+  <button type="button" onclick="togglePortalTheme()"><i class="bi bi-circle-half"></i><span>Ganti tema terang / gelap</span><i class="bi bi-chevron-right"></i></button>
+</div>
+<section class="customer-push-settings" aria-label="Pengaturan notifikasi">
+  <div class="customer-push-heading"><i class="bi bi-bell" aria-hidden="true"></i><strong>Notifikasi perangkat</strong></div>
+  <p data-push-status-text role="status" aria-live="polite">Memeriksa pengaturan notifikasi…</p>
+  <button type="button" data-push-subscribe-button onclick="enableCustomerPushNotifications()"><i class="bi bi-bell" aria-hidden="true"></i><span data-push-subscribe-label>Aktifkan notifikasi</span></button>
+  <details id="customerPushHelp"><summary>Notifikasi belum muncul?</summary><p>Di HP, buka Pengaturan → Aplikasi → SICKAS Pelanggan → Notifikasi, lalu izinkan. Jika memakai browser, buka izin situs dan izinkan notifikasi. Pesan tetap dapat dibaca dari menu Notifikasi di atas.</p></details>
+</section>

@@ -193,6 +193,8 @@
       </div>
 
       <div class="card">
+        <% const autoBillingDaysRaw = getSetting('whatsapp_auto_billing_days', [3]); %>
+        <% const autoBillingDays = (Array.isArray(autoBillingDaysRaw) ? autoBillingDaysRaw : String(autoBillingDaysRaw || '3').split(',')).map(Number); %>
         <div class="card-hd">
           <h6><i class="bi bi-bell-fill"></i> Test Push OneSignal</h6>
         </div>
@@ -248,8 +250,19 @@
                 <label class="fl">Jeda Antar Pesan (Detik)</label>
                 <input class="fc" type="number" name="delay" value="<%= defaultBroadcastDelay %>" min="1" max="60">
               </div>
+              <div class="fg">
+                <label class="fl">Hari Pengiriman WhatsApp</label>
+                <div style="display:flex; flex-wrap:wrap; gap:10px 16px; padding-top:8px;">
+                  <% [7, 3, 2, 1].forEach((day) => { %>
+                    <label style="display:flex; align-items:center; gap:7px; font-weight:750; color:var(--text);">
+                      <input type="checkbox" name="reminder_days" value="<%= day %>" <%= autoBillingDays.includes(day) ? 'checked' : '' %>>
+                      H-<%= day %>
+                    </label>
+                  <% }) %>
+                </div>
+              </div>
               <div class="wa-muted-box">
-                Reminder berjalan otomatis pada H-3, H-2, dan H-1 sebelum jatuh tempo. Isi pesannya mengikuti template <b>Pengingat Jatuh Tempo</b> di bawah.
+                Rekomendasi nyaman: cukup <b>satu WhatsApp pada H-3</b>. H-7 dan H-1 tetap tampil melalui aplikasi/portal pelanggan. Pesan isolir hanya dikirim jika layanan benar-benar masuk isolir.
               </div>
             </div>
           </div>

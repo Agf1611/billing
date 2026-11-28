@@ -1,25 +1,21 @@
-<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="128" height="144" viewBox="0 0 128 144" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <filter id="shadow" x="6" y="2" width="116" height="122" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.18"/>
-    </filter>
-    <linearGradient id="pinBlue" x1="64" y1="8" x2="64" y2="94" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#3B82F6"/>
-      <stop offset="1" stop-color="#2563EB"/>
-    </linearGradient>
+    <linearGradient id="housing" x1="28" y1="22" x2="94" y2="104" gradientUnits="userSpaceOnUse"><stop stop-color="#334155"/><stop offset="1" stop-color="#0F172A"/></linearGradient>
+    <linearGradient id="face" x1="38" y1="36" x2="90" y2="94" gradientUnits="userSpaceOnUse"><stop stop-color="#F8FAFC"/><stop offset="1" stop-color="#CBD5E1"/></linearGradient>
+    <filter id="shadow" x="6" y="6" width="116" height="132" filterUnits="userSpaceOnUse"><feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#0F172A" flood-opacity=".28"/></filter>
   </defs>
   <g filter="url(#shadow)">
-    <path d="M64 10C39.15 10 19 29.93 19 54.5C19 84.52 50.71 102.45 60.16 113.18C62.2 115.47 65.8 115.47 67.84 113.18C77.29 102.45 109 84.52 109 54.5C109 29.93 88.85 10 64 10Z" fill="url(#pinBlue)"/>
-    <circle cx="64" cy="54" r="31" fill="#F8FAFC"/>
-    <rect x="48" y="26" width="32" height="56" rx="8" fill="#111827"/>
-    <rect x="53" y="16" width="22" height="18" rx="5" fill="#0B1220"/>
-    <rect x="53" y="74" width="22" height="18" rx="5" fill="#0B1220"/>
-    <rect x="41" y="32" width="46" height="44" rx="7" fill="#F3F4F6" stroke="#CBD5E1" stroke-width="2"/>
-    <text x="64" y="58" text-anchor="middle" font-size="11" font-family="Arial, sans-serif" font-weight="700" fill="#111827">ODP</text>
-    <path d="M64 98L48 104L64 112L80 104L64 98Z" fill="#3B82F6" stroke="#FFFFFF" stroke-width="2"/>
-    <path d="M47 88L28 95L43 108L60 103L47 88Z" fill="#16A34A" stroke="#FFFFFF" stroke-width="2"/>
-    <path d="M81 88L68 103L85 108L100 95L81 88Z" fill="#EF4444" stroke="#FFFFFF" stroke-width="2"/>
-    <path d="M43 108L27 102L31 116L49 120L64 112L43 108Z" fill="#EAB308" stroke="#FFFFFF" stroke-width="2"/>
-    <path d="M85 108L64 112L79 120L97 116L101 102L85 108Z" fill="#60A5FA" stroke="#FFFFFF" stroke-width="2"/>
+    <path d="M64 136C58 122 50 114 45 104H83C78 114 70 122 64 136Z" fill="#2563EB" stroke="white" stroke-width="3"/>
+    <rect x="23" y="13" width="82" height="96" rx="17" fill="url(#housing)" stroke="white" stroke-width="4"/>
+    <rect x="31" y="21" width="66" height="80" rx="12" fill="#111827" stroke="#475569" stroke-width="2"/>
+    <rect x="38" y="34" width="52" height="48" rx="8" fill="url(#face)" stroke="#94A3B8" stroke-width="2"/>
+    <path d="M44 47H84M44 55H84" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <rect x="45" y="63" width="38" height="12" rx="4" fill="#E2E8F0" stroke="#94A3B8"/>
+    <circle cx="50" cy="69" r="2.5" fill="#16A34A"/><circle cx="58" cy="69" r="2.5" fill="#2563EB"/><circle cx="66" cy="69" r="2.5" fill="#F59E0B"/><circle cx="74" cy="69" r="2.5" fill="#EF4444"/>
+    <circle cx="82" cy="28" r="3" fill="#22C55E"/>
+    <path d="M45 90H83" stroke="#475569" stroke-width="3" stroke-linecap="round"/>
+    <text x="64" y="51" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" font-weight="800" fill="#0F172A">ODP</text>
+    <path d="M45 105V116M55 105V120M65 105V123M75 105V120M85 105V116" stroke="#111827" stroke-width="3" stroke-linecap="round"/>
+    <path d="M45 116L39 122M55 120L52 128M65 123V132M75 120L78 128M85 116L91 122" stroke="#2563EB" stroke-width="3" stroke-linecap="round"/>
   </g>
 </svg>

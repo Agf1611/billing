@@ -1,0 +1,158 @@
+/* Registration follows the existing admin palette; other portal pages are untouched. */
+[data-registration-form] [hidden]{display:none!important}
+.registration-required,.registration-auto-label{display:inline-block;margin-left:5px;padding:2px 6px;border-radius:5px;font-size:10px;line-height:1.5;font-weight:500;vertical-align:middle}.registration-required{background:#fff1f2;color:#a82342}.registration-auto-label{background:#e9f2ff;color:#2753a5}
+[data-registration-form] input[name=nik]{font-variant-numeric:tabular-nums;letter-spacing:.04em}
+[data-registration-form] input[readonly]{background:var(--surface-muted,var(--tech-panel-soft,#f1f5f9));color:var(--text-muted,var(--tech-muted,#64748b));cursor:default}
+.registration-installer{margin:0;padding:10px 12px;border:1px solid var(--tech-border,#d9e2f0);border-radius:9px;background:var(--tech-panel,#f8fafc);color:var(--tech-text,#17243d);font-size:13px;font-weight:600}
+.registration-account-mode{display:flex;align-items:center;gap:9px;min-height:44px;margin:0;padding:10px;border:1px solid var(--border,#d9e2f0);border-radius:9px;background:var(--surface-soft,#f8fafc);cursor:pointer}.registration-account-mode input{width:17px;height:17px;flex-shrink:0;margin:0;accent-color:#1648d8}.registration-account-mode span{font-size:12px;line-height:1.5}
+#add_pppoe_field{position:relative}#add_pppoe_field>.pppoe-combobox-menu,#techCustomerForm .tech-pppoe-combobox>.pppoe-combobox-menu{position:absolute;left:0;right:0;z-index:40}
+[data-registration-wizard] .registration-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:14px 16px 8px;background:var(--surface-strong,var(--tech-panel,#fff));border-bottom:1px solid #e2e8f0}
+.registration-steps button{display:flex;align-items:center;gap:7px;min-width:0;text-align:left;border:0;border-radius:9px;padding:8px 6px;background:transparent;color:#65748b;font-family:inherit;font-size:11px;font-weight:500;line-height:1.4;cursor:pointer}
+.registration-steps button>span:first-child{display:grid;place-items:center;flex-shrink:0;width:25px;height:25px;border:1px solid #ced8e8;border-radius:50%;font-size:12px}
+.registration-steps button[aria-current="step"]{background:#edf3ff;color:#1648d8}.registration-steps button[aria-current="step"]>span:first-child{background:#1648d8;color:#fff;border-color:#1648d8}.registration-steps button.completed>span:first-child{background:#e8f7ef;border-color:#b5deca;color:#14764a}
+.registration-step-progress{font-size:12px!important;color:#64748b;margin:0!important;padding:8px 16px 12px;background:var(--surface-strong,var(--tech-panel,#fff))}.registration-step h2{font-size:15px;margin:0 0 14px;color:var(--text,var(--tech-text,#17243d))}.registration-step-hint{font-size:12px;line-height:1.6;color:#64748b;margin:0 0 14px}.registration-step{min-width:0}.registration-step .fg{min-width:0}
+.registration-review{border:1px solid #cbdaf5;border-radius:12px;padding:14px;background:#f5f8ff;color:#17243d;margin-bottom:18px;font-size:12px}.registration-review>strong{display:block;margin-bottom:10px;font-size:13px}.registration-review p{display:flex;gap:12px;justify-content:space-between;margin:7px 0;line-height:1.5}.registration-review p span{color:#63728a;flex-shrink:0}.registration-review b{font-weight:500;text-align:right;overflow-wrap:anywhere}
+#addModal .mb{display:flex;flex-direction:column;max-height:calc(100dvh - 32px);overflow:clip}#addModal [data-registration-wizard]{display:flex;flex-direction:column;min-height:0;overflow:clip}#addModal .mbody{overflow-y:auto;min-height:0;overscroll-behavior:contain}#addModal .mh,#addModal .mf,#addModal .registration-steps,#addModal .registration-step-progress{flex-shrink:0}#addModal .mf{gap:8px}#addModal [data-registration-next],#addModal [data-registration-prev]{margin-left:0}#addModal .mf .registration-feedback{margin-bottom:4px}
+#techCustomerForm .registration-steps{border:1px solid var(--tech-border,#e2e8f0);border-radius:12px 12px 0 0}#techCustomerForm .registration-step-progress{border:1px solid var(--tech-border,#e2e8f0);border-top:0;border-radius:0 0 12px 12px;margin-bottom:14px!important}#techCustomerForm .tech-form-actions-grid{display:flex;flex-wrap:wrap}#techCustomerForm .tech-form-actions-grid button{flex:1}#techCustomerForm .tech-form-actions-grid button:first-child{flex:0 1 auto}
+.registration-result{margin:auto;width:min(520px,calc(100% - 28px));max-height:calc(100dvh - 40px);padding:24px;border:1px solid #d9e3f1;border-radius:20px;box-shadow:0 20px 70px #10214733;color:#17243d;background:#fff;font:13px/1.6 'Segoe UI',Arial,sans-serif;overflow-y:auto;overscroll-behavior:contain}.registration-result::backdrop{background:#14213d99}.registration-result-head{display:flex;align-items:center;gap:12px}.registration-result-check{display:grid;place-items:center;flex-shrink:0;background:#e7f7ef;border:1px solid #bae2cc;color:#13794c;width:44px;height:44px;border-radius:50%;font-size:25px}.registration-result-kicker{font-size:10px;font-weight:600;letter-spacing:1px;color:#66758c;margin:0 0 3px}.registration-result h2{font-size:19px;line-height:1.35;margin:0;font-weight:650}.registration-result-note{color:#62718a;font-size:12px;margin:14px 0}.registration-result-fields{border:1px solid #dce4ef;border-radius:12px;overflow:hidden}.registration-result-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 13px;border-bottom:1px solid #e7edf5}.registration-result-row:last-child{border-bottom:0}.registration-result-row:first-child{background:#f0f5ff}.registration-result-row span{display:block;color:#66758c;font-size:11px}.registration-result-row strong{display:block;font-size:14px;font-weight:600;overflow-wrap:anywhere;user-select:text}.registration-result-row:first-child strong{font-size:20px;color:#123aad;letter-spacing:.5px}.registration-result button,.registration-result-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;border:1px solid #cbd7eb;border-radius:8px;background:#f5f8ff;color:#1648d8;font:500 12px/1.4 'Segoe UI',Arial,sans-serif;text-decoration:none;cursor:pointer}.registration-result button:focus-visible,.registration-result a:focus-visible,.registration-steps button:focus-visible{outline:3px solid #7db3ff;outline-offset:2px}.registration-result-row button{flex-shrink:0}.registration-result-actions{display:flex;gap:8px;flex-wrap:wrap}.registration-result-actions>*{flex:1}.registration-result [data-result-done]{background:#1648d8;border-color:#1648d8;color:#fff}.registration-result-message{font-size:11px;color:#5c6a7f;overflow-wrap:anywhere;margin:12px 0 0}.registration-copy-status{font-size:12px;color:#14764a;min-height:20px;margin:8px 0}.registration-result [hidden]{display:none!important}
+@media(max-width:600px){#addModal .mb{max-height:calc(100dvh - 16px)}.registration-steps button{flex-direction:column;align-items:center;text-align:center;font-size:10px;gap:4px}#addModal :is(.fc,.fs){font-size:16px}#addModal .mf button{flex:1;min-width:70px}#addModal .mf button:first-of-type{flex:0 1 auto}.registration-result{padding:19px}.registration-result h2{font-size:17px}.registration-result-actions{display:grid;grid-template-columns:1fr 1fr}.registration-result-actions [data-result-done]{grid-column:1/-1}.registration-review p{font-size:12px}#techCustomerForm :is(.tech-field,.tech-select,.tech-textarea){font-size:16px}}
+html[data-theme="dark"] .registration-steps,html[data-admin-theme="dark"] .registration-steps{border-color:#344358}.registration-result{color-scheme:light}
+[data-registration-form] .registration-feedback{padding:12px 14px;border:1px solid #cddcf9;border-radius:10px;background:#eff5ff;color:#193f83;font-size:13px;line-height:1.6;grid-column:1/-1;flex-basis:100%;margin:0 0 10px;overflow-wrap:anywhere}
+[data-registration-form] .registration-feedback[data-error="true"]{background:#fff1f2;border-color:#fecdd3;color:#9f1239}
+[data-registration-form] [hidden]{display:none!important}
+[data-registration-form] .registration-photo-remove{border:0;background:transparent;color:#a1283c;padding:8px 0;font:inherit;font-size:12px;min-height:40px;text-align:left;text-decoration:underline;cursor:pointer}
+[data-registration-form] :is(.upload-preview-card,.tech-upload-preview-card){border-radius:12px;overflow:hidden;background:#f1f5f9;min-height:90px}
+[data-registration-form] :is(.upload-preview-card,.tech-upload-preview-card) img{display:block;width:100%;height:100%;max-height:150px;object-fit:contain}
+[data-registration-form] :is(.upload-preview-name,.tech-upload-preview-name){overflow-wrap:anywhere;word-break:break-word}
+[data-registration-form][aria-busy="true"] button[type="submit"]{opacity:.75;cursor:wait}
+#addModal .mb{max-width:920px;width:calc(100% - 24px)}
+#addModal .mh{position:sticky;top:0;z-index:2;background:var(--surface-strong,#fff)}
+#addModal .mf{display:flex;flex-wrap:wrap;position:sticky;bottom:0;z-index:2;background:var(--surface-strong,#fff);border-top:1px solid #e2e8f0}
+@media(max-width:600px){#addModal .form-row{grid-template-columns:minmax(0,1fr)}#addModal .mbody{padding:16px}#addModal .upload-preview-row{gap:10px}#addModal .mf button[type="submit"]{flex:1}#techCustomerForm .tech-form-actions-grid{grid-template-columns:1fr!important}#techCustomerForm .tech-form-actions-grid .btn{min-height:46px}}
+html[data-theme="dark"] [data-registration-form] .registration-feedback,html[data-admin-theme="dark"] [data-registration-form] .registration-feedback{background:#162c4c;color:#dbeafe;border-color:#365a8b}
+.registration-location {
+  --reg-blue:#1648d8; --reg-yellow:#ffe24a; --reg-line:#e2e8f0; --reg-muted:#64748b;
+  margin:14px 0; padding:14px; min-width:0; grid-column:1/-1;
+  border:1px solid var(--reg-line); border-radius:12px;
+  background:var(--surface-strong,var(--tech-panel,#fff)); color:var(--text,var(--tech-text,#17243d));
+  font-family:Roboto,"Segoe UI",system-ui,sans-serif; font-size:13px; line-height:1.5;
+}
+.registration-location-title {display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:12px}
+.registration-location-title>i {display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--reg-yellow);color:#17398b;font-size:16px}
+.registration-location-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.registration-location-actions .btn {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:9px 12px;border:1px solid #d5dff5;border-radius:9px;background:#eef3ff;color:#1648d8;font-family:inherit;font-size:13px;font-weight:500;box-shadow:none}
+.registration-location-actions .btn i {font-size:16px;line-height:1}
+.registration-location-actions .btn:disabled {opacity:.6;cursor:wait}
+.registration-location-actions a {display:inline-flex;align-items:center;gap:5px;min-height:40px;font-size:12px;color:var(--reg-blue);text-decoration:none}
+.registration-location [hidden] {display:none!important}
+.registration-location output {display:block;font-size:12px;padding:4px 0 10px;line-height:1.5;color:var(--reg-muted)}
+.registration-location output[data-error="true"] {color:#c52d3b}
+.registration-location-coordinates {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0}
+.registration-location label {display:block;font-size:12px;font-weight:500;letter-spacing:0;text-transform:none}
+.registration-location input:not([type=checkbox]):not([type=radio]):not([type=hidden]) {display:block;width:100%;min-height:42px;box-sizing:border-box;margin:6px 0 10px;padding:10px 11px;border:1px solid var(--reg-line);border-radius:9px;background:var(--surface-strong,var(--tech-panel,#fff));color:inherit;font:400 14px/1.4 Roboto,"Segoe UI",system-ui,sans-serif;box-shadow:none}
+.registration-location input:focus {outline:2px solid #1648d833;outline-offset:1px;border-color:#1648d8!important}
+.registration-location-confirm {display:flex!important;align-items:flex-start;gap:9px;margin:8px 0 4px;min-height:40px;padding:8px 0;line-height:1.5;cursor:pointer}
+.registration-location-confirm input {width:17px;height:17px;margin:1px 0 0;flex-shrink:0;accent-color:var(--reg-blue)}
+.registration-location-map {height:230px;margin:10px 0;border-radius:10px;overflow:hidden;z-index:0}
+.registration-location-help {border-top:1px solid var(--reg-line);padding-top:8px;margin-top:3px}
+.registration-location-help summary {display:flex;align-items:center;gap:6px;min-height:32px;font-size:12px;font-weight:400;color:var(--reg-muted);cursor:pointer;list-style:none}
+.registration-location-help summary::-webkit-details-marker {display:none}
+.registration-location-help small {display:block;font-size:12px;line-height:1.6;color:var(--reg-muted);padding:6px 0}
+.registration-review-actions {grid-template-columns:minmax(0,1fr)}
+.registration-review-actions .request-form>div>label {display:block;margin:8px 0}
+.registration-review-actions .request-form>div>label input {display:block;width:100%;box-sizing:border-box;margin-top:6px}
+/* One title in the technician app bar; compact, familiar Android controls. */
+body.tech-page-create_customer {--tech-primary:#1648d8;--tech-primary-dark:#123aad;--tech-primary-soft:#eef3ff;--tech-focus:#1648d833;--tech-bg:#f5f7fb;--tech-warning-soft:#fff9d8;--tech-warning:#8a6800}
+.tech-page-create_customer .tech-shell {max-width:760px!important}
+#techCustomerForm .tech-create-section {border:1px solid var(--tech-border);border-radius:12px;box-shadow:none;margin-bottom:12px}
+#techCustomerForm .tech-create-section>summary {padding:12px 14px;min-height:52px}
+#techCustomerForm .tech-create-section-title {font-size:13px;font-weight:600;gap:9px}
+#techCustomerForm .tech-create-section-title>i {width:28px;height:28px;font-size:16px;background:#fff5ba;color:#1648d8;border-radius:8px;box-shadow:none}
+#techCustomerForm .tech-create-section-body {padding:14px}
+#techCustomerForm .tech-create-grid {gap:12px}
+#techCustomerForm .tech-field-card {background:transparent;border:0;padding:0;box-shadow:none}
+#techCustomerForm .tech-field-card label {font-size:12px;font-weight:500;line-height:1.5;margin-bottom:6px;text-transform:none;letter-spacing:0}
+#techCustomerForm :is(.tech-field,.tech-select,.tech-textarea) {font-family:inherit;font-size:14px;font-weight:400;line-height:1.5;min-height:44px;border-radius:9px!important;background:var(--tech-panel);padding:10px 11px;box-shadow:none}
+#techCustomerForm :is(.field-hint,.tech-sync-card .label,.tech-sync-card .value,.tech-upload-preview-name,.tech-upload-preview-state) {font-size:12px;font-weight:400;line-height:1.5}
+#techCustomerForm .tech-sync-grid {margin-top:10px;gap:8px}
+#techCustomerForm .tech-sync-card {padding:8px 10px;box-shadow:none}
+#techCustomerForm .tech-mode-btn {min-height:44px;font-size:12px;font-weight:500}
+#techCustomerForm .tech-form-actions {padding:8px;border-radius:12px;box-shadow:0 2px 12px #17243d0a}
+#techCustomerForm .tech-form-actions-grid {grid-template-columns:1fr 1.15fr;gap:8px}
+#techCustomerForm .btn {min-height:44px;font:500 13px/1.4 Roboto,"Segoe UI",system-ui,sans-serif;border-radius:9px}
+#techCustomerForm .btn-primary {background:#1648d8;border-color:#1648d8;color:#fff}
+#techCustomerForm .btn-outline-light {background:#fff7cc;border-color:#f0df88;color:#604d00}
+#techCustomerForm .registration-location {border:0;padding:0;margin:0;background:transparent}
+#techCustomerForm .registration-location-title {display:none}
+#techCustomerForm .registration-location-actions .btn {min-height:44px}
+#addModal {font-family:'Plus Jakarta Sans',Roboto,"Segoe UI",system-ui,sans-serif}
+#addModal .mt {font-size:16px;font-weight:600;letter-spacing:-.25px}
+#addModal .mh {border-bottom:2px solid #ffe24a}
+#addModal .fl {font-size:12px;font-weight:500;text-transform:none;letter-spacing:0}
+#addModal :is(.fc,.fs) {font-size:13px;font-weight:400;min-height:42px;border-radius:9px}
+#addModal .customer-form-section {font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:#1648d8}
+#addModal .btn {font-size:13px;min-height:42px;border-radius:9px}
+html[data-theme="dark"] .registration-location,html[data-admin-theme="dark"] .registration-location,body[data-theme="dark"] .registration-location {--reg-line:#344358;--reg-muted:#a6b4c8}
+html[data-theme="dark"] body.tech-page-create_customer {--tech-bg:#101a2b;--tech-primary-soft:#1c3153;--tech-primary:#7ca4ff;--tech-primary-dark:#a8c2ff}
+@media(max-width:480px){.registration-location{padding:12px}.registration-location-actions .btn{flex:1}.registration-location-actions a{width:100%;min-height:28px}.registration-location-coordinates{gap:8px}#techCustomerForm .tech-create-section-body{padding:12px}#techCustomerForm .tech-form-actions-grid{grid-template-columns:1fr 1.15fr}}
+
+.registration-photo-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}.registration-photo-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:10px 14px;border:1px solid #c9d7ef;border-radius:10px;background:#f4f7ff;color:#1546aa;font:inherit;font-weight:600;cursor:pointer}.registration-photo-button:hover{background:#e7efff}.registration-photo-button:focus-visible{outline:3px solid #38bdf8;outline-offset:2px}.registration-photo-button:disabled{opacity:.55;cursor:wait}[data-registration-form] input[hidden]{display:none!important}[data-theme="dark"] .registration-photo-button,[data-admin-theme="dark"] .registration-photo-button{background:#172740;border-color:#395173;color:#d4e5ff}
+
+#techCustomerForm .registration-steps{scroll-margin-top:90px}
+@media(max-width:768px){body.tech-page-create_customer #oa-launch{bottom:calc(var(--tech-nav-height,70px) + 100px + env(safe-area-inset-bottom))}#techCustomerForm [name=location_confirmed]{scroll-margin-bottom:170px}}
+
+#techCustomerForm .tech-form-actions{position:sticky;bottom:calc(var(--tech-nav-height,70px) + 12px + env(safe-area-inset-bottom));margin-bottom:0}
+
+/* Technician field registration uses the same palette and controls as the app. */
+body.tech-page-create_customer{--tech-primary:#087c93;--tech-primary-dark:#08687b;--tech-primary-soft:#e5f6f9;--tech-bg:#f2f5f7}
+html[data-theme="dark"] body.tech-page-create_customer{--tech-primary:#41bfd4;--tech-primary-dark:#86d7e5;--tech-primary-soft:#173b43;--tech-bg:#0f171d}
+.tech-page-intro{margin:2px 0 18px}.tech-page-intro h2{margin:0 0 5px;font-size:22px;font-weight:650;line-height:1.35}.tech-page-intro p{margin:0;font-size:13px;color:var(--tech-muted);max-width:50ch}
+#techCustomerForm .tech-registration-panel{padding:22px;margin:0 0 16px}
+#techCustomerForm .tech-registration-panel h3{display:flex;align-items:center;gap:10px;margin:0 0 16px;font-size:16px;font-weight:650;line-height:1.4}
+#techCustomerForm .tech-registration-panel h3>.tech-icon{color:var(--tech-primary-dark);width:21px;height:21px}
+#techCustomerForm .tech-create-grid{gap:18px}
+#techCustomerForm .tech-field-card{display:flex;flex-direction:column;gap:7px}
+#techCustomerForm label,#techCustomerForm .tech-field-label{display:block;margin:0;font-size:13px;font-weight:600}
+#techCustomerForm label small{margin-left:6px;font-size:11px;font-weight:400;color:var(--tech-muted)}
+#techCustomerForm :is(.form-control,.form-select){min-height:46px;font-weight:400;border-radius:9px;box-shadow:none}
+#techCustomerForm .field-hint{display:block;font-size:12px;line-height:1.6;color:var(--tech-muted);margin:0}
+#techCustomerForm .registration-installer{display:flex;align-items:center;gap:9px;background:var(--tech-panel-soft);font-size:14px;font-weight:500}
+#techCustomerForm .registration-steps{padding:12px 8px 8px;border-bottom:0}
+#techCustomerForm .registration-steps button{padding:7px 6px;gap:7px;color:var(--tech-muted)}
+#techCustomerForm .registration-steps button[aria-current="step"]{background:var(--tech-primary-soft);color:var(--tech-primary-dark)}
+#techCustomerForm .registration-steps button[aria-current="step"]>span:first-child{background:var(--tech-primary);border-color:var(--tech-primary);color:var(--tech-panel)}
+#techCustomerForm .registration-step-progress{color:var(--tech-muted);padding:4px 16px 13px}
+#techCustomerForm .tech-account-options{margin-top:22px;padding-top:18px;border-top:1px solid var(--tech-border)}
+#techCustomerForm .tech-mode-switch{margin:8px 0 10px;padding:4px;border:1px solid var(--tech-border);border-radius:11px;background:var(--tech-panel-soft);gap:4px}
+#techCustomerForm .tech-mode-btn{min-height:44px;font-size:13px;font-weight:600;border-color:transparent;background:transparent}
+#techCustomerForm .tech-mode-btn.active{background:var(--tech-panel);color:var(--tech-primary-dark);border-color:var(--tech-border)}
+#techCustomerForm #techExistingAccountField{margin-top:16px}
+#techCustomerForm .tech-document-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+#techCustomerForm .tech-document{min-width:0}
+#techCustomerForm .tech-upload-preview-card{height:140px;min-height:140px;margin-top:10px;border:1px dashed var(--tech-border);background:var(--tech-panel-soft)}
+#techCustomerForm .tech-upload-preview-empty{gap:8px;color:var(--tech-muted);font-size:12px}
+#techCustomerForm .tech-upload-preview-empty .tech-icon{width:28px;height:28px}
+#techCustomerForm .registration-photo-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+#techCustomerForm .registration-photo-button{min-height:44px;padding:8px;font-size:13px;font-weight:500;border-color:var(--tech-border);color:var(--tech-primary-dark);background:var(--tech-panel)}
+#techCustomerForm .registration-photo-button:hover{background:var(--tech-primary-soft)}
+#techCustomerForm .tech-upload-preview-name{font-size:12px;overflow-wrap:anywhere}.tech-upload-preview-state{font-size:12px;line-height:1.5}
+#techCustomerForm .tech-upload-preview-meta{gap:3px;min-width:0}
+#techCustomerForm .registration-photo-remove{font-size:12px;min-height:36px;text-align:left}
+.tech-registration-extra{padding:18px 22px;margin-bottom:16px}
+.tech-registration-extra>summary{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer;list-style:none;font-size:14px;font-weight:600}
+.tech-registration-extra>summary::-webkit-details-marker{display:none}.tech-registration-extra>summary>span{font-size:12px;font-weight:400;color:var(--tech-muted);margin-left:auto}
+.tech-registration-extra>summary>.tech-icon{width:16px;height:16px;transform:rotate(90deg)}.tech-registration-extra[open]>summary>.tech-icon{transform:rotate(-90deg)}
+.tech-registration-extra[open]>.tech-create-grid{margin-top:18px}
+#techCustomerForm .registration-review{background:transparent;border:0;padding:0;color:var(--tech-text);font-size:14px}
+#techCustomerForm .registration-review>strong{display:none}#techCustomerForm .registration-review p{padding:9px 0;margin:0;border-bottom:1px solid var(--tech-border);font-size:13px}
+#techCustomerForm .registration-review p span{color:var(--tech-muted)}
+#techCustomerForm .tech-registration-checklist{display:flex;flex-wrap:wrap;gap:8px 18px;margin:16px 0;color:var(--tech-success);font-size:12px}#techCustomerForm .tech-registration-checklist [data-ready="false"]{color:var(--tech-danger)}
+#techCustomerForm .tech-form-actions{position:static;padding:16px;margin:0 0 20px;border:1px solid var(--tech-border);border-radius:12px;box-shadow:none;background:var(--tech-panel)}
+#techCustomerForm .tech-draft-status{margin:0 0 12px;color:var(--tech-muted);font-size:12px;line-height:1.5}
+#techCustomerForm .tech-form-actions-grid{display:flex;gap:8px}#techCustomerForm .tech-form-actions-grid button{min-height:44px;font-size:13px;font-weight:600}#techCustomerForm .tech-form-actions-grid button:first-child{flex:1}
+#techCustomerForm .registration-location-coordinates label{font-size:12px;font-weight:400}
+#techCustomerForm .registration-location-confirm{display:flex;gap:10px;align-items:flex-start;font-size:13px;font-weight:400;line-height:1.6;margin-top:14px}
+#techCustomerForm .registration-location-confirm input{width:20px;height:20px;flex:0 0 20px;accent-color:var(--tech-primary)}
+#techCustomerForm [data-location-status]{font-size:13px;margin:12px 0;color:var(--tech-muted)}
+.tech-request-archive .tech-request-side{gap:8px}.tech-request-archive .tech-request-item{padding:16px 0;margin-top:12px;border-top:1px solid var(--tech-border);border-radius:0;box-shadow:none}
+@media(max-width:600px){#techCustomerForm .tech-registration-panel,.tech-registration-extra{padding:18px 16px}#techCustomerForm .tech-create-grid,#techCustomerForm .tech-document-grid{grid-template-columns:1fr}#techCustomerForm .tech-document-grid{gap:24px}#techCustomerForm .registration-steps button{flex-direction:column;text-align:center;font-size:11px;gap:5px}#techCustomerForm .form-control,#techCustomerForm .form-select{font-size:16px}#techCustomerForm .registration-review p{gap:10px}#techCustomerForm .registration-review p span{max-width:42%;white-space:normal}#techCustomerForm .tech-form-actions-grid button{padding-inline:10px;font-size:12px}#techCustomerForm .tech-form-actions-grid .tech-icon{display:none}.tech-page-intro h2{font-size:21px}}

@@ -11,15 +11,23 @@
       const allBatches = Array.isArray(batches) ? batches : [];
       const singleBatches = allBatches.filter((b) => Number(b.qty_total || b.vouchers_count || b.qty_created || 0) <= 1);
       const multiBatches = allBatches.filter((b) => Number(b.qty_total || b.vouchers_count || b.qty_created || 0) > 1);
+      const formatValidity = (value) => {
+        const match = String(value || '').trim().toLowerCase().match(/^(\d+)(w|d|h|m|s)$/);
+        if (!match) return String(value || '').trim() || 'Voucher';
+        return `${Number(match[1])} ${{ w:'minggu', d:'hari', h:'jam', m:'menit', s:'detik' }[match[2]]}`;
+      };
     %>
     <% if (msg) { %>
       <div class="alert-agent alert-<%= msg.type === 'error' ? 'danger' : msg.type === 'warning' ? 'warning' : 'success' %>"><%= msg.text %></div>
     <% } %>
 
     <section class="hero">
+      <span class="page-eyebrow"><i class="bi bi-ticket-perforated"></i> Voucher</span>
       <h1><%= currentVoucherPage === 'batch' ? 'Voucher Banyak' : 'Voucher Satuan' %></h1>
       <p><%= currentVoucherPage === 'batch' ? 'Buat stok voucher banyak, lihat total kode, lalu cetak A4 atau ekspor CSV.' : 'Buat 1 voucher untuk pembeli langsung, lalu bagikan gambar atau salin kode dari HP.' %></p>
     </section>
+
+    <%- include('../partials/voucher_history', { historyEndpoint: '/agent/vouchers/history' }) %>
 
     <section class="voucher-menu" aria-label="Menu voucher agent">
       <a class="voucher-menu-link <%= currentVoucherPage === 'single' ? 'active' : '' %>" href="/agent/vouchers/single">
@@ -52,12 +60,13 @@
                    const buy = Number(p.buy_price || 0);
                    const profit = Math.max(0, sell - buy);
               %>
-                <div class="vcard" role="button" tabindex="0" data-price-id="<%= p.id %>" data-title="<%= p.profile_name %>" data-buy-price="<%= buy %>" data-sell-price="<%= sell %>">
-                  <span class="badgey s"><i class="bi bi-wifi"></i> <%= p.validity || 'Voucher' %></span>
+                <div class="vcard" role="button" tabindex="0" data-price-id="<%= p.id %>" data-title="<%= p.profile_name %>" data-buy-price="<%= buy %>" data-sell-price="<%= sell %>" data-validity-conflict="<%= p.validity_conflict ? '1' : '0' %>">
+                  <span class="badgey <%= p.validity_conflict ? 'd' : 's' %>"><i class="bi bi-wifi"></i> <%= formatValidity(p.validity) %></span>
                   <div class="name"><%= p.profile_name %></div>
                   <div class="price">Rp <%= sell.toLocaleString('id-ID') %></div>
                   <div class="meta"><%= p.router_name || 'Default Router' %></div>
                   <div class="meta">Potong Rp <%= buy.toLocaleString('id-ID') %> - Profit Rp <%= profit.toLocaleString('id-ID') %></div>
+                  <% if (p.validity_conflict) { %><div class="meta" style="color:#dc2626;font-weight:800">Durasi aplikasi dan MikroTik berbeda. Hubungi admin.</div><% } %>
                 </div>
               <% }) %>
             </div>
@@ -188,7 +197,7 @@
                 </div>
                 <div class="btn-row" style="margin-top:10px">
                   <a class="btn-mini" href="/agent/vouchers/batches/<%= b.id %>"><i class="bi bi-eye"></i> Detail Batch</a>
-                  <a class="btn-action" target="_blank" href="/agent/vouchers/batches/<%= b.id %>/print" data-agent-print-confirm data-ready-count="<%= ready %>" data-total-count="<%= total %>"><i class="bi bi-printer"></i> Print A4</a>
+                  <a class="btn-action" href="/agent/vouchers/batches/<%= b.id %>/print" data-agent-print-confirm data-ready-count="<%= ready %>" data-total-count="<%= total %>"><i class="bi bi-printer"></i> Print A4</a>
                   <a class="btn-mini" href="/agent/vouchers/batches/<%= b.id %>/export.csv"><i class="bi bi-filetype-csv"></i> CSV</a>
                 </div>
               </div>
@@ -248,6 +257,10 @@
         updateSubmit();
       };
       const choose = (card) => {
+        if (card.getAttribute('data-validity-conflict') === '1') {
+          window.alert('Paket ini belum bisa dijual karena masa aktif aplikasi dan MikroTik berbeda. Hubungi admin untuk menyamakan durasinya.');
+          return;
+        }
         selectedCard = card;
         input.value = card.getAttribute('data-price-id') || '';
         grid.querySelectorAll('.vcard').forEach(el => el.classList.remove('sel'));

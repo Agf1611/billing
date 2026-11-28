@@ -1,0 +1,16 @@
+<% const fixedGuideMethod = typeof guideMethod !== 'undefined' ? guideMethod : ''; const guideIsReady = typeof guideReady !== 'undefined' && guideReady; %>
+<script src="/js/customer-payment-guide.js?v=20261105-compact" defer></script>
+<details class="checkout-help checkout-help-disclosure" data-payment-guide data-fixed-method="<%= fixedGuideMethod %>" data-guide-ready="<%= guideIsReady ? 'true' : 'false' %>" aria-label="Cara bayar">
+  <summary>Cara bayar</summary>
+  <div class="checkout-help-content">
+    <div data-guide-panel="qris" hidden>
+      <ol><li data-qris-preparation>Simpan QR setelah melanjutkan.</li><li>Buka QRIS di aplikasi bank, DANA, atau ShopeePay. Pilih QR dari galeri, atau pindai dari perangkat lain.</li><li>Periksa penerima dan nominal, lalu bayar.</li></ol>
+    </div>
+    <div data-guide-panel="manual" hidden>
+      <ol><li data-transfer-preparation>Lanjutkan untuk melihat rekening tujuan.</li><li>Transfer tepat sesuai nominal, termasuk kode unik. Jangan dibulatkan.</li><li>Simpan bukti, lalu periksa status tagihan.</li></ol>
+    </div>
+    <div data-guide-panel="other" hidden><ol><li>Lanjutkan ke penyedia pembayaran.</li><li>Ikuti nomor dan nominal yang diberikan.</li><li>Selesaikan pembayaran, lalu periksa status tagihan.</li></ol></div>
+    <p class="checkout-simple-note" data-hours-note hidden>Pengecekan otomatis 07.00–20.00 WIB. Di luar jam tersebut, tunggu mulai 07.00 WIB berikutnya.</p>
+    <p class="checkout-simple-note">Saldo sudah terpotong? Jangan bayar ulang. Simpan bukti dan hubungi admin jika belum tercatat.</p>
+  </div>
+</details>

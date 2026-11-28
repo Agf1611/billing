@@ -1,0 +1,30 @@
+.payment-instructions{--pi-blue:#2563eb;--pi-line:#e1e7f0;--pi-muted:#66758c;color:#172b4d;font-size:12px;line-height:1.7;overflow-wrap:anywhere;scroll-margin-top:85px}
+.payment-instructions [hidden]{display:none!important}
+.payment-instructions .pi-kicker{font-size:9px;letter-spacing:.09em;font-weight:700;color:var(--pi-blue)}
+.payment-instructions h3{font-size:14px!important;line-height:1.4;margin:4px 0 6px!important}
+.payment-instructions p{margin:8px 0;font-size:12px;line-height:1.7;color:var(--pi-muted)}
+.payment-instructions .pi-visual{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:14px 8px;margin:14px 0 6px;background:#f0f5ff;border:1px solid #e0eaff;border-radius:10px}
+.payment-instructions .pi-visual>div{flex:1;min-width:0;text-align:center}
+.payment-instructions .pi-visual svg{display:block;width:42px;height:42px;margin:0 auto 8px;fill:none;stroke:var(--pi-blue);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.payment-instructions .pi-visual b{display:block;font-size:10px;font-weight:600;line-height:1.5}
+.payment-instructions .pi-visual>span{color:#94a9d1;font-size:17px}
+.payment-instructions .pi-caption{font-size:10px;line-height:1.6;margin:5px 0 10px}
+.payment-instructions .pi-choice{font-weight:600;color:#172b4d;margin:14px 0 8px}
+.payment-instructions .pi-app{border:1px solid var(--pi-line);border-radius:9px;background:#fff;margin:8px 0;overflow:hidden}
+.payment-instructions .pi-app summary{display:flex;align-items:center;gap:9px;cursor:pointer;padding:11px 12px;min-height:44px;font-size:12px;font-weight:600;list-style:none;color:#172b4d}
+.payment-instructions .pi-app summary::-webkit-details-marker{display:none}
+.payment-instructions .pi-app summary:after{content:'+';margin-left:auto;font-size:18px;font-weight:400;color:var(--pi-blue)}
+.payment-instructions .pi-app[open] summary:after{content:'−'}.payment-instructions .pi-app[open] summary{border-bottom:1px solid var(--pi-line)}
+.payment-instructions .pi-badge{display:inline-flex;align-items:center;justify-content:center;background:#eff5ff;color:#1675d1;border-radius:7px;width:26px;height:26px;flex-shrink:0;font-weight:700;font-size:12px}
+.payment-instructions .pi-orange{background:#fff1e8;color:#dc5717}.payment-instructions .pi-bank{background:#eef5f1;color:#217950}
+.payment-instructions ol{display:block!important;margin:12px 0!important;padding-left:22px!important;list-style:decimal!important;counter-reset:none!important}
+.payment-instructions li{display:list-item!important;position:static!important;min-height:0!important;margin:0 0 10px!important;padding:0 0 0 3px!important;font-size:12px!important;line-height:1.8!important;color:#42516a!important;background:none!important;border:0!important;box-shadow:none!important}
+.payment-instructions li:before{display:none!important}.payment-instructions li::marker{color:var(--pi-blue);font-weight:700}
+.payment-instructions .pi-app ol{margin:12px 14px 8px!important;padding-left:18px!important}
+.payment-instructions .pi-app>p{margin:10px 14px}.payment-instructions .pi-source{display:inline-block;margin:0 14px 12px;font-size:11px;color:var(--pi-blue);text-decoration:none}
+.payment-instructions .pi-tip,.payment-instructions .pi-example{padding:11px 12px;background:#fff8e9;border:1px solid #f4e4b4;border-radius:9px;margin-top:12px;font-size:11px;color:#795820;line-height:1.7}
+.payment-instructions .pi-example>span{display:block;font-size:9px;letter-spacing:.04em}.payment-instructions .pi-example>strong{display:block;font-size:22px;margin:5px 0;color:#172b4d;letter-spacing:.03em}
+.payment-instructions mark{background:#ffdf75;color:#172b4d;padding:1px 3px;border-radius:4px}.payment-instructions .pi-example p{font-size:11px;color:#795820;margin-bottom:0}
+.payment-instructions .checkout-hours{font-size:11px!important;line-height:1.7;margin-top:12px;padding:11px 12px;background:#f5f7fb;border-radius:8px;color:#52627b}.payment-instructions .checkout-hours strong{display:block;color:#172b4d}
+.payment-instructions summary:focus-visible,.payment-instructions a:focus-visible{outline:3px solid #93b4ff;outline-offset:2px}
+@media(max-width:360px){.payment-instructions .pi-visual{gap:3px;padding:12px 4px}.payment-instructions .pi-visual b{font-size:9px}.payment-instructions .pi-visual svg{width:36px;height:36px}}

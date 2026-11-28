@@ -1,0 +1,223 @@
+<%
+  const nw = networkWorkspace || { assets: [], cables: [], plans: [], inventory: [], optical: [], opticalSettings: {}, stats: {} };
+  const nwStats = nw.stats || {};
+  const assetLabels = { server:'Server', olt:'OLT', odc:'ODC', splitter:'Splitter', odp:'ODP', closure:'Joint Closure', pole:'Tiang' };
+  const statusLabels = { planned:'Rencana', building:'Dibangun', active:'Aktif', inactive:'Nonaktif' };
+  const networkAreas = [...new Set(nw.assets.map((item)=>String(item.area||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'id'));
+  const hasPoint = (item) => item.lat !== null && item.lat !== undefined && item.lat !== '' && item.lng !== null && item.lng !== undefined && item.lng !== '' && Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lng));
+  const mapCustomers = typeof customers !== 'undefined' && Array.isArray(customers) ? customers : [];
+  const customersWithoutPoint = mapCustomers.filter((item)=>!hasPoint(item));
+  const assetsWithoutPoint = nw.assets.filter((item)=>item.status !== 'inactive' && !hasPoint(item));
+  const cablesInProgress = nw.cables.filter((item)=>item.status === 'planned' || item.status === 'building');
+  const draftPlans = nw.plans.filter((item)=>item.status === 'draft');
+  const operationalIssueCount = customersWithoutPoint.length + assetsWithoutPoint.length + cablesInProgress.length + draftPlans.length;
+%>
+<header class="no-command">
+  <div><h1 data-nw-mode-title>Peta jaringan</h1><p data-nw-mode-description>Cari perangkat atau pelanggan untuk menelusuri hubungan jalurnya.</p></div>
+  <div class="no-command-actions"><nav class="nw-mode-switch" aria-label="Mode kerja peta">
+    <button type="button" class="active" data-nw-mode="operations" aria-pressed="true"><i aria-hidden="true" class="bi bi-compass"></i> Pantau</button>
+    <% if(canEditNetwork){ %><button type="button" data-nw-mode="planning" aria-pressed="false"><i aria-hidden="true" class="bi bi-pencil"></i> Edit</button><% } %>
+    <button type="button" data-nw-mode="incidents" aria-pressed="false"><i aria-hidden="true" class="bi bi-activity"></i> Gangguan</button>
+  </nav></div>
+</header>
+<nav class="no-navigation" aria-label="Alat jaringan">
+  <button type="button" data-no-browser-toggle data-nw-view="map"><i aria-hidden="true" class="bi bi-diagram-3"></i> Jaringan</button>
+  <button type="button" data-nw-view="map"><i aria-hidden="true" class="bi bi-map"></i> Peta</button>
+  <button type="button" data-nw-view="assets"><i aria-hidden="true" class="bi bi-list-ul"></i> Daftar</button>
+  <button type="button" data-nw-view="audit"><i aria-hidden="true" class="bi bi-clipboard-check"></i> Periksa data</button>
+  <button type="button" data-nw-view="history"><i aria-hidden="true" class="bi bi-clock-history"></i> Riwayat</button>
+  <button type="button" data-nw-refresh-workspace><i aria-hidden="true" class="bi bi-arrow-clockwise"></i> Perbarui</button>
+  <button type="button" data-nw-view="settings"><i aria-hidden="true" class="bi bi-sliders"></i> Tampilan</button>
+  <% if(canEditNetwork){ %><details class="no-edit-only"><summary><i aria-hidden="true" class="bi bi-plus-lg"></i> Tambah</summary><div class="no-create-options">
+    <% Object.entries(assetLabels).forEach(([type,label])=>{ %><button type="button" data-nw-quick-asset="<%= type %>"><%= label %></button><% }); %>
+    <button type="button" data-nw-open-cable>Jalur kabel</button><button type="button" data-nw-open-plan>Rencana pembangunan</button>
+  </div></details><% } %>
+</nav>
+<p class="no-notice" data-no-notice role="status" aria-live="polite"></p>
+<section class="nw-panel" data-nw-panel="audit" hidden>
+  <header class="nw-panel-head"><div><h2>Pemeriksaan data jaringan</h2><p>Daftar pekerjaan pendataan. Pemeriksaan ini tidak mengubah pemetaan atau mengirim pemberitahuan.</p></div><button class="btn btn-g" type="button" data-no-audit-refresh>Periksa ulang</button></header>
+  <label>Jenis catatan <select class="nw-select" data-no-audit-kind><option value="all">Semua</option><option value="location">Lokasi</option><option value="mapping">Pelanggan / ODP</option><option value="trunk">Sumber OLT / PON</option><option value="topology">Hubungan jalur</option></select></label>
+  <div data-no-audit-body></div>
+</section>
+<section class="nw-panel" data-nw-panel="incidents" hidden>
+  <header class="nw-panel-head"><div><h2>Gangguan tercatat</h2><p>Kejadian dari sistem monitoring. Dugaan wilayah tidak memastikan titik kabel putus.</p></div><button class="btn btn-g" type="button" data-no-incidents-refresh>Perbarui</button></header><div data-no-incidents></div>
+</section>
+<section class="nw-panel" data-nw-panel="history" hidden><header class="nw-panel-head"><div><h2>Riwayat perubahan jaringan</h2><p>50 perubahan terakhir yang tercatat, beserta petugasnya.</p></div></header><div data-no-history></div></section>
+
+<nav class="nw-tabs" aria-label="Menu peta jaringan">
+  <button type="button" class="nw-tab active" data-nw-tab="map"><i class="bi bi-map"></i><span>Peta</span></button>
+  <button type="button" class="nw-tab" data-nw-tab="assets"><i class="bi bi-hdd-network"></i><span>Perangkat</span><b><%= nw.assets.length %></b></button>
+  <button type="button" class="nw-tab" data-nw-tab="cables"><i class="bi bi-bezier2"></i><span>Jalur Kabel</span><b><%= nw.cables.length %></b></button>
+  <button type="button" class="nw-tab" data-nw-tab="planning"><i class="bi bi-rulers"></i><span>Perencanaan</span><b><%= nw.plans.filter((plan) => ['draft','validated'].includes(plan.status)).length %></b></button>
+  <button type="button" class="nw-tab" data-nw-tab="optical"><i class="bi bi-lightning-charge"></i><span>Kapasitas & Optik</span></button>
+</nav>
+
+<section class="nw-map-toolbar" data-nw-map-only>
+  <div class="nw-field nw-search-field"><i class="bi bi-search"></i><input type="search" placeholder="Cari server, OLT, ODC, ODP, atau pelanggan" data-nw-global-search></div>
+  <select class="nw-select" data-nw-map-type aria-label="Filter jenis perangkat">
+    <option value="all">Semua perangkat</option>
+    <% Object.entries(assetLabels).forEach(([value,label]) => { %><option value="<%= value %>"><%= label %></option><% }) %>
+  </select>
+  <select class="nw-select" data-nw-map-status aria-label="Filter status perangkat">
+    <option value="all">Semua status</option>
+    <% Object.entries(statusLabels).forEach(([value,label]) => { %><option value="<%= value %>"><%= label %></option><% }) %>
+  </select>
+  <select class="nw-select" data-nw-map-area aria-label="Filter wilayah"><option value="all">Semua wilayah</option><% networkAreas.forEach((area)=>{ %><option value="<%= area %>"><%= area %></option><% }) %></select>
+  <button type="button" class="btn btn-g" id="nwStaffToggle" onclick="toggleStaffPanel()" aria-controls="staffLivePanel" aria-expanded="false"><i class="bi bi-people"></i> Karyawan Live</button>
+  <button type="button" class="btn btn-g" data-nw-fit><i class="bi bi-arrows-fullscreen"></i> Seluruh jaringan</button>
+</section>
+
+<section class="nw-panel nw-display-settings" data-nw-panel="settings" hidden>
+  <header class="nw-panel-head"><div><h2>Pengaturan Tampilan Peta</h2><p>Pilihan tampilan tersimpan pada browser ini dan tidak mengubah data jaringan.</p></div></header>
+  <div class="nw-display-grid">
+    <label class="nw-display-option"><span class="nw-display-icon"><i class="bi bi-globe-asia-australia"></i></span><span><strong>Dasar peta</strong><small>Pilih citra satelit atau peta jalan.</small></span><select data-nw-base-map aria-label="Dasar peta"><option value="satellite">Satelit</option><option value="street">Peta jalan</option></select></label>
+    <label class="nw-display-option"><span class="nw-display-icon"><i class="bi bi-bezier2"></i></span><span><strong>Animasi aliran kabel</strong><small>Bergerak halus pada jalur yang terlihat. Otomatis berhenti saat peta digeser.</small></span><input type="checkbox" data-nw-motion></label>
+    <label class="nw-display-option"><span class="nw-display-icon"><i class="bi bi-tag"></i></span><span><strong>Label pelanggan</strong><small>Sembunyikan nama untuk peta yang lebih lapang.</small></span><input type="checkbox" data-nw-customer-labels></label>
+  </div>
+  <p class="nw-display-note"><i class="bi bi-speedometer2"></i> <span data-nw-motion-note>Animasi hanya berjalan pada kabel yang sedang terlihat dan dibatasi sesuai ukuran layar.</span></p>
+</section>
+
+<section class="nw-panel" data-nw-panel="assets" hidden>
+  <header class="nw-panel-head"><div><h2>Daftar Perangkat</h2><p>Server, OLT, ODC, splitter, ODP, closure, dan tiang beserta kapasitasnya.</p></div><% if(canEditNetwork){ %><button type="button" class="btn btn-p" data-nw-open-asset><i class="bi bi-plus-lg"></i> Tambah</button><% } %></header>
+  <div class="nw-filter-row">
+    <div class="nw-field nw-search-field"><i class="bi bi-search"></i><input type="search" placeholder="Cari nama, kode, atau wilayah" data-nw-asset-search></div>
+    <select class="nw-select" data-nw-asset-type><option value="all">Semua jenis</option><% Object.entries(assetLabels).forEach(([value,label])=>{ %><option value="<%= value %>"><%= label %></option><% }) %><option value="customer">Pelanggan</option></select>
+    <select class="nw-select" data-nw-asset-status><option value="all">Semua status</option><% Object.entries(statusLabels).forEach(([value,label])=>{ %><option value="<%= value %>"><%= label %></option><% }) %></select>
+    <select class="nw-select" data-nw-asset-area><option value="all">Semua wilayah</option><% networkAreas.forEach((area)=>{ %><option value="<%= area %>"><%= area %></option><% }) %></select>
+  </div>
+  <div class="nw-table-wrap">
+    <table class="nw-table"><thead><tr><th>Perangkat</th><th>Status</th><th>Induk</th><th>Kapasitas</th><th>Lokasi</th><th></th></tr></thead>
+      <tbody data-nw-assets-body>
+        <% nw.assets.forEach((asset)=>{ const free=Math.max(0,Number(asset.port_total||0)-Number(asset.port_used||0)-Number(asset.port_reserved||0)-Number(asset.port_damaged||0)-Number(asset.port_unmapped||0)); %>
+          <tr data-asset-id="<%= asset.id %>" data-search="<%= String([asset.name,asset.code,asset.area,asset.address].join(' ')).toLowerCase() %>" data-type="<%= asset.asset_type %>" data-status="<%= asset.status %>" data-area="<%= asset.area||'' %>">
+            <td><div class="nw-device-cell"><span class="nw-mini-icon type-<%= asset.asset_type %>"><i class="bi <%= asset.asset_type==='server'?'bi-server':asset.asset_type==='olt'?'bi-router':asset.asset_type==='odc'?'bi-box-seam':asset.asset_type==='odp'?'bi-inboxes':asset.asset_type==='splitter'?'bi-diagram-2':asset.asset_type==='closure'?'bi-capsule':'bi-signpost-2' %>"></i></span><div><strong><%= asset.name %></strong><small><%= assetLabels[asset.asset_type] || asset.asset_type %><%= asset.code ? ` • ${asset.code}` : '' %></small></div></div></td>
+            <td><span class="nw-status status-<%= asset.status %>"><%= statusLabels[asset.status] || asset.status %></span></td>
+            <td><%= asset.parent_name || '—' %></td>
+            <td><strong><%= Number(asset.port_used||0) %>/<%= Number(asset.port_total||0) %></strong><small class="nw-table-note"><%= free %> tersedia<%= Number(asset.port_unmapped||0) ? ` • ${asset.port_unmapped} belum dipetakan` : '' %></small></td>
+            <td><%= asset.area ? `${asset.area} • ` : '' %><%= asset.lat!=null && asset.lng!=null ? `${Number(asset.lat).toFixed(5)}, ${Number(asset.lng).toFixed(5)}` : 'Belum ditentukan' %></td>
+            <td><div class="nw-row-actions"><button type="button" class="nw-icon-btn" title="Detail port" data-nw-asset-detail="<%= asset.id %>"><i class="bi bi-grid-3x3-gap"></i></button><button type="button" class="nw-icon-btn" title="Fokus di peta" data-nw-focus-asset="<%= asset.id %>"><i class="bi bi-geo-alt"></i></button><% if(canEditNetwork){ %><button type="button" class="nw-icon-btn" title="Edit" data-nw-edit-asset="<%= asset.id %>"><i class="bi bi-pencil"></i></button><button type="button" class="nw-icon-btn danger" title="Nonaktifkan" data-nw-archive-asset="<%= asset.id %>"><i class="bi bi-power"></i></button><% } %></div></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <div class="nw-empty" data-nw-assets-empty <%= nw.assets.length ? 'hidden' : '' %>><i class="bi bi-hdd-network"></i><strong>Belum ada perangkat</strong><span>Tambahkan lokasi server atau perangkat jaringan pertama.</span></div>
+  <% if (typeof customers!=='undefined' && Array.isArray(customers) && customers.length) { %>
+    <div class="nw-list-subsection"><h3><i class="bi bi-router"></i> Pelanggan <span><%= customers.length %></span></h3><p>Pilih pelanggan untuk melihat lokasinya di peta.</p></div>
+    <div class="nw-table-wrap"><table class="nw-table nw-customer-table"><thead><tr><th>Pelanggan</th><th>PPPoE</th><th>Status</th><th>ODP</th><th>Lokasi</th><th></th></tr></thead><tbody data-nw-customer-body>
+      <% customers.forEach((customer)=>{ %>
+        <tr data-nw-customer-row data-search="<%= String([customer.name,customer.pppoe_username,customer.address,customer.phone].join(' ')).toLowerCase() %>" data-status="<%= customer.status==='active'?'active':'inactive' %>" data-area="<%= customer.area||'' %>">
+          <td><strong><%= customer.name || 'Pelanggan' %></strong></td><td><%= customer.pppoe_username || '—' %></td>
+          <td><span class="nw-status status-<%= customer.status==='active'?'active':'inactive' %>"><%= customer.status==='active'?'Aktif':'Nonaktif' %></span></td>
+          <td><%= customer.odp_name || customer.odp_id || '—' %></td>
+          <td><%= hasPoint(customer) ? `${Number(customer.lat).toFixed(5)}, ${Number(customer.lng).toFixed(5)}` : 'Belum ada titik' %></td>
+          <td><div class="nw-row-actions"><button type="button" class="nw-icon-btn" title="Lihat pelanggan di peta" data-nw-focus-customer="<%= customer.id %>" <%= hasPoint(customer) ? '' : 'disabled' %>><i class="bi bi-geo-alt"></i></button><a class="nw-icon-btn" title="Edit pelanggan" href="/admin/customers?openEdit=<%= customer.id %>"><i class="bi bi-pencil"></i></a></div></td>
+        </tr>
+      <% }) %>
+    </tbody></table></div>
+  <% } %>
+</section>
+
+<section class="nw-panel" data-nw-panel="cables" hidden>
+  <header class="nw-panel-head"><div><h2>Jalur Kabel & Core</h2><p>Pantau panjang, kapasitas core, dan hubungan antartitik.</p></div><% if(canEditNetwork){ %><button type="button" class="btn btn-p" data-nw-open-cable><i class="bi bi-bezier"></i> Gambar Jalur</button><% } %></header>
+  <div class="nw-cable-grid" data-nw-cables-grid>
+    <% nw.cables.forEach((cable)=>{ %>
+      <article class="nw-cable-card" data-cable-id="<%= cable.id %>">
+        <div class="nw-cable-line" style="--cable-color:<%= cable.color || (cable.status==='planned'?'#f59e0b':'#2563eb') %>"></div>
+        <div class="nw-cable-head"><div><span class="nw-overline"><%= cable.cable_type %></span><h3><%= cable.name %></h3></div><span class="nw-status status-<%= cable.status %>"><%= statusLabels[cable.status] || cable.status %></span></div>
+        <div class="nw-route"><span><%= cable.from_name %></span><i class="bi bi-arrow-right"></i><span><%= cable.to_name %></span></div>
+        <div class="nw-cable-metrics"><div><strong><%= Math.round(Number(cable.length_m||0)) %> m</strong><span>Panjang</span></div><div><strong><%= Number(cable.core_used||0) %>/<%= Number(cable.core_count||0) %></strong><span>Core dipakai</span></div><div><strong><%= Math.round(Number(cable.length_m||0)*(1+Number(cable.slack_percent||0)/100)) %> m</strong><span>Dengan cadangan</span></div></div>
+        <div class="nw-card-actions"><button type="button" class="btn btn-g btn-sm" data-nw-cable-detail="<%= cable.id %>"><i class="bi bi-grid-3x3-gap"></i> Core</button><button type="button" class="btn btn-g btn-sm" data-nw-focus-cable="<%= cable.id %>"><i class="bi bi-map"></i> Lihat</button><% if(canEditNetwork){ %><button type="button" class="btn btn-g btn-sm" data-nw-edit-cable="<%= cable.id %>"><i class="bi bi-pencil"></i> Edit</button><button type="button" class="nw-icon-btn danger" data-nw-archive-cable="<%= cable.id %>"><i class="bi bi-power"></i></button><% } %></div>
+      </article>
+    <% }) %>
+  </div>
+  <div class="nw-empty" <%= nw.cables.length ? 'hidden' : '' %>><i class="bi bi-bezier2"></i><strong>Belum ada jalur</strong><span>Hubungkan dua perangkat untuk membuat jalur feeder, backbone, distribusi, atau drop.</span></div>
+</section>
+
+<section class="nw-panel" data-nw-panel="planning" hidden>
+  <header class="nw-panel-head"><div><h2>Perencanaan Pembangunan</h2><p>Validasi topologi dan stok sebelum rencana diaktifkan.</p></div><% if(canEditNetwork){ %><button type="button" class="btn btn-p" data-nw-open-plan><i class="bi bi-plus-lg"></i> Rencana Baru</button><% } %></header>
+  <div class="nw-plan-grid">
+    <% nw.plans.forEach((plan)=>{ %>
+      <article class="nw-plan-card" data-plan-id="<%= plan.id %>">
+        <div class="nw-plan-head"><div><span class="nw-overline">RENCANA #<%= plan.id %></span><h3><%= plan.name %></h3></div><span class="nw-status status-<%= plan.status==='validated'?'building':plan.status==='active'?'active':plan.status==='cancelled'?'inactive':'planned' %>"><%= plan.status==='validated'?'Siap diaktifkan':plan.status==='active'?'Aktif':plan.status==='cancelled'?'Dibatalkan':'Draft' %></span></div>
+        <p><%= plan.description || 'Tidak ada catatan rencana.' %></p>
+        <div class="nw-plan-metrics"><div><strong><%= Number(plan.asset_count||0) %></strong><span>Perangkat</span></div><div><strong><%= Number(plan.cable_count||0) %></strong><span>Jalur</span></div><div><strong><%= Number(plan.material_count||0) %></strong><span>Material</span></div></div>
+        <% if(canEditNetwork && ['draft','validated'].includes(plan.status)){ %><div class="nw-card-actions"><button type="button" class="btn btn-g btn-sm" data-nw-plan-material="<%= plan.id %>"><i class="bi bi-box-seam"></i> Material</button><button type="button" class="btn btn-g btn-sm" data-nw-validate-plan="<%= plan.id %>"><i class="bi bi-check2-circle"></i> Validasi</button><% if(plan.status==='validated'){ %><button type="button" class="btn btn-p btn-sm" data-nw-activate-plan="<%= plan.id %>">Aktifkan</button><% } %><button type="button" class="nw-icon-btn danger" data-nw-cancel-plan="<%= plan.id %>"><i class="bi bi-x-lg"></i></button></div><% } %>
+      </article>
+    <% }) %>
+  </div>
+  <div class="nw-empty" <%= nw.plans.length ? 'hidden' : '' %>><i class="bi bi-rulers"></i><strong>Belum ada rencana</strong><span>Buat rencana, tambahkan aset berstatus Rencana, lalu validasi sebelum aktivasi.</span></div>
+</section>
+
+<section class="nw-panel" data-nw-panel="optical" hidden>
+  <header class="nw-panel-head"><div><h2>Kapasitas & Estimasi Optik</h2><p>Estimasi perencanaan dipisahkan dari nilai RX aktual perangkat.</p></div></header>
+  <div class="nw-optical-layout">
+    <form class="nw-settings-card" data-nw-optical-form>
+      <div class="nw-card-title"><i class="bi bi-sliders"></i><div><strong>Parameter Perhitungan</strong><span>Nilai bawaan dapat disesuaikan admin.</span></div></div>
+      <div class="nw-form-grid two">
+        <label>Redaman serat (dB/km)<input type="number" step="0.01" min="0" max="5" name="fiber_loss_db_km" value="<%= Number(nw.opticalSettings.fiber_loss_db_km ?? 0.35) %>"></label>
+        <label>Konektor (dB)<input type="number" step="0.01" min="0" max="10" name="connector_loss_db" value="<%= Number(nw.opticalSettings.connector_loss_db ?? 0.5) %>"></label>
+        <label>Sambungan (dB)<input type="number" step="0.01" min="0" max="5" name="splice_loss_db" value="<%= Number(nw.opticalSettings.splice_loss_db ?? 0.1) %>"></label>
+        <label>Margin keamanan (dB)<input type="number" step="0.1" min="0" max="20" name="safety_margin_db" value="<%= Number(nw.opticalSettings.safety_margin_db ?? 3) %>"></label>
+        <label>Daya TX bawaan (dBm)<input type="number" step="0.1" min="-20" max="20" name="default_tx_power_dbm" value="<%= Number(nw.opticalSettings.default_tx_power_dbm ?? 3) %>"></label>
+      </div>
+      <% if(canEditNetwork){ %><button type="submit" class="btn btn-p"><i class="bi bi-check2"></i> Simpan Parameter</button><% } %>
+    </form>
+    <div class="nw-ratio-card"><div class="nw-card-title"><i class="bi bi-diagram-2"></i><div><strong>Referensi Splitter</strong><span>Redaman tipikal untuk perencanaan.</span></div></div><div class="nw-ratio-grid"><% [[2,3.7],[4,7.2],[8,10.5],[16,13.7],[32,17],[64,20.5]].forEach(([ratio,loss])=>{ %><div><strong>1:<%= ratio %></strong><span><%= loss %> dB</span></div><% }) %></div></div>
+  </div>
+  <div class="nw-table-wrap nw-optical-table"><table class="nw-table"><thead><tr><th>Perangkat</th><th>Jenis</th><th>Kapasitas</th><th>Redaman estimasi</th><th>Perkiraan RX</th><th>RX aktual</th></tr></thead><tbody>
+    <% nw.optical.filter((item)=>['olt','odc','splitter','odp'].includes(item.asset_type)).forEach((item)=>{ const actual=item.metadata?.actualRxDbm; %><tr><td><strong><%= item.name %></strong></td><td><%= assetLabels[item.asset_type]||item.asset_type %><%= item.splitter_ratio ? ` 1:${item.splitter_ratio}` : '' %></td><td><%= Number(item.port_used||0) %>/<%= Number(item.port_total||item.capacity||0) %></td><td><%= item.optical?.lossDb==null?'Belum terhubung':`${item.optical.lossDb} dB` %></td><td><%= item.optical?.rxDbm==null?'—':`${item.optical.rxDbm} dBm` %><small class="nw-table-note">Estimasi + margin</small></td><td><%= actual==null?'Belum tersedia':`${actual} dBm` %></td></tr><% }) %>
+  </tbody></table></div>
+</section>
+
+<div class="mo" id="nwAssetModal" aria-hidden="true"><div class="mb nw-modal"><form data-nw-asset-form>
+  <div class="mh"><span class="mt"><i class="bi bi-hdd-network"></i> <span data-nw-asset-title>Tambah Perangkat</span></span><button type="button" class="mc" data-nw-close="nwAssetModal">&times;</button></div>
+  <div class="mbody"><input type="hidden" name="id"><input type="hidden" name="expected_revision"><input type="hidden" name="_mutation_key"><div class="nw-form-grid two">
+    <label>Jenis perangkat<select name="asset_type" required><% Object.entries(assetLabels).forEach(([value,label])=>{ %><option value="<%= value %>"><%= label %></option><% }) %></select><small data-nw-type-hint hidden>ODP dapat diubah menjadi Joint Closure jika belum dipakai pelanggan atau port. Jalur kabel yang sudah tercatat tetap ada.</small></label>
+    <label>Status<select name="status"><% Object.entries(statusLabels).forEach(([value,label])=>{ %><option value="<%= value %>"><%= label %></option><% }) %></select></label>
+    <label>Nama<input name="name" maxlength="120" required placeholder="Contoh: Server Utama / ODP-CIC-01"></label>
+    <label>Kode<input name="code" maxlength="80" placeholder="Kode internal"></label>
+    <label>Perangkat induk<select name="parent_asset_id"><option value="">Tidak ada / sumber</option><% nw.assets.forEach((asset)=>{ %><option value="<%= asset.id %>"><%= asset.name %> · <%= assetLabels[asset.asset_type] %></option><% }) %></select></label>
+    <label>Rencana<select name="plan_id"><option value="">Jaringan berjalan</option><% nw.plans.filter((plan)=>['draft','validated'].includes(plan.status)).forEach((plan)=>{ %><option value="<%= plan.id %>"><%= plan.name %></option><% }) %></select></label>
+    <label data-nw-olt-field hidden>Sumber OLT<select name="legacy_olt_id"><option value="">Belum ditentukan</option><% (nw.olts || []).forEach(olt=>{ %><option value="<%= olt.id %>"><%= olt.name %></option><% }); %></select></label>
+    <label data-nw-pon-field hidden>Port PON sumber<input name="olt_pon_port" maxlength="80" placeholder="Contoh: 1 atau 0/1/1"><small>Isi sesuai label port pada OLT, bukan nomor port pelanggan.</small></label>
+    <label>Kapasitas port<input type="number" min="0" max="512" name="capacity" value="8"></label>
+    <label class="nw-splitter-field" hidden>Rasio splitter<select name="ratio"><% [2,4,8,16,32,64].forEach((ratio)=>{ %><option value="<%= ratio %>">1:<%= ratio %></option><% }) %></select></label>
+    <label>Latitude<input type="number" step="any" name="lat" placeholder="Klik Ambil dari peta"></label>
+    <label>Longitude<input type="number" step="any" name="lng" placeholder="Klik Ambil dari peta"></label>
+    <label>Wilayah<input name="area" maxlength="120" list="networkAreaOptions" placeholder="Contoh: Cicadas"><datalist id="networkAreaOptions"><% networkAreas.forEach((area)=>{ %><option value="<%= area %>"></option><% }) %></datalist></label>
+    <label class="span-2">Alamat<input name="address" maxlength="500" placeholder="Alamat atau nama lokasi"></label>
+    <label>Material inventaris<select name="inventory_item_id"><option value="">Tidak ditautkan</option><% nw.inventory.forEach((item)=>{ %><option value="<%= item.id %>"><%= item.name %> · stok <%= Number(item.stock_available||0)-Number(item.reserved||0) %> <%= item.unit %></option><% }) %></select></label>
+    <label>Foto perangkat<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+    <label class="span-2">Catatan<textarea name="description" rows="3" maxlength="1000"></textarea></label>
+  </div><button type="button" class="btn btn-g" data-nw-pick-location><i class="bi bi-pin-map"></i> Ambil Titik dari Peta</button></div>
+  <div class="mf"><button type="button" class="btn btn-g" data-nw-close="nwAssetModal">Batal</button><button type="submit" class="btn btn-p"><i class="bi bi-check2"></i> Simpan</button></div>
+</form></div></div>
+
+<div class="mo" id="nwCableModal" aria-hidden="true"><div class="mb nw-modal"><form data-nw-cable-form>
+  <div class="mh"><span class="mt"><i class="bi bi-bezier2"></i> <span data-nw-cable-title>Tambah Jalur Kabel</span></span><button type="button" class="mc" data-nw-close="nwCableModal">&times;</button></div>
+  <div class="mbody"><input type="hidden" name="id"><input type="hidden" name="expected_revision"><input type="hidden" name="_mutation_key"><input type="hidden" name="path_json"><div class="nw-form-grid two">
+    <label>Nama jalur<input name="name" maxlength="140" required placeholder="Feeder Server–ODC 01"></label>
+    <label>Jenis<select name="cable_type"><option value="feeder">Feeder</option><option value="backbone">Backbone</option><option value="distribution">Distribusi</option><option value="drop">Drop</option></select></label>
+    <label>Titik awal<select name="from_asset_id" required><option value="">Pilih perangkat</option><% nw.assets.filter((a)=>a.status!=='inactive').forEach((asset)=>{ %><option value="<%= asset.id %>"><%= asset.name %> · <%= assetLabels[asset.asset_type] %></option><% }) %></select></label>
+    <label>Titik akhir<select name="to_asset_id" required><option value="">Pilih perangkat</option><% nw.assets.filter((a)=>a.status!=='inactive').forEach((asset)=>{ %><option value="<%= asset.id %>"><%= asset.name %> · <%= assetLabels[asset.asset_type] %></option><% }) %></select></label>
+    <label>Jumlah core<input type="number" min="1" max="576" name="core_count" value="12" required></label>
+    <label>Cadangan kabel (%)<input type="number" min="0" max="100" step="0.5" name="slack_percent" value="10"></label>
+    <label>Jumlah konektor<input type="number" min="0" max="1000" name="connector_count" value="2"></label>
+    <label>Jumlah sambungan/splice<input type="number" min="0" max="10000" name="splice_count" value="0"></label>
+    <label>Status<select name="status"><% Object.entries(statusLabels).forEach(([value,label])=>{ %><option value="<%= value %>"><%= label %></option><% }) %></select></label>
+    <label>Rencana<select name="plan_id"><option value="">Jaringan berjalan</option><% nw.plans.filter((plan)=>['draft','validated'].includes(plan.status)).forEach((plan)=>{ %><option value="<%= plan.id %>"><%= plan.name %></option><% }) %></select></label>
+    <label>Material kabel<select name="inventory_item_id"><option value="">Tidak ditautkan</option><% nw.inventory.forEach((item)=>{ %><option value="<%= item.id %>"><%= item.name %> · <%= item.unit %></option><% }) %></select></label>
+    <label>Warna jalur<input type="color" name="color" value="#2563eb"></label>
+    <label class="span-2">Catatan<textarea name="description" rows="2" maxlength="1000"></textarea></label>
+  </div><div class="nw-path-state" data-nw-path-state><i class="bi bi-info-circle"></i> Pilih titik awal dan akhir. Jalur lurus akan dibuat otomatis, atau gambar titik belokan di peta.</div><button type="button" class="btn btn-g" data-nw-start-draw><i class="bi bi-pencil"></i> Gambar Jalur di Peta</button></div>
+  <div class="mf"><button type="button" class="btn btn-g" data-nw-close="nwCableModal">Batal</button><button type="submit" class="btn btn-p"><i class="bi bi-check2"></i> Simpan Jalur</button></div>
+</form></div></div>
+
+<div class="mo" id="nwPlanModal" aria-hidden="true"><div class="mb nw-modal small"><form data-nw-plan-form><div class="mh"><span class="mt"><i class="bi bi-rulers"></i> Rencana Baru</span><button type="button" class="mc" data-nw-close="nwPlanModal">&times;</button></div><div class="mbody"><div class="nw-form-grid"><label>Nama rencana<input name="name" required maxlength="140" placeholder="Perluasan jaringan Cicadas"></label><label>Cadangan kabel (%)<input type="number" min="0" max="100" name="cable_slack_percent" value="10"></label><label>Catatan<textarea name="description" rows="3"></textarea></label></div></div><div class="mf"><button type="button" class="btn btn-g" data-nw-close="nwPlanModal">Batal</button><button type="submit" class="btn btn-p">Buat Rencana</button></div></form></div></div>
+
+<div class="mo" id="nwMaterialModal" aria-hidden="true"><div class="mb nw-modal small"><form data-nw-material-form><div class="mh"><span class="mt"><i class="bi bi-box-seam"></i> Reservasi Material</span><button type="button" class="mc" data-nw-close="nwMaterialModal">&times;</button></div><div class="mbody"><input type="hidden" name="plan_id"><div class="nw-form-grid"><label>Barang<select name="inventory_item_id" required><option value="">Pilih inventaris</option><% nw.inventory.forEach((item)=>{ %><option value="<%= item.id %>"><%= item.name %> · tersedia <%= Number(item.stock_available||0)-Number(item.reserved||0) %> <%= item.unit %></option><% }) %></select></label><label>Jumlah<input type="number" min="0.01" step="0.01" name="quantity" required></label><label>Satuan<input name="unit" value="pcs" maxlength="30"></label><label>Catatan<textarea name="note" rows="2"></textarea></label></div></div><div class="mf"><button type="button" class="btn btn-g" data-nw-close="nwMaterialModal">Batal</button><button type="submit" class="btn btn-p">Reservasi</button></div></form></div></div>
+
+<div class="mo" id="nwDetailModal" aria-hidden="true"><div class="mb nw-modal"><div class="mh"><span class="mt"><i class="bi bi-grid-3x3-gap"></i> <span data-nw-detail-title>Detail Kapasitas</span></span><button type="button" class="mc" data-nw-close="nwDetailModal">&times;</button></div><div class="mbody" data-nw-detail-body><div class="nw-empty"><i class="bi bi-arrow-repeat"></i><strong>Memuat detail...</strong></div></div><div class="mf"><button type="button" class="btn btn-g" data-nw-close="nwDetailModal">Tutup</button></div></div></div>
+
+<div class="nw-toast" data-nw-toast role="status" aria-live="polite"></div>

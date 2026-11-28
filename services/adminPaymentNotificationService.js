@@ -430,7 +430,7 @@ function getTicketNotificationContext(ticketId) {
 
 function buildTicketNotificationPayload(ticket, options = {}) {
   if (!ticket) return null;
-  const adminTargetUrl = normalizeText(options.adminTargetUrl) || '/admin/tickets?status=open';
+  const adminTargetUrl = normalizeText(options.adminTargetUrl) || `/admin/tickets/${ticket.id}`;
   const techTargetUrl = normalizeText(options.techTargetUrl) || '/tech/pool';
   const baseUrl = normalizeText(options.baseUrl);
   const subject = normalizeText(ticket.subject) || 'Keluhan pelanggan';
@@ -474,7 +474,9 @@ async function notifyTicketCreated({ ticketId, baseUrl = '' } = {}) {
 
   try {
     const techSvc = require('./techService');
-    const technicians = (techSvc.getAllTechnicians() || []).filter((tech) => Number(tech.is_active || 0) === 1);
+    const technicians = ticket.category === 'billing_account'
+      ? []
+      : (techSvc.getAllTechnicians() || []).filter((tech) => Number(tech.is_active || 0) === 1);
 
     if (isPushConfigured(settings)) {
       results.adminPush = await queuePushToAdmins(getAdminPushRecipients(settings), {
@@ -491,24 +493,23 @@ async function notifyTicketCreated({ ticketId, baseUrl = '' } = {}) {
         }
       });
 
-      results.technicianPush = await queuePushToTechnicians(technicians, {
-        settings,
-        title: payload.title,
-        message: payload.body,
-        targetUrl: payload.techTargetUrl,
-        data: {
-          kind: 'ticket',
-          source: 'customer_ticket',
-          ticketId: Number(ticket.id || 0) || null,
-          customerId: Number(ticket.customer_id || 0) || null,
-          targetUrl: payload.absoluteTechTargetUrl
-        }
-      });
+      results.technicianPush = technicians.length
+        ? await queuePushToTechnicians(technicians, {
+            settings,
+            title: payload.title,
+            message: payload.body,
+            targetUrl: payload.techTargetUrl,
+            data: {
+              kind: 'ticket',
+              source: 'customer_ticket',
+              ticketId: Number(ticket.id || 0) || null,
+              customerId: Number(ticket.customer_id || 0) || null,
+              targetUrl: payload.absoluteTechTargetUrl
+            }
+          })
+        : { success: false, skipped: true, reason: 'admin-only-category' };
     }
 
-    results.technicianWhatsapp = await sendWhatsappToTechnicianNumbers(technicians, payload.whatsappMessage, settings, {
-      dedupeKeyPrefix: `ticket:${Number(ticket.id || 0) || 'unknown'}:technician`
-    });
   } catch (error) {
     logger.warn(`[TicketNotification] Gagal kirim notifikasi teknisi: ${error.message || String(error)}`);
     results.technician = { success: false, error: error.message || String(error) };
@@ -530,11 +531,89 @@ async function notifyTicketCreated({ ticketId, baseUrl = '' } = {}) {
   };
 }
 
+async function notifyTicketAssigned({ ticketId, baseUrl = '' } = {}) {
+  const ticket = getTicketNotificationContext(ticketId);
+  if (!ticket || !ticket.technician_id) return { success: false, skipped: true, reason: 'ticket-or-technician-not-found' };
+  const settings = getSettingsWithCache();
+  const technician = db.prepare('SELECT id, name, phone, username FROM technicians WHERE id = ?').get(ticket.technician_id);
+  if (!technician) return { success: false, skipped: true, reason: 'technician-not-found' };
+  const targetUrl = `/tech/tickets/${ticket.id}`;
+  const absoluteUrl = resolveAbsoluteTargetUrl(targetUrl, baseUrl);
+  const title = `Tiket #${ticket.id} ditugaskan`;
+  const message = `${normalizeText(ticket.customer_name) || 'Pelanggan'} - ${normalizeText(ticket.subject) || 'Keluhan pelanggan'}`;
+  const whatsappMessage = [
+    '*TUGAS TIKET BARU*', '', `Tiket: #${ticket.id}`, `Pelanggan: ${ticket.customer_name || '-'}`,
+    `Telepon: ${ticket.customer_phone || '-'}`, `Alamat: ${ticket.customer_address || '-'}`,
+    `Keluhan: ${ticket.subject || '-'}`, '', `Buka tugas: ${absoluteUrl}`
+  ].join('\n');
+  const push = isPushConfigured(settings)
+    ? await queuePushToTechnicians([technician], {
+        settings, title, message, targetUrl,
+        data: { kind: 'ticket_assignment', ticketId: Number(ticket.id), customerId: Number(ticket.customer_id), targetUrl: absoluteUrl }
+      })
+    : { success: false, skipped: true };
+  const whatsapp = await sendWhatsappToTechnicianNumbers([technician], whatsappMessage, settings, {
+    dedupeKeyPrefix: `ticket:${ticket.id}:assigned:${technician.id}`
+  });
+  return { success: Boolean(push.success || whatsapp.success), push, whatsapp };
+}
+
+async function notifyTicketReply({ ticketId, senderType = 'customer', baseUrl = '' } = {}) {
+  const ticket = getTicketNotificationContext(ticketId);
+  if (!ticket) return { success: false, skipped: true, reason: 'ticket-not-found' };
+  const settings = getSettingsWithCache();
+  if (!isPushConfigured(settings)) return { success: false, skipped: true, reason: 'push-disabled' };
+  const title = `Pesan baru tiket #${ticket.id}`;
+  const message = `${ticket.customer_name || 'Pelanggan'} - ${ticket.subject || 'Keluhan pelanggan'}`;
+  if (String(senderType) === 'customer') {
+    const adminTargetUrl = `/admin/tickets/${ticket.id}`;
+    const adminPush = await queuePushToAdmins(getAdminPushRecipients(settings), {
+      settings, title, message, targetUrl: adminTargetUrl,
+      data: { kind: 'ticket_reply', ticketId: Number(ticket.id), customerId: Number(ticket.customer_id), targetUrl: resolveAbsoluteTargetUrl(adminTargetUrl, baseUrl) }
+    });
+    let technicianPush = { success: false, skipped: true };
+    if (ticket.technician_id) {
+      const technician = db.prepare('SELECT id, name, phone, username FROM technicians WHERE id = ?').get(ticket.technician_id);
+      if (technician) {
+        const techTargetUrl = `/tech/tickets/${ticket.id}`;
+        technicianPush = await queuePushToTechnicians([technician], {
+          settings, title, message, targetUrl: techTargetUrl,
+          data: { kind: 'ticket_reply', ticketId: Number(ticket.id), customerId: Number(ticket.customer_id), targetUrl: resolveAbsoluteTargetUrl(techTargetUrl, baseUrl) }
+        });
+      }
+    }
+    return { success: Boolean(adminPush.success || technicianPush.success), adminPush, technicianPush };
+  }
+  return { success: false, skipped: true, reason: 'customer-delivery-handled-by-portal-notification' };
+}
+
+async function notifyTicketSlaBreach({ ticketId, kind = 'resolution', baseUrl = '' } = {}) {
+  const ticket = getTicketNotificationContext(ticketId);
+  if (!ticket) return { success: false, skipped: true, reason: 'ticket-not-found' };
+  const settings = getSettingsWithCache();
+  const targetUrl = `/admin/tickets/${ticket.id}`;
+  const title = `SLA tiket #${ticket.id} terlewati`;
+  const body = `${kind === 'response' ? 'Belum direspons' : 'Belum selesai'} - ${ticket.customer_name || 'Pelanggan'}`;
+  const absoluteUrl = resolveAbsoluteTargetUrl(targetUrl, baseUrl);
+  const whatsappMessage = ['*PERINGATAN SLA TIKET*', '', `Tiket: #${ticket.id}`, `Pelanggan: ${ticket.customer_name || '-'}`,
+    `Kendala: ${ticket.subject || '-'}`, `Tahap: ${kind === 'response' ? 'Respons awal' : 'Penyelesaian'}`, '', `Buka tiket: ${absoluteUrl}`].join('\n');
+  const push = isPushConfigured(settings)
+    ? await queuePushToAdmins(getAdminPushRecipients(settings), { settings, title, message: body, targetUrl, data: { kind: 'ticket_sla', ticketId: Number(ticket.id), targetUrl: absoluteUrl } })
+    : { success: false, skipped: true };
+  const whatsapp = await sendWhatsappToAdminNumbers(whatsappMessage, settings, {
+    extraNumbers: resolveApprovalNocNumbers(settings), dedupeKeyPrefix: `ticket:${ticket.id}:sla:${kind}`
+  });
+  return { success: Boolean(push.success || whatsapp.success), push, whatsapp };
+}
+
 module.exports = {
   buildAdminPaymentNotificationPayload,
   buildAdminAgentVoucherNotificationPayload,
   notifyInvoicePaid,
   notifyAgentVoucherIncome,
   notifyApprovalRequired,
-  notifyTicketCreated
+  notifyTicketCreated,
+  notifyTicketAssigned,
+  notifyTicketReply,
+  notifyTicketSlaBreach
 };

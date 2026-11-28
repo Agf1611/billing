@@ -1,0 +1,84 @@
+/* Presentation only: amounts, posting rules and form actions are unchanged. */
+.bk-compact-ui .bk-shell,.bk-compact-ui .bk-form-shell{gap:12px;font-size:13px}
+.bk-compact-ui .bk-card,.bk-compact-ui .bk-list-card,.bk-compact-ui .bk-toggle,.bk-compact-ui .bk-form-card{border-radius:14px;box-shadow:none}
+.bk-compact-ui .bk-filter-card{padding:12px 14px;gap:10px;background:var(--surface)}
+.bk-compact-ui .bk-filter-copy strong{font-size:14px}
+.bk-compact-ui .bk-description{font-size:12px;line-height:1.6}
+.bk-compact-ui .bk-description>summary{cursor:pointer;color:var(--primary);overflow-wrap:anywhere}
+.bk-compact-ui .bk-description p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}
+.bk-compact-ui .bk-summary-panel-head,.bk-compact-ui .bk-mode-head,.bk-compact-ui .bk-form-head{padding:12px 14px;gap:10px}
+.bk-compact-ui .bk-summary-panel-body,.bk-compact-ui .bk-toggle-body,.bk-compact-ui .bk-form-body{padding:12px 14px}
+.bk-compact-ui .bk-summary-panel-head strong{font-size:12px;letter-spacing:0;text-transform:none;margin-bottom:4px}
+.bk-compact-ui .bk-summary-panel-head h3,.bk-compact-ui .bk-detail-focus-title h3{font-size:21px;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bk-compact-ui .bk-summary-panel-head span,.bk-compact-ui .bk-subtitle,.bk-compact-ui .bk-role-meta{font-size:11px;line-height:1.5}
+.bk-compact-ui .bk-summary-grid{gap:12px}
+.bk-compact-ui .bk-total-card{padding:11px 12px;border-radius:12px;box-shadow:none}
+.bk-compact-ui .bk-total-card span{font-size:11px;text-transform:none;letter-spacing:0;margin-bottom:5px}
+.bk-compact-ui .bk-total-card strong{font-size:18px;line-height:1.4;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.bk-compact-ui .bk-account-card{min-width:0;padding:12px;border-radius:12px;gap:6px}
+.bk-compact-ui .bk-account-card>strong{font-size:18px;line-height:1.4;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.bk-compact-ui .bk-account-card small{display:block;font-size:11px;line-height:1.6;margin-top:5px}
+.bk-compact-ui .bk-inline-help summary,.bk-compact-ui .bk-account-detail>summary{cursor:pointer;color:var(--primary);font-size:12px;line-height:1.6;padding:5px 0}
+.bk-compact-ui .bk-inline-help p{max-width:70ch;font-size:12px;line-height:1.65;color:var(--muted);margin:6px 0}
+.bk-compact-ui .bk-expense-help{grid-column:1/-1}
+.bk-compact-ui .bk-manage-balances{margin-top:12px;border-top:1px solid var(--border);padding-top:8px}
+.bk-compact-ui .bk-manage-balances>summary{cursor:pointer;padding:8px 0;font-size:12px;font-weight:600;color:var(--text)}
+.bk-compact-ui .bk-review-count{display:inline-block;margin-left:8px;background:#fff2cd;color:#805900;border-radius:6px;padding:3px 6px;font-size:11px}
+.bk-compact-ui .bk-money-form{padding:12px;border-radius:12px}
+.bk-compact-ui .bk-money-form-grid{gap:8px}
+.bk-compact-ui .bk-breakdown-item{padding:10px 12px;border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center}
+.bk-compact-ui .bk-breakdown-top{font-size:12px;line-height:1.5;min-width:0}
+.bk-compact-ui .bk-breakdown-amount{font-size:15px;line-height:1.5;white-space:normal;overflow-wrap:anywhere;text-align:right;max-width:100%;font-variant-numeric:tabular-nums}
+.bk-compact-ui .bk-breakdown-meta{font-size:11px;margin:0}
+.bk-compact-ui .bk-click-hint{font-size:11px;margin:0;text-align:right}
+.bk-compact-ui .bk-breakdown-grid{grid-template-columns:1fr;gap:8px}
+.bk-compact-ui .bk-navigation .bk-summary-panel-head{padding:10px 14px}
+.bk-compact-ui .bk-navigation .bk-summary-panel-body{padding:10px 12px}
+.bk-compact-ui .bk-navigation .bk-summary-badge{display:none}
+.bk-compact-ui .bk-finance-menu{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.bk-compact-ui .bk-finance-menu-item{min-height:52px;padding:9px;gap:7px;border-radius:10px;font-size:12px}
+.bk-compact-ui .bk-finance-menu-item>i{font-size:16px;width:28px;height:28px;border-radius:8px}
+.bk-compact-ui .bk-role-amount,.bk-compact-ui .bk-balance-amount,.bk-compact-ui .bk-compact-stat strong{font-size:18px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.bk-compact-ui .bk-balance-card,.bk-compact-ui .bk-role-card{padding:12px;border-radius:12px}
+.bk-compact-ui .bk-mode-head strong,.bk-compact-ui .bk-form-head h3{font-size:17px}
+.bk-compact-ui .bk-form-grid{gap:12px}
+.bk-compact-ui .bk-help,.bk-compact-ui .bk-form-note{font-size:11px;line-height:1.6}
+.bk-compact-ui .bk-form-note{padding:10px 12px;border-radius:10px}
+.bk-compact-ui .bk-kind{margin-bottom:14px;gap:8px}
+.bk-compact-ui .bk-kind button{padding:10px;font-size:13px}
+.bk-compact-ui .bk-review strong{font-size:18px;white-space:normal;overflow-wrap:anywhere}
+.bk-compact-ui .bk-shell .btn,.bk-compact-ui .bk-form-card .btn{font-size:12px;min-height:36px}
+.bk-compact-ui .bk-entry-sub{overflow-wrap:anywhere}
+.bk-compact-ui summary:focus-visible{outline:3px solid #f3cd35;outline-offset:3px;border-radius:5px}
+@media(max-width:1100px){.bk-compact-ui .bk-finance-menu{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:768px){
+ .bk-compact-ui .bk-shell{gap:10px}
+ .bk-compact-ui .bk-summary-panel-head{flex-direction:row;align-items:flex-start;flex-wrap:wrap}
+ .bk-compact-ui .bk-account-grid{grid-template-columns:1fr;gap:8px}
+ .bk-compact-ui .bk-account-card{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:10px 12px}
+ .bk-compact-ui .bk-account-card>strong{font-size:16px;text-align:right}
+ .bk-compact-ui .bk-account-detail{grid-column:1/-1}
+ .bk-compact-ui .bk-account-card>span{font-size:12px}
+ .bk-compact-ui .bk-account-detail>summary{padding:3px 0}
+ .bk-compact-ui .bk-total-strip{grid-template-columns:1fr;gap:6px}
+ .bk-compact-ui .bk-total-card{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px}
+ .bk-compact-ui .bk-total-card span{margin:0;flex-shrink:0}
+ .bk-compact-ui .bk-total-card strong{font-size:16px;text-align:right}
+ .bk-compact-ui .bk-summary-panel-head h3,.bk-compact-ui .bk-detail-focus-title h3{font-size:19px}
+ .bk-compact-ui .bk-finance-menu{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bk-compact-ui .bk-finance-menu-item{display:flex;align-items:center;min-height:44px;text-align:left;font-size:11px;padding:8px}
+ .bk-compact-ui .bk-finance-menu-item>i{flex-shrink:0;font-size:15px;width:24px;height:24px}
+ .bk-compact-ui .bk-breakdown-amount{font-size:14px;max-width:150px}
+ .bk-compact-ui .bk-mobile-head{flex-direction:row;align-items:flex-start;gap:10px}
+ .bk-compact-ui .bk-mobile-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .bk-compact-ui .bk-money-forms{grid-template-columns:1fr}
+ .bk-compact-ui .bk-filter-cta{gap:6px;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .bk-compact-ui .bk-filter-copy strong{font-size:13px}
+ .bk-compact-ui .bk-filter-top{gap:8px}
+ .bk-compact-ui .bk-filter-search-row{margin-top:0;grid-template-columns:minmax(0,1fr) 38px}
+ .bk-compact-ui .bk-filter-toggle{height:36px;min-width:36px}
+ .bk-compact-ui .bk-filter-card{padding:10px 12px}
+ .bk-compact-ui .bk-period-pill{min-height:36px;font-size:12px;border-radius:9px}
+ .bk-compact-ui .bk-form-body{padding:12px}
+ .bk-compact-ui .bk-form-grid .fc,.bk-compact-ui .bk-form-grid .fs{font-size:16px}
+}

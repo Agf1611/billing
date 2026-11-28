@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -46,11 +46,26 @@
     }
     .settings-category-btn:hover{transform:translateY(-1px);border-color:rgba(99,102,241,.35)}
     .settings-panel-section{display:none}
-    .settings-panel-section.active{display:block}
+    .settings-panel-section.active{display:block;min-width:0}
     .settings-card-pane{display:none}
     .settings-card-pane.active{display:block}
     .settings-shell-card{display:none}
     .settings-shell-card.active{display:block}
+    .page{grid-template-columns:minmax(0,1fr);min-width:0}
+    #admin-settings-form{width:100%;max-width:100%;min-width:0}
+    #admin-settings-form .settings-shell-card,
+    #admin-settings-form .settings-card-pane{width:100%;max-width:100%;min-width:0}
+    .settings-detail-grid{display:block;min-width:0}
+    .settings-detail-grid>.settings-panel-section{width:100%;min-width:0}
+    .form-row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .form-row2>*{min-width:0}
+    .isp-invoice-preview{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(220px,.65fr);gap:14px;margin:14px 0 20px;padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-soft,#f7faff)}
+    .isp-invoice-preview-brand{min-width:0}
+    .isp-invoice-preview-lockup{display:flex;align-items:center;gap:12px;margin-top:10px;min-width:0}
+    .isp-invoice-preview-copy{min-width:0;overflow-wrap:anywhere}
+    .isp-invoice-preview-meta{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:8px;min-width:0}
+    .asset-preview-card>div{min-width:0;overflow-wrap:anywhere}
+    .asset-preview-card img{flex:0 0 auto}
     .settings-pane-title{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
     .settings-pane-title i{font-size:14px;color:var(--brand)}
     .secret-toggle{
@@ -172,6 +187,41 @@
     body[data-theme="dark"] .hint{
       color:#b7c6ea !important;
     }
+    .payment-readiness{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 18px}
+    .payment-readiness-item{display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:center;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2)}
+    .payment-readiness-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:6px;background:rgba(7,61,204,.10);color:var(--brand);font-size:17px}
+    .payment-readiness-item strong,.payment-readiness-item span{display:block;min-width:0}
+    .payment-readiness-item strong{font-size:12px;color:var(--text);margin-bottom:3px}
+    .payment-readiness-item span{font-size:11px;line-height:1.4;color:var(--muted)}
+    .payment-readiness-item.is-ready{border-color:rgba(16,163,127,.30);background:rgba(16,163,127,.07)}
+    .payment-readiness-item.is-ready .payment-readiness-icon{background:rgba(16,163,127,.14);color:#10a37f}
+    .payment-readiness-item.is-warning{border-color:rgba(245,158,11,.32);background:rgba(245,158,11,.08)}
+    .payment-readiness-item.is-warning .payment-readiness-icon{background:rgba(245,158,11,.14);color:#d97706}
+    @media(max-width:820px){
+      .payment-readiness{grid-template-columns:1fr}
+      .settings-detail-grid{gap:14px}
+      .settings-category-card{padding:10px 12px;border-radius:16px}
+      .settings-category-list{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding-bottom:4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+      .settings-category-list::-webkit-scrollbar{display:none}
+      .settings-category-btn{flex:0 0 auto;white-space:nowrap;padding:10px 12px}
+      .settings-shell-card .card-bd{padding:14px 12px}
+      #admin-settings-form .settings-shell-card,
+      #admin-settings-form .settings-card-pane{overflow:hidden}
+      .form-row2{grid-template-columns:minmax(0,1fr)}
+      .isp-invoice-preview{grid-template-columns:minmax(0,1fr);gap:14px;padding:12px}
+      .isp-invoice-preview-meta{padding-top:12px;border-top:1px solid var(--border)}
+      .isp-invoice-preview-meta .btn{width:100%;justify-content:center}
+      .asset-preview-card{align-items:flex-start;padding-right:48px}
+      .asset-preview-card>div{font-size:11px!important;line-height:1.45}
+      .secret-inline{flex-direction:column}
+      .secret-inline>.btn{width:100%;justify-content:center}
+    }
+    @media(max-width:420px){
+      .isp-invoice-preview-lockup{align-items:flex-start;gap:10px}
+      .isp-invoice-preview-lockup img{width:54px!important;height:44px!important}
+      .isp-invoice-preview-copy strong{font-size:13px!important;line-height:1.35}
+      .settings-pane-title{font-size:12px;align-items:flex-start}
+    }
   </style>
 </head>
 <body>
@@ -218,6 +268,7 @@
         <button type="button" class="settings-category-btn" data-settings-target="whatsapp"><i class="bi bi-whatsapp"></i> WhatsApp</button>
         <button type="button" class="settings-category-btn" data-settings-target="telegram"><i class="bi bi-telegram"></i> Telegram</button>
         <button type="button" class="settings-category-btn" data-settings-target="monitoring"><i class="bi bi-bell"></i> Monitoring & Webhook</button>
+        <a href="/admin/sales" class="settings-category-btn"><i class="bi bi-geo-alt"></i> Area & Sales</a>
         <a href="/admin/usage-audit" class="settings-category-btn"><i class="bi bi-clipboard2-pulse"></i> Audit Usage</a>
       </div>
     </div>
@@ -382,6 +433,42 @@
           </div>
         </div>
 
+        <div class="card mb16 settings-card-pane" data-settings-pane="monitoring">
+          <div class="card-hd"><h6><i class="bi bi-stopwatch"></i> SLA Bantuan & Tiket</h6></div>
+          <div class="card-bd">
+            <div class="hint" style="margin-bottom:12px">Atur target respons pertama dan target penyelesaian dalam menit. Perubahan berlaku untuk tiket baru atau tiket yang kategorinya diperbarui.</div>
+            <%
+              const ticketSlaRows = [
+                ['connection_down', 'Internet Putus', 15, 240],
+                ['slow_unstable', 'Internet Lambat / Tidak Stabil', 30, 480],
+                ['wifi_router', 'WiFi, Router, atau Perangkat', 60, 1440],
+                ['billing_account', 'Tagihan atau Akun', 120, 1440],
+                ['installation_relocation', 'Instalasi atau Relokasi', 240, 4320],
+                ['other', 'Lainnya', 120, 1440]
+              ];
+            %>
+            <% ticketSlaRows.forEach(([key, label, responseDefault, resolutionDefault]) => { %>
+              <div class="form-row" style="align-items:end">
+                <div class="fg" style="flex:1.4"><label class="fl"><%= label %></label><div class="hint">Target layanan kategori ini</div></div>
+                <div class="fg"><label class="fl" for="sla_<%= key %>_response">Respons (menit)</label><input class="fc" id="sla_<%= key %>_response" type="number" min="1" max="43200" name="ticket_sla_<%= key %>_response_minutes" value="<%= settings[`ticket_sla_${key}_response_minutes`] || responseDefault %>"></div>
+                <div class="fg"><label class="fl" for="sla_<%= key %>_resolution">Selesai (menit)</label><input class="fc" id="sla_<%= key %>_resolution" type="number" min="1" max="43200" name="ticket_sla_<%= key %>_resolution_minutes" value="<%= settings[`ticket_sla_${key}_resolution_minutes`] || resolutionDefault %>"></div>
+              </div>
+            <% }) %>
+            <div class="form-row" style="margin-top:8px">
+              <div class="fg"><label class="fl" for="ticket_auto_close_hours">Fallback Tiket Lama (jam)</label><input class="fc" id="ticket_auto_close_hours" type="number" min="1" max="720" name="ticket_auto_close_hours" value="<%= settings.ticket_auto_close_hours || 48 %>"><div class="hint">Hanya untuk tiket lama tanpa jadwal pengingat. Alur baru diatur dari Auto Reply Bantuan.</div></div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-top:16px"><button type="submit" class="btn btn-p"><i class="bi bi-save"></i> Simpan SLA Tiket</button></div>
+          </div>
+        </div>
+
+        <div class="card mb16 settings-card-pane" data-settings-pane="monitoring">
+          <div class="card-hd"><h6><i class="bi bi-robot"></i> Auto Reply Bantuan Pelanggan</h6></div>
+          <div class="card-bd" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+            <div><strong>Kelola pertanyaan dan jawaban otomatis</strong><div class="hint" style="margin-top:5px">Atur topik, kata kunci, langkah pemeriksaan, nomor WhatsApp, dan aturan eskalasi menjadi tiket.</div></div>
+            <a class="btn btn-p" href="/admin/tickets/auto-reply"><i class="bi bi-arrow-right-circle"></i> Buka Auto Reply</a>
+          </div>
+        </div>
+
         <div class="card mb16 settings-card-pane" data-settings-pane="telegram">
           <div class="card-hd"><h6><i class="bi bi-telegram"></i> <%= t('admin.settings.telegram.title', 'Pengaturan Telegram Bot (Backup Admin)') %></h6></div>
           <div class="card-bd">
@@ -420,14 +507,20 @@
 
         <div class="card mb16 settings-shell-card active" data-settings-shell="config">
           <div class="card-hd"><h6><i class="bi bi-sliders"></i> Detail Pengaturan</h6></div>
-          <div class="card-bd" style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
+          <div class="card-bd settings-detail-grid">
         
         <!-- General Info -->
         <div class="settings-panel-section active" data-settings-pane="usaha">
-          <h6 class="settings-pane-title"><i class="bi bi-buildings"></i> Profil Usaha & Invoice</h6>
+          <h6 class="settings-pane-title"><i class="bi bi-buildings"></i> Brand Aplikasi & Penyelenggara</h6>
+          <div style="margin:4px 0 14px;padding:12px 14px;border:1px solid var(--border);border-left:3px solid #0b4bd4;border-radius:8px;background:var(--surface-soft,#f7faff);color:var(--muted);font-size:12px;line-height:1.55">
+            SICKAS menjadi identitas aplikasi dan pengelola. Penyelenggara ISP hanya tampil pada login pelanggan, alur pembayaran, voucher, invoice, dan struk.
+          </div>
+          <div style="margin:16px 0 10px;font-size:13px;color:var(--text);font-weight:800;text-transform:uppercase;letter-spacing:0">
+            <i class="bi bi-grid-1x2"></i> Brand Aplikasi SICKAS
+          </div>
           <div class="fg">
-            <label class="fl">Nama ISP / Brand</label>
-            <input class="fc" name="company_header" value="<%= settings.company_header || '' %>">
+            <label class="fl">Nama Brand Aplikasi</label>
+            <input class="fc" name="company_header" value="<%= settings.company_header || 'SICKAS' %>" placeholder="SICKAS">
           </div>
           <div class="fg">
             <label class="fl">Prefix ID Pelanggan</label>
@@ -439,8 +532,8 @@
           </div>
           <div class="form-row">
             <div class="fg">
-              <label class="fl">Nama PT / Badan Usaha</label>
-              <input class="fc" name="company_legal_name" value="<%= settings.company_legal_name || '' %>" placeholder="Contoh: PT Contoh Jaringan Nusantara">
+              <label class="fl">Badan Usaha Pengelola <span style="color:var(--muted);font-weight:600">(opsional)</span></label>
+              <input class="fc" name="company_legal_name" value="<%= settings.company_legal_name || '' %>" placeholder="Contoh: BUMDes Simpang Cipta Karta Sejahtera">
             </div>
             <div class="fg">
               <label class="fl">Sumber Internet / Upstream ISP</label>
@@ -451,69 +544,8 @@
             <label class="fl">Domain Publik Portal</label>
             <input class="fc" name="public_base_url" value="<%= settings.public_base_url || '' %>" placeholder="Contoh: https://gembok.ahnnet.my.id">
           </div>
-          <div class="form-row">
-            <div class="fg">
-              <label class="fl">Brand Mitra Resmi MSS</label>
-              <select class="fs" name="partner_brand_enabled">
-                <option value="false" <%= !settings.partner_brand_enabled ? 'selected' : '' %>>Nonaktif</option>
-                <option value="true" <%= settings.partner_brand_enabled ? 'selected' : '' %>>Aktif</option>
-              </select>
-              <div class="hint" style="margin-top:8px">Aktifkan jika ingin nama usaha mitra tampil sebagai identitas layanan lokal tanpa mengganti brand MSS.</div>
-            </div>
-            <div class="fg">
-              <label class="fl">Nama Brand Mitra</label>
-              <input class="fc" name="partner_brand_name" value="<%= settings.partner_brand_name || '' %>" placeholder="Contoh: SICKAS Net / AHN Net">
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="fg">
-              <label class="fl">Nama Legal Mitra <span style="color:var(--muted);font-weight:600">(opsional)</span></label>
-              <input class="fc" name="partner_legal_name" value="<%= settings.partner_legal_name || '' %>" placeholder="Contoh: CV / PT nama usaha mitra">
-            </div>
-            <div class="fg">
-              <label class="fl">Logo Mitra Resmi MSS</label>
-              <% if (settings.partner_logo_url) { %>
-                <div class="asset-preview-card">
-                  <button type="button" class="asset-remove-btn" title="Hapus logo mitra" aria-label="Hapus logo mitra" onclick="removePartnerLogo()">
-                    <i class="bi bi-trash"></i>
-                  </button>
-                  <img src="<%= settings.partner_logo_url %>" alt="Logo mitra saat ini" style="width:48px;height:48px;object-fit:contain;border-radius:12px;background:#fff;padding:6px;border:1px solid var(--border)">
-                  <div style="font-size:12px;color:var(--muted)">
-                    <div style="font-weight:700;color:var(--text)">Logo mitra saat ini</div>
-                    <div><%= settings.partner_logo_url %></div>
-                  </div>
-                </div>
-              <% } %>
-              <input class="fc" type="file" name="partner_logo_file" accept=".png,.jpg,.jpeg,.webp,.svg,image/*">
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="fg">
-              <label class="fl">Tampilkan Footer Support by ISP</label>
-              <select class="fs" name="support_by_enabled">
-                <option value="false" <%= !settings.support_by_enabled ? 'selected' : '' %>>Nonaktif</option>
-                <option value="true" <%= settings.support_by_enabled ? 'selected' : '' %>>Aktif</option>
-              </select>
-            </div>
-            <div class="fg">
-              <label class="fl">Logo Support by ISP</label>
-              <% if (settings.support_isp_logo_url) { %>
-                <div class="asset-preview-card">
-                  <button type="button" class="asset-remove-btn" title="Hapus logo support" aria-label="Hapus logo support" onclick="removeSupportLogo()">
-                    <i class="bi bi-trash"></i>
-                  </button>
-                  <img src="<%= settings.support_isp_logo_url %>" alt="Logo support saat ini" style="width:48px;height:48px;object-fit:contain;border-radius:12px;background:#fff;padding:6px;border:1px solid var(--border)">
-                  <div style="font-size:12px;color:var(--muted)">
-                    <div style="font-weight:700;color:var(--text)">Logo support saat ini</div>
-                    <div><%= settings.support_isp_logo_url %></div>
-                  </div>
-                </div>
-              <% } %>
-              <input class="fc" type="file" name="support_isp_logo_file" accept=".png,.jpg,.jpeg,.webp,.svg,image/*">
-            </div>
-          </div>
           <div class="fg">
-            <label class="fl">Upload Logo Usaha / ISP</label>
+            <label class="fl">Logo Utama SICKAS</label>
             <% if (settings.company_logo_url) { %>
               <div class="asset-preview-card">
                 <button type="button" class="asset-remove-btn" title="Hapus logo" aria-label="Hapus logo" onclick="removeCompanyLogo()">
@@ -527,6 +559,87 @@
               </div>
             <% } %>
             <input class="fc" type="file" name="company_logo_file" accept=".png,.jpg,.jpeg,.webp,.svg,image/*">
+          </div>
+          <div style="margin:22px 0 10px;font-size:13px;color:var(--text);font-weight:800;text-transform:uppercase;letter-spacing:0">
+            <i class="bi bi-broadcast-pin"></i> Penyelenggara ISP
+          </div>
+          <% if (!settings.isp_brand_enabled || !settings.isp_legal_name) { %>
+            <div class="alert alert-warning" style="margin:0 0 14px">
+              <i class="bi bi-exclamation-triangle"></i>
+              Identitas ISP belum aktif. Invoice dan struk baru sementara akan memakai identitas SICKAS.
+            </div>
+          <% } %>
+          <div class="form-row">
+            <div class="fg">
+              <label class="fl">Gunakan Identitas ISP pada Dokumen</label>
+              <select class="fs" name="isp_brand_enabled">
+                <option value="false" <%= !settings.isp_brand_enabled ? 'selected' : '' %>>Nonaktif</option>
+                <option value="true" <%= settings.isp_brand_enabled ? 'selected' : '' %>>Aktif</option>
+              </select>
+              <div class="hint" style="margin-top:8px">Saat aktif, ISP menjadi identitas legal utama pada invoice dan struk.</div>
+            </div>
+            <div class="fg">
+              <label class="fl">Nama Merek ISP</label>
+              <input class="fc" name="isp_brand_name" value="<%= settings.isp_brand_name || '' %>" placeholder="Contoh: Nama merek ISP">
+            </div>
+          </div>
+          <div class="fg">
+            <label class="fl">Nama Legal Penyelenggara ISP</label>
+            <input class="fc" name="isp_legal_name" value="<%= settings.isp_legal_name || '' %>" placeholder="Contoh: PT Nama Penyelenggara Internet">
+          </div>
+          <div class="form-row">
+            <div class="fg">
+              <label class="fl">Alamat ISP</label>
+              <textarea class="fc" name="isp_address" rows="3" placeholder="Alamat kantor penyelenggara"><%= settings.isp_address || '' %></textarea>
+            </div>
+            <div class="fg">
+              <label class="fl">Catatan Dokumen <span style="color:var(--muted);font-weight:600">(opsional)</span></label>
+              <textarea class="fc" name="isp_document_note" rows="3" placeholder="Nomor izin atau keterangan legal"><%= settings.isp_document_note || '' %></textarea>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="fg">
+              <label class="fl">Telepon ISP</label>
+              <input class="fc" name="isp_phone" value="<%= settings.isp_phone || '' %>" placeholder="62xxxxxxxxxxx">
+            </div>
+            <div class="fg">
+              <label class="fl">Email ISP</label>
+              <input class="fc" type="email" name="isp_email" value="<%= settings.isp_email || '' %>" placeholder="billing@isp.co.id">
+            </div>
+          </div>
+          <div class="fg">
+            <label class="fl">Logo Penyelenggara ISP</label>
+            <% if (settings.isp_logo_url) { %>
+              <div class="asset-preview-card">
+                <button type="button" class="asset-remove-btn" title="Hapus logo ISP" aria-label="Hapus logo ISP" onclick="removeIspLogo()">
+                  <i class="bi bi-trash"></i>
+                </button>
+                <img src="<%= settings.isp_logo_url %>" alt="Logo ISP saat ini" style="width:64px;height:54px;object-fit:contain;border-radius:8px;background:#fff;padding:6px;border:1px solid var(--border)">
+                <div style="font-size:12px;color:var(--muted)">
+                  <div style="font-weight:700;color:var(--text)">Logo ISP aktif</div>
+                  <div style="word-break:break-all"><%= settings.isp_logo_url %></div>
+                </div>
+              </div>
+            <% } %>
+            <input class="fc" type="file" name="isp_logo_file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+            <div class="hint" style="margin-top:8px">PNG, JPG, atau WebP maksimal 3 MB. Logo lama tetap disimpan apabila masih dipakai oleh invoice historis.</div>
+          </div>
+          <div class="isp-invoice-preview">
+            <div class="isp-invoice-preview-brand">
+              <div style="font-size:10px;font-weight:800;color:var(--muted);text-transform:uppercase">Preview Header Invoice</div>
+              <div class="isp-invoice-preview-lockup">
+                <% if (settings.isp_brand_enabled && settings.isp_logo_url) { %><img src="<%= settings.isp_logo_url %>" alt="Preview logo ISP" style="width:64px;height:48px;object-fit:contain;background:#fff;border:1px solid var(--border);border-radius:6px;padding:4px"><% } %>
+                <div class="isp-invoice-preview-copy">
+                  <strong style="display:block;color:var(--text);font-size:14px"><%= settings.isp_brand_enabled ? (settings.isp_legal_name || 'Nama legal ISP belum diisi') : (settings.company_legal_name || settings.company_header || 'SICKAS') %></strong>
+                  <span style="display:block;color:var(--muted);font-size:11px"><%= settings.isp_brand_enabled ? (settings.isp_brand_name || '') : 'Identitas ISP nonaktif' %></span>
+                  <% if (settings.isp_brand_enabled) { %><small style="display:block;margin-top:4px;color:#0b4bd4;font-weight:700">Dikelola melalui layanan <%= settings.company_header || 'SICKAS' %></small><% } %>
+                </div>
+              </div>
+            </div>
+            <div class="isp-invoice-preview-meta">
+              <% if (settings.isp_changed_at) { %><small style="color:var(--muted);line-height:1.45">Terakhir diubah <%= new Date(settings.isp_changed_at).toLocaleString('id-ID') %><br>oleh <%= settings.isp_changed_by || 'Admin' %></small><% } %>
+              <button type="submit" class="btn btn-p" onclick="return confirm('Ganti identitas ISP untuk dokumen baru? Invoice dan transaksi lama tidak akan berubah.')"><i class="bi bi-arrow-repeat"></i> Simpan / Ganti ISP</button>
+            </div>
           </div>
           <div class="fg">
             <label class="fl">Upload Logo PWA Aplikasi</label>
@@ -706,6 +819,13 @@
               <div class="fg">
                 <label class="fl">Bridge URL</label>
                 <input class="fc" name="freeradius_bridge_url" value="<%= settings.freeradius_bridge_url || '' %>" placeholder="https://radius-bridge.example.com">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="fg">
+                <label class="fl">Bridge cadangan VPS</label>
+                <input class="fc" name="freeradius_standby_url" value="<%= settings.freeradius_standby_url || '' %>" placeholder="http://127.0.0.1:3100">
+                <div class="fh">Dipakai hanya untuk pemantauan kesiapan dan replikasi; semua perubahan tetap menuju bridge utama.</div>
               </div>
             </div>
             <div class="form-row">
@@ -999,7 +1119,7 @@
         </div>
 
         <!-- Payment Gateway -->
-        <div class="settings-panel-section" data-settings-pane="payment" style="grid-column: span 2">
+        <div class="settings-panel-section" data-settings-pane="payment">
           <h6 class="settings-pane-title"><i class="bi bi-wallet2"></i> Gateway Pembayaran & QRIS</h6>
           <%
             const qrisStaticConfigured = Boolean(String(settings.qris_static_qr_url || '').trim() || String(settings.qris_static_payload || '').trim());
@@ -1012,25 +1132,48 @@
               : qrisServerPort === 3001
                 ? '400-599'
                 : '001-599';
+            const readiness = typeof paymentReadiness !== 'undefined' && paymentReadiness ? paymentReadiness : {};
+            const qrisReady = Boolean(readiness.qris && readiness.qris.ready);
+            const tripayReady = Boolean(readiness.tripay && readiness.tripay.ready);
+            const manualReady = Boolean(readiness.manual && readiness.manual.ready);
           %>
+
+          <div class="payment-readiness" aria-label="Kesiapan metode pembayaran">
+            <div class="payment-readiness-item <%= qrisReady ? 'is-ready' : 'is-warning' %>">
+              <span class="payment-readiness-icon"><i class="bi <%= qrisReady ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %>"></i></span>
+              <span><strong>QRIS Dinamis SICKAS</strong><span><%= qrisReady ? 'Siap sebagai pilihan kedua setelah payment gateway' : 'Belum siap: periksa status, payload, dan secret webhook' %></span></span>
+            </div>
+            <div class="payment-readiness-item <%= tripayReady ? 'is-ready' : 'is-warning' %>">
+              <span class="payment-readiness-icon"><i class="bi <%= tripayReady ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %>"></i></span>
+              <span><strong>Gateway Tripay</strong><span><%= tripayReady ? 'Siap digunakan sebagai payment gateway utama' : 'Belum siap: periksa status dan kredensial' %></span></span>
+            </div>
+            <div class="payment-readiness-item <%= manualReady ? 'is-ready' : 'is-warning' %>">
+              <span class="payment-readiness-icon"><i class="bi <%= manualReady ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %>"></i></span>
+              <span><strong>Transfer Bank Manual</strong><span><%= manualReady ? 'Siap sebagai pilihan terakhir' : 'Belum siap: isi bank dan nomor rekening' %></span></span>
+            </div>
+          </div>
           
           <div class="form-row3" style="margin-bottom: 20px;">
             <div class="fg">
-              <label class="fl">Default Gateway</label>
+              <label class="fl">Gateway Aktif untuk Transaksi Baru</label>
               <select class="fs" name="default_gateway">
+                <option value="doku" <%= settings.default_gateway === 'doku' ? 'selected' : '' %>>DOKU Checkout</option>
                 <option value="tripay" <%= settings.default_gateway === 'tripay' ? 'selected' : '' %>>Tripay</option>
                 <option value="midtrans" <%= settings.default_gateway === 'midtrans' ? 'selected' : '' %>>Midtrans</option>
                 <option value="xendit" <%= settings.default_gateway === 'xendit' ? 'selected' : '' %>>Xendit</option>
                 <option value="duitku" <%= settings.default_gateway === 'duitku' ? 'selected' : '' %>>Duitku</option>
+                <option value="static" <%= settings.default_gateway === 'static' ? 'selected' : '' %>>QRIS Internal</option>
+                <option value="none" <%= settings.default_gateway === 'none' ? 'selected' : '' %>>Tanpa Gateway</option>
               </select>
             </div>
           </div>
 
+          <%- include('partials/doku_settings', { settings }) %>
           <div style="background: rgba(0,0,0,0.02); padding: 15px; border-radius: 12px; margin-bottom: 15px;">
-            <h6 style="font-size:12px; margin-bottom: 10px;">QRIS Statis (Semi-Otomatis)</h6>
+            <h6 style="font-size:12px; margin-bottom: 10px;">QRIS Dinamis Internal</h6>
             <div class="form-row3" style="margin-bottom:10px;">
               <div class="fg">
-                <label class="fl">Status QRIS Statis</label>
+                <label class="fl">Status QRIS Dinamis</label>
                 <select class="fs" name="qris_static_enabled">
                   <option value="true" <%= settings.qris_static_enabled === false ? '' : 'selected' %>>Aktif</option>
                   <option value="false" <%= settings.qris_static_enabled === false ? 'selected' : '' %>>Nonaktif</option>
@@ -1044,7 +1187,7 @@
             </div>
               <div class="fg">
                 <label class="fl">Status Konfigurasi</label>
-                <input class="fc" value="<%= qrisStaticEnabled ? 'Aktif dan siap dipakai' : (qrisStaticConfigured ? 'Disimpan tetapi sedang nonaktif' : 'Belum ada konfigurasi QRIS') %>" readonly>
+                <input class="fc" value="<%= qrisReady ? 'Aktif dan siap menerima pembayaran' : (qrisStaticConfigured ? 'Tersimpan tetapi belum siap penuh' : 'Belum ada konfigurasi QRIS') %>" readonly>
               </div>
             </div>
             <% if (settings.qris_static_qr_url) { %>
@@ -1085,12 +1228,17 @@
             <div class="form-row3" style="margin-top:10px">
               <div class="fg">
                 <label class="fl">Mode QRIS</label>
-                <input class="fc" value="<%= !qrisStaticEnabled ? 'QRIS statis nonaktif' : (settings.qris_static_payload ? 'QRIS dinamis nominal otomatis' : 'QRIS gambar + nominal unik manual') %>" readonly>
+                <input class="fc" value="<%= !qrisStaticEnabled ? 'QRIS dinamis nonaktif' : (settings.qris_static_payload ? 'QRIS dinamis nominal otomatis' : 'Payload belum terbaca dari gambar QRIS') %>" readonly>
+              </div>
+              <div class="fg">
+                <label class="fl">Masa Berlaku QRIS (menit)</label>
+                <input class="fc" type="number" name="qris_dynamic_expiry_minutes" min="5" max="1440" step="1" value="<%= Math.max(5, Math.min(1440, Number(settings.qris_dynamic_expiry_minutes || 30) || 30)) %>">
+                <div style="font-size:10px; color:var(--muted); margin-top:4px">Default 30 menit. Setelah habis, kode lama dilepas dan QRIS baru dibuat otomatis.</div>
               </div>
               <div class="fg">
                 <label class="fl">Secret Auto Verifikasi QRIS</label>
                 <div class="secret-field">
-                  <input class="fc" type="password" name="payment_notif_secret" value="<%= settings.payment_notif_secret || '' %>" placeholder="minimal 8 karakter">
+                  <input class="fc" type="password" name="payment_notif_secret" value="<%= settings.payment_notif_secret || '' %>" minlength="8" autocomplete="new-password" placeholder="minimal 8 karakter, bukan nilai default">
                   <button type="button" class="secret-toggle" data-secret-toggle aria-label="Lihat secret auto verifikasi">
                     <i class="bi bi-eye"></i>
                   </button>
@@ -1320,12 +1468,8 @@ function removePwaLogo() {
   submitAssetRemoval('usaha', 'remove_pwa_logo', 'Hapus logo PWA aplikasi yang sedang dipakai?');
 }
 
-function removePartnerLogo() {
-  submitAssetRemoval('usaha', 'remove_partner_logo', 'Hapus logo mitra resmi MSS yang sedang dipakai?');
-}
-
-function removeSupportLogo() {
-  submitAssetRemoval('usaha', 'remove_support_logo', 'Hapus logo support by ISP yang sedang dipakai?');
+function removeIspLogo() {
+  submitAssetRemoval('usaha', 'remove_isp_logo', 'Hapus logo ISP dari dokumen baru? Logo lama tetap tersedia untuk dokumen historis.');
 }
 
 function removeInvoiceSignature() {
@@ -1431,7 +1575,7 @@ if (qrisPayloadTestBtn && qrisPayloadTestResult) {
       const result = await response.json();
       const isOk = Boolean(result && result.ok);
       const payloadInfo = isOk && result.payloadLength
-        ? `<div style="margin-top:4px;font-size:11px;opacity:.8">Payload terbaca: ${result.payloadLength} karakter${result.source ? ` â€¢ sumber: ${escHtml(result.source)}` : ''}</div>`
+        ? `<div style="margin-top:4px;font-size:11px;opacity:.8">Payload terbaca: ${result.payloadLength} karakter${result.source ? ` • sumber: ${escHtml(result.source)}` : ''}</div>`
         : '';
       qrisPayloadTestResult.style.background = isOk ? 'rgba(34,197,94,.12)' : 'rgba(244,63,94,.12)';
       qrisPayloadTestResult.style.border = isOk ? '1px solid rgba(34,197,94,.35)' : '1px solid rgba(244,63,94,.35)';
@@ -1517,8 +1661,8 @@ async function showBrowserNotification(title, options) {
         data: options?.data || {},
         requireInteraction: Boolean(options?.requireInteraction),
         renotify: Boolean(options?.renotify),
-        icon: '<%= (settings.pwa_logo_url || settings.company_logo_url || "/img/mss-logo.png") %>',
-        badge: '<%= (settings.pwa_logo_url || settings.company_logo_url || "/img/mss-logo.png") %>'
+        icon: '<%= (settings.pwa_logo_url || settings.company_logo_url || "/img/sickas-pwa-192.png") %>',
+        badge: '<%= (settings.pwa_logo_url || settings.company_logo_url || "/img/sickas-pwa-192.png") %>'
       });
       return true;
     }

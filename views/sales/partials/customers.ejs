@@ -1,0 +1,15 @@
+<%- include('../components/page_header',{backHref:'/sales',eyebrow:'CRM Sales',heading:'Pelanggan Saya',description:'Pelanggan yang ditugaskan admin kepada Anda.'}) %>
+<nav class="sales-tabs" aria-label="Data pelanggan"><a href="/sales/customers" class="<%= view==='customers'?'is-active':'' %>">Pelanggan Saya</a><a href="/sales/prospects" class="<%= view==='prospects'?'is-active':'' %>">Prospek</a></nav>
+<form class="sales-filter" style="grid-template-columns:minmax(0,1fr)" method="get" action="/sales/customers">
+<label class="sales-search"><i class="bi bi-search"></i><input type="search" name="search" value="<%= filters.search %>" maxlength="120" placeholder="Cari nama, kode, atau alamat…" aria-label="Cari pelanggan"><button type="submit" aria-label="Cari"><i class="bi bi-arrow-right"></i></button></label>
+</form>
+<div class="sales-list-heading"><strong><%= customers.length %> pelanggan<%= filters.search?' ditemukan':'' %></strong><% if(filters.search){ %><a href="/sales/customers">Hapus pencarian</a><% } %></div>
+<% if(!customers.length){ %><%- include('../components/empty_state',{icon:'people',heading:filters.search?'Pelanggan tidak ditemukan':'Belum ada pelanggan',description:filters.search?'Coba nama, kode, atau alamat lain.':'Pelanggan akan tampil setelah ditugaskan oleh admin.'}) %>
+<% }else{ %><div class="sales-list"><% customers.forEach(customer=>{ const statusLabel=({active:'Aktif',isolated:'Terisolir',inactive:'Nonaktif',suspended:'Ditangguhkan',terminated:'Berhenti'})[customer.status]||customer.status||'Belum tersedia'; %>
+<article class="prospect-card"><div class="prospect-card-main">
+<span class="prospect-avatar" aria-hidden="true"><%= String(customer.name||'?').charAt(0).toUpperCase() %></span>
+<div class="prospect-content"><div class="prospect-title-row"><strong><%= customer.name %></strong><span class="collection-status <%= customer.status==='active'?'is-approved':'is-pending' %>"><%= statusLabel %></span></div>
+<div class="prospect-address" title="<%= customer.address||'' %>"><i class="bi bi-geo-alt"></i> <%= customer.address||'Alamat belum tersedia' %></div>
+<div class="prospect-meta"><%= customer.customer_code||'Tanpa kode' %> · <%= customer.package_name||'Paket belum tersedia' %></div>
+</div></div></article>
+<% }) %></div><% } %>

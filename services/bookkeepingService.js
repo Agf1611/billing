@@ -1,11 +1,15 @@
 const db = require('../config/database');
+const paymentPolicy = require('./paymentChannelPolicy');
+const financialAccountSvc = require('./financialAccountService');
 const { normalizeHolderFromPaidByName, normalizeHolderFromContext } = require('./cashLedgerService');
 
 const DEFAULT_EXPENSE_CATEGORIES = [
   'Listrik',
   'Bandwidth',
   'Gaji',
-  'Pemasangan Baru',
+  'Biaya Pemasangan Pelanggan',
+  'Pembelian Peralatan & Material',
+  'Aktivasi ISP / OTC',
   'Perbaikan Alat',
   'Tukang Tagih',
   'PDAM',
@@ -28,14 +32,11 @@ const DEFAULT_INCOME_CATEGORIES = [
   'Pendapatan Lainnya'
 ];
 
-const ONLINE_PAYMENT_ACTORS = ['tripay', 'midtrans', 'xendit', 'duitku', 'qris static', 'qris', 'online'];
-const BANK_TRANSFER_KEYWORDS = ['transfer', 'bri', 'bank', 'brimo'];
-const ONLINE_PAYMENT_NAME_SQL = `LOWER(TRIM(COALESCE(i.paid_by_name, ''))) IN (${ONLINE_PAYMENT_ACTORS.map((item) => `'${item}'`).join(', ')})`;
-const BANK_TRANSFER_PAYMENT_SQL = `(${BANK_TRANSFER_KEYWORDS.map((item) => `LOWER(COALESCE(i.paid_by_name, '')) LIKE '%${item}%'`).join(' OR ')})`;
-const ONLINE_PAYMENT_SQL = `(${ONLINE_PAYMENT_NAME_SQL} OR LOWER(COALESCE(i.paid_by_name, '')) LIKE '%payment gateway%' OR LOWER(COALESCE(i.notes, '')) LIKE '%webhook%')`;
-const COMPANY_ACCOUNT_PAYMENT_SQL = `(${ONLINE_PAYMENT_SQL} OR ${BANK_TRANSFER_PAYMENT_SQL})`;
-const PARTNER_PAYMENT_SQL = `(COALESCE(i.paid_by_name, '') LIKE 'Agent %')`;
-const CASH_PAYMENT_SQL = `(NOT ${COMPANY_ACCOUNT_PAYMENT_SQL} AND NOT ${PARTNER_PAYMENT_SQL})`;
+const INVOICE_CHANNEL_SQL = paymentPolicy.invoiceChannelSql('i');
+const BANK_TRANSFER_PAYMENT_SQL = `(${INVOICE_CHANNEL_SQL} = 'bank_transfer')`;
+const ONLINE_PAYMENT_SQL = `(${INVOICE_CHANNEL_SQL} = 'payment_gateway')`;
+const PARTNER_PAYMENT_SQL = `(${INVOICE_CHANNEL_SQL} = 'partner')`;
+const CASH_PAYMENT_SQL = `(${INVOICE_CHANNEL_SQL} = 'cash')`;
 
 function postedStatusSql(alias = '') {
   const prefix = alias ? `${alias}.` : '';
@@ -102,44 +103,77 @@ function getPaymentMethods() {
   ];
 }
 
+function resolveManualEntryHolder({ financialAccountId = null, paymentMethod = 'cash', createdByRole = '', createdByName = '' } = {}) {
+  const account = financialAccountSvc.getAccountById(financialAccountId, { activeOnly: true });
+  if (account) return { role: 'account', entityId: Number(account.id), label: account.name, known: true };
+  return { role: 'unassigned', entityId: null, label: 'Belum ditentukan', known: false };
+}
+
+function resolveManualPayment(data, recordedBy = '') {
+  const account = financialAccountSvc.getAccountById(data.financial_account_id, { activeOnly: true });
+  const accountChannel = account ? financialAccountSvc.channelForAccount(account) : '';
+  const requestedChannel = String(accountChannel || data.payment_channel || data.payment_method || 'cash').trim().toLowerCase();
+  const channel = financialAccountSvc.normalizeChannel(requestedChannel);
+  // Formulir lama masih mengirim pilihan provider meskipun bidangnya disembunyikan.
+  // Kanal yang dipilih petugas harus mengalahkan provider lama tersebut.
+  const provider = channel === 'payment_gateway'
+    ? financialAccountSvc.normalizeProvider(data.payment_provider, recordedBy)
+    : '';
+  if (channel === 'payment_gateway' && !['doku', 'tripay'].includes(provider)) throw new Error('Pilih provider DOKU atau Tripay untuk Saldo Payment.');
+  return {
+    paymentChannel: channel,
+    paymentProvider: provider,
+    paymentMethod: channel === 'cash' ? 'cash'
+      : channel === 'bank_transfer' ? 'transfer'
+        : channel === 'payment_gateway' ? 'qris' : normalizePaymentMethod(data.payment_method)
+  };
+}
+
 function createEntry(data) {
   const type = normalizeType(data.type);
-  const amount = Math.max(0, parseInt(data.amount, 10) || 0);
+  const amount = parseInt(data.amount, 10) || 0;
+  if (amount <= 0) throw new Error('Nominal pembukuan wajib lebih dari 0.');
   const entryDate = normalizeDateInput(data.entry_date);
   const category = resolveEntryCategory(type, data.category, data.custom_category);
   const description = String(data.description || '').trim();
   const customerId = Number.isFinite(Number(data.customer_id)) && Number(data.customer_id) > 0 ? Number(data.customer_id) : null;
   const invoiceId = Number.isFinite(Number(data.invoice_id)) && Number(data.invoice_id) > 0 ? Number(data.invoice_id) : null;
-  const sourceType = String(data.source_type || '').trim();
+  const sourceType = String(data.source_type || 'manual').trim() || 'manual';
   const sourceId = Number.isFinite(Number(data.source_id)) && Number(data.source_id) > 0 ? Number(data.source_id) : null;
   const createdByRole = String(data.created_by_role || '').trim();
   const createdByName = String(data.created_by_name || '').trim();
-  const paymentMethod = normalizePaymentMethod(data.payment_method);
-  const holder = normalizeHolderFromContext({
-    ...data,
-    source_type: sourceType,
-    created_by_role: createdByRole,
-    created_by_name: createdByName
-  });
+  const { paymentMethod, paymentProvider, paymentChannel } = resolveManualPayment(data, createdByName);
+  const financialAccountId = financialAccountSvc.resolveAccountId(data.financial_account_id);
+  const holder = sourceType.toLowerCase() === 'manual'
+    ? resolveManualEntryHolder({ financialAccountId, paymentMethod, createdByRole, createdByName })
+    : normalizeHolderFromContext({
+      ...data,
+      source_type: sourceType,
+      created_by_role: createdByRole,
+      created_by_name: createdByName
+    });
 
   return db.prepare(`
     INSERT INTO bookkeeping_entries (
       type, category, amount, entry_date, description,
       customer_id, invoice_id, source_type, source_id,
       created_by_role, created_by_name,
-      holder_role, holder_entity_id, holder_label, payment_method
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      holder_role, holder_entity_id, holder_label, payment_method,
+      financial_account_id, payment_channel, payment_provider
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     type, category, amount, entryDate, description,
     customerId, invoiceId, sourceType, sourceId,
     createdByRole, createdByName,
-    holder.role, holder.entityId, holder.label, paymentMethod
+    holder.role, holder.entityId, holder.label, paymentMethod,
+    financialAccountId, paymentChannel, paymentProvider
   );
 }
 
 function getEntryById(id) {
   return db.prepare(`
     SELECT b.*, c.name AS customer_name, i.period_month, i.period_year,
+      fa.name AS financial_account_name,
       (
         SELECT COUNT(1)
         FROM accounting_attachments aa
@@ -149,8 +183,21 @@ function getEntryById(id) {
     FROM bookkeeping_entries b
     LEFT JOIN customers c ON c.id = b.customer_id
     LEFT JOIN invoices i ON i.id = b.invoice_id
+    LEFT JOIN financial_accounts fa ON fa.id = b.financial_account_id
     WHERE b.id = ?
   `).get(id);
+}
+
+function assertEntryNotSettled(id) {
+  const linked = db.prepare(`
+    SELECT 1 FROM cash_settlement_request_items item
+    JOIN cash_settlement_requests request ON request.id=item.request_id
+    WHERE item.bookkeeping_entry_id=? AND request.status IN ('pending','approved')
+    UNION ALL
+    SELECT 1 FROM cash_settlement_reconciliation_items WHERE bookkeeping_entry_id=?
+    LIMIT 1
+  `).get(Number(id), Number(id));
+  if (linked) throw new Error('Transaksi terkait setoran. Batalkan pengajuan atau balikkan setoran terlebih dahulu melalui rincian kas petugas; riwayat rekonsiliasi perlu diperiksa sebelum koreksi.');
 }
 
 function updateEntry(id, data) {
@@ -158,13 +205,31 @@ function updateEntry(id, data) {
   if (!entry) throw new Error('Data pembukuan tidak ditemukan');
   if (String(entry.source_type || '') === 'invoice') throw new Error('Pembukuan otomatis dari invoice tidak bisa diedit manual');
   if (String(entry.status || 'posted') === 'void') throw new Error('Pembukuan yang sudah dibatalkan tidak bisa diedit.');
+  assertEntryNotSettled(id);
 
   const type = normalizeType(data.type);
-  const amount = Math.max(0, parseInt(data.amount, 10) || 0);
+  const amount = parseInt(data.amount, 10) || 0;
+  if (amount <= 0) throw new Error('Nominal pembukuan wajib lebih dari 0.');
   const entryDate = normalizeDateInput(data.entry_date);
   const category = resolveEntryCategory(type, data.category, data.custom_category);
   const description = String(data.description || '').trim();
-  const paymentMethod = normalizePaymentMethod(data.payment_method);
+  const { paymentMethod, paymentProvider, paymentChannel } = resolveManualPayment(data, entry.created_by_name);
+  const financialAccountId = financialAccountSvc.resolveAccountId(data.financial_account_id);
+  const isManualEntry = !String(entry.source_type || '').trim() || String(entry.source_type || '').trim().toLowerCase() === 'manual';
+  const sameFundSource = Number(financialAccountId || 0) === Number(entry.financial_account_id || 0)
+    && paymentChannel === String(entry.payment_channel || financialAccountSvc.normalizeChannel(entry.payment_method));
+  const holder = isManualEntry && !sameFundSource
+    ? resolveManualEntryHolder({
+      financialAccountId,
+      paymentMethod,
+      createdByRole: entry.created_by_role,
+      createdByName: entry.created_by_name
+    })
+    : {
+      role: entry.holder_role,
+      entityId: entry.holder_entity_id,
+      label: entry.holder_label
+    };
 
   return db.prepare(`
     UPDATE bookkeeping_entries
@@ -174,11 +239,31 @@ function updateEntry(id, data) {
         entry_date = ?,
         description = ?,
         payment_method = ?,
+        holder_role = ?,
+        holder_entity_id = ?,
+        holder_label = ?,
+        financial_account_id = ?,
+        payment_channel = ?,
+        payment_provider = ?,
         updated_at = CURRENT_TIMESTAMP
     WHERE id = ?
       AND COALESCE(source_type, '') != 'invoice'
       AND ${postedStatusSql()}
-  `).run(type, category, amount, entryDate, description, paymentMethod, id);
+  `).run(
+    type,
+    category,
+    amount,
+    entryDate,
+    description,
+    paymentMethod,
+    holder.role,
+    holder.entityId,
+    holder.label,
+    financialAccountId,
+    paymentChannel,
+    paymentProvider,
+    id
+  );
 }
 
 function voidEntry(id, actor = {}, reason = '') {
@@ -186,6 +271,7 @@ function voidEntry(id, actor = {}, reason = '') {
   if (!entry) throw new Error('Data pembukuan tidak ditemukan');
   if (String(entry.source_type || '') === 'invoice') throw new Error('Pembukuan otomatis dari invoice tidak bisa dibatalkan manual.');
   if (String(entry.status || 'posted') === 'void') return { changes: 0, alreadyVoid: true };
+  assertEntryNotSettled(id);
   const voidReason = String(reason || '').trim();
   if (!voidReason) throw new Error('Alasan pembatalan wajib diisi.');
   const actorRole = String(actor.role || actor.type || '').trim().toLowerCase() || 'admin';
@@ -255,6 +341,7 @@ function listEntries({ type = '', month = '', year = '', search = '', category =
   const { where, params } = buildEntryFilterWhere({ type, month, year, search, category });
   let q = `
     SELECT b.*, c.name as customer_name, i.period_month, i.period_year,
+      fa.name AS financial_account_name,
       (
         SELECT COUNT(1)
         FROM accounting_attachments aa
@@ -264,6 +351,7 @@ function listEntries({ type = '', month = '', year = '', search = '', category =
     FROM bookkeeping_entries b
     LEFT JOIN customers c ON c.id = b.customer_id
     LEFT JOIN invoices i ON i.id = b.invoice_id
+    LEFT JOIN financial_accounts fa ON fa.id = b.financial_account_id
     ${where}
   `;
   q += ` ORDER BY b.entry_date DESC, b.id DESC LIMIT ${maxLimit} OFFSET ${safeOffset}`;
@@ -288,11 +376,13 @@ function getSummary({ month = '', year = '' } = {}) {
 function resolveExpenseBucketName(entry = {}) {
   const haystack = `${entry.category || ''} ${entry.description || ''}`.toLowerCase();
   if (/(gaji|karyawan|salary|insentif)/.test(haystack)) return 'salary';
+  if (/\b(otc|aktivasi isp|registrasi.*isp)\b/.test(haystack)) return 'isp_activation';
+  if (/(pembelian|beli|peralatan|material)/.test(haystack) && !/(perbaikan|repair)/.test(haystack)) return 'equipment';
   if (/(pasang|pemasangan|install)/.test(haystack)) return 'installation';
   if (/(perbaikan|alat|maintenance|sparepart|repair|teknisi)/.test(haystack)) return 'repair_tools';
   if (/(bandwidth|internet upstream|ppoe upstream)/.test(haystack)) return 'bandwidth';
   if (/(tagih|kolektor|collector)/.test(haystack)) return 'collection';
-  if (/(listrik|pdam|pulsa|token|air)/.test(haystack)) return 'utilities';
+  if (/\b(listrik|pdam|pulsa|token|air)\b/.test(haystack)) return 'utilities';
   if (/(marketing|promosi|iklan|ads)/.test(haystack)) return 'marketing';
   return 'other';
 }
@@ -304,47 +394,36 @@ function normalizePaymentActor(name = '') {
   if (lower.startsWith('kasir')) return { role: 'cashier', label: raw };
   if (lower.startsWith('kolektor')) return { role: 'collector', label: raw };
   if (lower.startsWith('teknisi')) return { role: 'technician', label: raw };
+  if (lower.startsWith('sales')) return { role: 'sales', label: raw };
   if (lower.startsWith('agent')) return { role: 'agent', label: raw };
   if (lower.startsWith('admin')) return { role: 'admin', label: raw };
   return { role: 'other', label: raw };
 }
 
-function isInvoiceOnlinePayment(row = {}) {
-  const paidBy = String(row.paid_by_name || row.paidByName || '').trim().toLowerCase();
-  const notes = String(row.notes || '').trim().toLowerCase();
-  return ONLINE_PAYMENT_ACTORS.includes(paidBy) || paidBy.includes('payment gateway') || notes.includes('webhook');
+function invoiceChannel(row = {}) {
+  const account = financialAccountSvc.getAccountById(row.financial_account_id);
+  return paymentPolicy.classifyInvoice({ ...row, financial_account_code: row.financial_account_code || account?.code });
 }
-
-function isInvoiceBankTransferPayment(row = {}) {
-  const paidBy = String(row.paid_by_name || row.paidByName || '').trim().toLowerCase();
-  return BANK_TRANSFER_KEYWORDS.some((keyword) => paidBy.includes(keyword));
-}
-
+function isInvoiceOnlinePayment(row = {}) { return invoiceChannel(row) === 'payment_gateway'; }
+function isInvoiceBankTransferPayment(row = {}) { return invoiceChannel(row) === 'bank_transfer'; }
 function resolveInvoiceBookkeepingPaymentMethod(row = {}) {
-  if (isInvoiceBankTransferPayment(row)) return 'transfer';
-  if (isInvoiceOnlinePayment(row)) return 'qris';
-  return 'cash';
+  const channel = invoiceChannel(row);
+  return channel === 'bank_transfer' ? 'transfer' : channel === 'payment_gateway' ? 'qris' : 'cash';
 }
-
-function isInvoicePartnerPayment(row = {}) {
-  return String(row.paid_by_name || row.paidByName || '').trim().startsWith('Agent ');
-}
-
+function isInvoicePartnerPayment(row = {}) { return invoiceChannel(row) === 'partner'; }
 function resolveInvoicePaymentChannelLabel(row = {}) {
-  if (isInvoicePartnerPayment(row)) return 'Mitra / Agent';
-  if (isInvoiceBankTransferPayment(row)) return 'Transfer / Bank Perusahaan';
-  if (isInvoiceOnlinePayment(row)) {
-    const gateway = String(row.payment_gateway || row.gateway || '').trim();
-    return gateway || String(row.paid_by_name || row.paidByName || '').trim() || 'Online / Payment Gateway';
-  }
-  return 'Cash / Manual';
+  const channel = invoiceChannel(row);
+  if (channel === 'partner') return 'Mitra / Agent';
+  if (channel === 'bank_transfer') return 'Transfer Bank / QRIS Statis';
+  if (channel === 'payment_gateway') return 'Payment Gateway' + (row.payment_provider ? ' · ' + String(row.payment_provider).toUpperCase() : '');
+  return 'Tunai';
 }
 
 function getDashboardDetails({ month = '', year = '' } = {}) {
   const summary = getSummary({ month, year });
 
   const invoiceParams = [];
-  const invoiceWhere = buildPeriodWhere('i.paid_at', month, year, invoiceParams);
+  const invoiceWhere = buildPeriodWhere("datetime(i.paid_at, '+7 hours')", month, year, invoiceParams);
   const invoiceChannelSummary = db.prepare(`
     SELECT
       SUM(CASE
@@ -426,7 +505,9 @@ function getDashboardDetails({ month = '', year = '' } = {}) {
   const expenseBreakdown = {
     total: Number(summary.total_expense || 0),
     salary: { amount: 0, count: 0, label: 'Gaji Karyawan' },
-    installation: { amount: 0, count: 0, label: 'Pasang Baru' },
+    installation: { amount: 0, count: 0, label: 'Biaya Pemasangan Pelanggan' },
+    equipment: { amount: 0, count: 0, label: 'Pembelian Peralatan & Material' },
+    isp_activation: { amount: 0, count: 0, label: 'Aktivasi ISP / OTC' },
     repair_tools: { amount: 0, count: 0, label: 'Perbaikan / Alat' },
     bandwidth: { amount: 0, count: 0, label: 'Bayar Bandwidth' },
     collection: { amount: 0, count: 0, label: 'Tukang Tagih' },
@@ -477,6 +558,7 @@ function getDashboardDetails({ month = '', year = '' } = {}) {
       i.paid_at,
       i.paid_by_name,
       i.payment_gateway,
+      i.payment_channel, i.payment_provider, i.financial_account_id,
       i.notes,
       c.name AS customer_name
     FROM invoices i
@@ -537,6 +619,19 @@ function getDashboardDetails({ month = '', year = '' } = {}) {
   return {
     income: incomeBreakdown,
     expense: expenseBreakdown,
+    paymentReview: db.prepare(`
+      SELECT i.id, c.name AS customer_name, i.amount, i.payment_channel,
+             i.payment_provider, fa.name AS account_name,
+             (SELECT b.id FROM bookkeeping_entries b WHERE b.invoice_id=i.id AND COALESCE(b.status,'posted')='posted' LIMIT 1) AS entry_id
+      FROM invoices i
+      JOIN financial_accounts fa ON fa.id=i.financial_account_id
+      LEFT JOIN customers c ON c.id=i.customer_id
+      WHERE i.status='paid' AND (
+        (i.payment_channel='cash' AND fa.code!='CASH_OFFICE') OR
+        (i.payment_channel='bank_transfer' AND fa.code NOT GLOB 'BANK_*') OR
+        (i.payment_channel='payment_gateway' AND fa.code!='PAYMENT_BALANCE' AND fa.code NOT GLOB 'GATEWAY_*')
+      ) ORDER BY i.paid_at DESC LIMIT 20
+    `).all(),
     comparison: {
       incomeAmount: Number(summary.total_income || 0),
       expenseAmount: Number(summary.total_expense || 0),
@@ -552,18 +647,18 @@ function getDashboardDetails({ month = '', year = '' } = {}) {
 
 const INCOME_DETAIL_META = {
   cash: {
-    title: 'Transaksi Cash',
+    title: 'Pembayaran Tunai',
     subtitle: 'Pembayaran tagihan yang diterima manual oleh admin, kasir, kolektor, atau teknisi.',
     icon: 'bi-cash-stack'
   },
   online: {
-    title: 'Transaksi Online',
-    subtitle: 'Pembayaran dari QRIS, Tripay, webhook, atau kanal online lain.',
+    title: 'Payment Gateway',
+    subtitle: 'Pembayaran melalui DOKU, Tripay, dan payment gateway. QRIS statis/kode unik masuk Saldo Bank.',
     icon: 'bi-qr-code-scan'
   },
   transfer: {
-    title: 'Transfer / Bank Perusahaan',
-    subtitle: 'Pembayaran manual via rekening perusahaan seperti BRI/BRImo.',
+    title: 'Transfer Bank / QRIS Statis',
+    subtitle: 'Pembayaran transfer manual serta QRIS statis/kode unik yang sudah dikonfirmasi masuk ke Saldo Bank.',
     icon: 'bi-bank2'
   },
   other: {
@@ -580,7 +675,9 @@ const INCOME_DETAIL_META = {
 
 const EXPENSE_DETAIL_META = {
   salary: { title: 'Gaji Karyawan', subtitle: 'Pengeluaran gaji, insentif, dan biaya karyawan.', icon: 'bi-person-vcard' },
-  installation: { title: 'Pasang Baru', subtitle: 'Biaya material dan operasional pemasangan baru.', icon: 'bi-hammer' },
+  installation: { title: 'Biaya Pemasangan Pelanggan', subtitle: 'Jasa dan operasional pemasangan pelanggan, terpisah dari pembelian stok peralatan.', icon: 'bi-hammer' },
+  equipment: { title: 'Pembelian Peralatan & Material', subtitle: 'Arus kas pembelian modem, kabel dan material. Catat stok atau asetnya sesuai pemakaian; pembelian bukan otomatis beban laba rugi.', icon: 'bi-box-seam' },
+  isp_activation: { title: 'Aktivasi ISP / OTC', subtitle: 'Biaya registrasi dan aktivasi ISP satu kali, terpisah dari bandwidth bulanan.', icon: 'bi-plug' },
   repair_tools: { title: 'Perbaikan Alat', subtitle: 'Pengeluaran maintenance, alat, dan sparepart.', icon: 'bi-tools' },
   bandwidth: { title: 'Bayar Bandwidth', subtitle: 'Biaya upstream, bandwidth, dan internet utama.', icon: 'bi-router' },
   collection: { title: 'Bayar Kang Tagih', subtitle: 'Biaya kolektor, tukang tagih, dan operasional penagihan.', icon: 'bi-person-check' },
@@ -624,7 +721,7 @@ function mapInvoiceDetailRows(rows = []) {
 
 function getInvoiceDetailRows({ month = '', year = '', channelSql = '', limit = 80 } = {}) {
   const params = [];
-  const periodWhere = buildPeriodWhere('i.paid_at', month, year, params);
+  const periodWhere = buildPeriodWhere("datetime(i.paid_at, '+7 hours')", month, year, params);
   const safeLimit = Math.max(1, Math.min(parseInt(limit, 10) || 80, 200));
   const channelClause = channelSql ? `AND ${channelSql}` : '';
   return mapInvoiceDetailRows(db.prepare(`
@@ -637,6 +734,7 @@ function getInvoiceDetailRows({ month = '', year = '', channelSql = '', limit = 
       i.paid_at,
       i.paid_by_name,
       i.payment_gateway,
+      i.payment_channel, i.payment_provider, i.financial_account_id,
       i.notes,
       c.name AS customer_name
     FROM invoices i
@@ -764,7 +862,7 @@ function getAdminCashDetailRows({ month = '', year = '', limit = 80 } = {}) {
 
 function getAdminPaymentDetailRows({ month = '', year = '', limit = 80 } = {}) {
   const params = [];
-  const periodWhere = buildPeriodWhere('i.paid_at', month, year, params);
+  const periodWhere = buildPeriodWhere("datetime(i.paid_at, '+7 hours')", month, year, params);
   const safeLimit = Math.max(1, Math.min(parseInt(limit, 10) || 80, 200));
   return mapInvoiceDetailRows(db.prepare(`
     SELECT
@@ -776,6 +874,7 @@ function getAdminPaymentDetailRows({ month = '', year = '', limit = 80 } = {}) {
       i.paid_at,
       i.paid_by_name,
       i.payment_gateway,
+      i.payment_channel, i.payment_provider, i.financial_account_id,
       i.notes,
       c.name AS customer_name
     FROM invoices i
@@ -836,9 +935,39 @@ function listDashboardCategoryDetails({ section = '', bucket = '', month = '', y
   };
 }
 
-function upsertInvoiceIncomeEntry(invoiceId, paidByName = '', paidAt = null) {
+function invoiceHolderFromActor(paidByName = '', actor = null) {
+  const role = String(actor?.type || actor?.role || '').trim().toLowerCase();
+  const trackedRoles = new Set(['admin', 'cashier', 'collector', 'technician', 'sales']);
+  const holderFromName = normalizeHolderFromPaidByName(paidByName);
+  if (!trackedRoles.has(role)) return holderFromName;
+  if (holderFromName.role !== 'other' && holderFromName.role !== role) return holderFromName;
+  const entityId = Number(actor?.id || actor?.entityId || 0);
+  if (role !== 'admin' && (!Number.isFinite(entityId) || entityId <= 0)) {
+    return holderFromName;
+  }
+  if (role !== 'admin') {
+    const roleTables = {
+      cashier: 'cashiers',
+      collector: 'collectors',
+      technician: 'technicians',
+      sales: 'sales_people'
+    };
+    const table = roleTables[role];
+    const exists = table ? db.prepare(`SELECT id FROM ${table} WHERE id = ? LIMIT 1`).get(entityId) : null;
+    if (!exists) return holderFromName;
+  }
+  return normalizeHolderFromContext({
+    holder_role: role,
+    holder_entity_id: role === 'admin' ? 0 : entityId,
+    holder_label: String(paidByName || actor?.name || '').trim()
+  });
+}
+
+function upsertInvoiceIncomeEntry(invoiceId, paidByName = '', paidAt = null, actor = null, payment = {}) {
   const invoice = db.prepare(`
     SELECT i.id, i.amount, i.customer_id, i.period_month, i.period_year, i.paid_at, i.paid_by_name,
+           i.financial_account_id, i.payment_channel, i.payment_provider,
+           date(i.paid_at, '+7 hours') AS paid_local_date,
            c.name as customer_name
     FROM invoices i
     LEFT JOIN customers c ON c.id = i.customer_id
@@ -846,18 +975,81 @@ function upsertInvoiceIncomeEntry(invoiceId, paidByName = '', paidAt = null) {
   `).get(invoiceId);
   if (!invoice) return null;
 
-  const entryDate = normalizeDateInput((paidAt || invoice.paid_at || new Date().toISOString()).slice(0, 10));
-  const holder = normalizeHolderFromPaidByName(String(paidByName || invoice.paid_by_name || '').trim());
-  const paymentMethod = resolveInvoiceBookkeepingPaymentMethod({
-    paid_by_name: paidByName || invoice.paid_by_name || ''
-  });
+  const entryDate = normalizeDateInput(
+    invoice.paid_local_date
+    || String(paidAt || invoice.paid_at || new Date().toISOString()).slice(0, 10)
+  );
+  const effectivePaidBy = String(paidByName || invoice.paid_by_name || '').trim();
+  const financialAccountId = financialAccountSvc.resolveAccountId(payment.financial_account_id || invoice.financial_account_id);
+  const account = financialAccountSvc.getAccountById(financialAccountId, { activeOnly: true });
+  const declaredPaymentChannel = String(payment.payment_channel || invoice.payment_channel || '').trim().toLowerCase();
+  const paymentProvider = financialAccountSvc.normalizeProvider(
+    !declaredPaymentChannel || declaredPaymentChannel === 'payment_gateway' ? (payment.payment_provider || invoice.payment_provider) : '',
+    !declaredPaymentChannel || declaredPaymentChannel === 'payment_gateway' ? effectivePaidBy : ''
+  );
+  const paymentChannel = financialAccountSvc.normalizeChannel(
+    declaredPaymentChannel || resolveInvoiceBookkeepingPaymentMethod({ paid_by_name: effectivePaidBy }),
+    paymentProvider
+  );
+  // Posisi dana dan pemegang uang adalah dua hal berbeda. Pembayaran tunai
+  // tetap menjadi pegangan petugas sampai disetor, walaupun tujuan akuntansinya
+  // adalah Kas Tunai. Transfer/gateway langsung berada pada akun perusahaan.
+  const actorHolder = invoiceHolderFromActor(effectivePaidBy, actor);
+  let holder = paymentChannel === 'cash'
+    ? actorHolder
+    : account
+      ? { role: 'account', entityId: Number(account.id), label: account.name, known: true }
+      : actorHolder;
+  const paymentMethod = paymentChannel === 'bank_transfer' ? 'transfer' : paymentChannel === 'payment_gateway' ? 'qris' : 'cash';
   const description = [
     `Pembayaran tagihan ${invoice.customer_name || 'Pelanggan'}`,
     `periode ${invoice.period_month}/${invoice.period_year}`,
     paidByName || invoice.paid_by_name ? `oleh ${paidByName || invoice.paid_by_name}` : ''
   ].filter(Boolean).join(' • ');
 
-  const existing = db.prepare(`SELECT id FROM bookkeeping_entries WHERE source_type='invoice' AND source_id = ? LIMIT 1`).get(invoiceId);
+  const existing = db.prepare(`
+    SELECT id, holder_role, holder_entity_id, holder_label,
+           financial_account_id, payment_channel, payment_provider
+    FROM bookkeeping_entries
+    WHERE source_type='invoice' AND source_id = ?
+    LIMIT 1
+  `).get(invoiceId);
+  // Riwayat pengajuan setoran adalah bukti terkuat bahwa uang pernah dipegang
+  // petugas. Pertahankan kepemilikan ini walaupun migrasi lama keliru memberi
+  // kanal bank/akun perusahaan pada transaksi tersebut.
+  const settlementOwner = existing ? db.prepare(`
+    SELECT role, entity_id, label FROM (
+      SELECT r.from_role AS role, r.from_entity_id AS entity_id, r.from_label AS label,
+             CASE r.status WHEN 'approved' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END AS priority,
+             r.id AS owner_id
+      FROM cash_settlement_request_items ri
+      JOIN cash_settlement_requests r ON r.id=ri.request_id
+      WHERE ri.bookkeeping_entry_id=?
+        AND LOWER(COALESCE(r.from_role,'')) IN ('cashier','collector','technician','sales')
+        AND r.status IN ('pending','approved')
+      UNION ALL
+      SELECT r.from_role AS role, r.from_entity_id AS entity_id, r.from_label AS label,
+             -1 AS priority, r.id AS owner_id
+      FROM cash_settlement_reconciliation_items ri
+      JOIN cash_settlement_reconciliations r ON r.id=ri.reconciliation_id
+      WHERE ri.bookkeeping_entry_id=?
+        AND LOWER(COALESCE(r.from_role,'')) IN ('cashier','collector','technician','sales')
+    ) ORDER BY priority, owner_id DESC LIMIT 1
+  `).get(existing.id, existing.id) : null;
+  if (settlementOwner) {
+    holder = normalizeHolderFromContext({
+      holder_role: settlementOwner.role,
+      holder_entity_id: settlementOwner.entity_id,
+      holder_label: settlementOwner.label
+    });
+  }
+  if (!holder.known && existing && Number(existing.holder_entity_id || 0) > 0) {
+    holder = normalizeHolderFromContext({
+      holder_role: existing.holder_role,
+      holder_entity_id: existing.holder_entity_id,
+      holder_label: existing.holder_label
+    });
+  }
   if (existing) {
     db.prepare(`
       UPDATE bookkeeping_entries
@@ -873,6 +1065,9 @@ function upsertInvoiceIncomeEntry(invoiceId, paidByName = '', paidAt = null) {
           holder_entity_id=?,
           holder_label=?,
           payment_method=?,
+          financial_account_id=?,
+          payment_channel=?,
+          payment_provider=?,
           status='posted',
           voided_at=NULL,
           voided_by_role='',
@@ -891,6 +1086,9 @@ function upsertInvoiceIncomeEntry(invoiceId, paidByName = '', paidAt = null) {
       holder.entityId,
       holder.label,
       paymentMethod,
+      financialAccountId,
+      paymentChannel,
+      paymentProvider,
       existing.id
     );
     return existing.id;
@@ -900,8 +1098,9 @@ function upsertInvoiceIncomeEntry(invoiceId, paidByName = '', paidAt = null) {
     INSERT INTO bookkeeping_entries (
       type, category, amount, entry_date, description,
       customer_id, invoice_id, source_type, source_id, created_by_role, created_by_name,
-      holder_role, holder_entity_id, holder_label, payment_method
-    ) VALUES ('income', 'Pembayaran Tagihan', ?, ?, ?, ?, ?, 'invoice', ?, 'system', ?, ?, ?, ?, ?)
+      holder_role, holder_entity_id, holder_label, payment_method,
+      financial_account_id, payment_channel, payment_provider
+    ) VALUES ('income', 'Pembayaran Tagihan', ?, ?, ?, ?, ?, 'invoice', ?, 'system', ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     Number(invoice.amount || 0),
     entryDate,
@@ -913,7 +1112,10 @@ function upsertInvoiceIncomeEntry(invoiceId, paidByName = '', paidAt = null) {
     holder.role,
     holder.entityId,
     holder.label,
-    paymentMethod
+    paymentMethod,
+    financialAccountId,
+    paymentChannel,
+    paymentProvider
   );
   return result.lastInsertRowid;
 }
@@ -939,6 +1141,12 @@ function upsertAgentTopupIncomeEntry(txId) {
 
   const entryDate = normalizeDateInput(String(tx.created_at || new Date().toISOString()).slice(0, 10));
   const agentLabel = `${tx.agent_name || 'Agent'}${tx.agent_username ? ` (@${tx.agent_username})` : ''}`;
+  const topupActor = String(tx.note || '').split(':')[0].trim();
+  const topupHolder = /^Kasir\b/i.test(topupActor)
+    ? normalizeHolderFromPaidByName(topupActor)
+    : { role: 'admin', entityId: 0, label: 'Admin' };
+  const creatorRole = topupHolder.role === 'cashier' ? 'cashier' : 'agent';
+  const creatorName = topupHolder.role === 'cashier' ? topupHolder.label : agentLabel;
   const description = [
     `Topup saldo agent ${agentLabel}`,
     tx.agent_topup_order_id ? `order #${tx.agent_topup_order_id}` : '',
@@ -954,11 +1162,11 @@ function upsertAgentTopupIncomeEntry(txId) {
           amount=?,
           entry_date=?,
           description=?,
-          created_by_role='agent',
+          created_by_role=?,
           created_by_name=?,
-          holder_role='admin',
-          holder_entity_id=0,
-          holder_label='Admin',
+          holder_role=?,
+          holder_entity_id=?,
+          holder_label=?,
           payment_method='qris',
           status='posted',
           voided_at=NULL,
@@ -967,7 +1175,7 @@ function upsertAgentTopupIncomeEntry(txId) {
           void_reason='',
           updated_at=CURRENT_TIMESTAMP
       WHERE id=?
-    `).run(amount, entryDate, description, agentLabel, existing.id);
+    `).run(amount, entryDate, description, creatorRole, creatorName, topupHolder.role, topupHolder.entityId, topupHolder.label, existing.id);
     return existing.id;
   }
 
@@ -976,8 +1184,8 @@ function upsertAgentTopupIncomeEntry(txId) {
       type, category, amount, entry_date, description,
       source_type, source_id, created_by_role, created_by_name,
       holder_role, holder_entity_id, holder_label, payment_method
-    ) VALUES ('income', 'Pendapatan Lainnya', ?, ?, ?, 'agent_topup', ?, 'agent', ?, 'admin', 0, 'Admin', 'qris')
-  `).run(amount, entryDate, description, id, agentLabel);
+    ) VALUES ('income', 'Pendapatan Lainnya', ?, ?, ?, 'agent_topup', ?, ?, ?, ?, ?, ?, 'qris')
+  `).run(amount, entryDate, description, id, creatorRole, creatorName, topupHolder.role, topupHolder.entityId, topupHolder.label);
   return result.lastInsertRowid;
 }
 
@@ -996,6 +1204,11 @@ function syncPaidInvoiceIncomeEntries() {
         WHERE i.id = bookkeeping_entries.source_id
           AND LOWER(COALESCE(i.status, '')) = 'paid'
       )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM cash_settlement_reconciliation_items cri
+        WHERE cri.bookkeeping_entry_id = bookkeeping_entries.id
+      )
   `);
   const paidRows = db.prepare(`
     SELECT id, paid_by_name, paid_at
@@ -1003,6 +1216,26 @@ function syncPaidInvoiceIncomeEntries() {
     WHERE LOWER(COALESCE(status, '')) = 'paid'
     ORDER BY id ASC
   `).all();
+  const actorByInvoiceId = new Map();
+  try {
+    const auditRows = db.prepare(`
+      SELECT entity_id, actor_type, actor_id, actor_name
+      FROM audit_trail
+      WHERE action = 'MARK_INVOICE_PAID'
+        AND entity_type = 'invoice'
+        AND LOWER(COALESCE(actor_type, '')) IN ('admin', 'cashier', 'collector', 'technician', 'sales')
+      ORDER BY id ASC
+    `).all();
+    for (const auditRow of auditRows) {
+      const invoiceId = Number(auditRow.entity_id || 0);
+      if (!invoiceId) continue;
+      actorByInvoiceId.set(invoiceId, {
+        type: String(auditRow.actor_type || '').trim().toLowerCase(),
+        id: Number(auditRow.actor_id || 0) || null,
+        name: String(auditRow.actor_name || '').trim()
+      });
+    }
+  } catch (_) {}
 
   const result = {
     synced: 0,
@@ -1015,7 +1248,12 @@ function syncPaidInvoiceIncomeEntries() {
     result.deleted = Number(deleted?.changes || 0);
 
     for (const row of paidRows) {
-      upsertInvoiceIncomeEntry(row.id, row.paid_by_name || '', row.paid_at || null);
+      upsertInvoiceIncomeEntry(
+        row.id,
+        row.paid_by_name || '',
+        row.paid_at || null,
+        actorByInvoiceId.get(Number(row.id || 0)) || null
+      );
       result.synced += 1;
     }
   });
@@ -1060,5 +1298,6 @@ module.exports = {
   syncPaidInvoiceIncomeEntries,
   syncAgentVoucherIncomeEntries,
   resolveEntryCategory,
+  resolveManualEntryHolder,
   voidEntry
 };

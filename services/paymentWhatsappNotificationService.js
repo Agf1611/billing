@@ -1,5 +1,6 @@
 const { getSetting } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
+const { formatBillingDateTime } = require('./timeZoneService');
 const billingSvc = require('./billingService');
 const customerSvc = require('./customerService');
 const whatsappTemplateMedia = require('./whatsappTemplateMediaService');
@@ -37,9 +38,8 @@ function formatPublicPaidByName(value) {
 }
 
 function normalizePaidAt(value) {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toLocaleString('id-ID');
-  const raw = String(value || '').trim();
-  return raw || new Date().toLocaleString('id-ID');
+  const formatted = formatBillingDateTime(value || new Date());
+  return formatted === '-' ? String(value || '-') : formatted;
 }
 
 function normalizeInvoiceList(invoices = [], fallbackInvoice = null) {
@@ -72,6 +72,7 @@ function buildPaidMessage(customer, invoices = [], options = {}) {
 
   const payload = {
     nama: customer?.name || customer?.customer_name || 'Pelanggan',
+    id_pelanggan: require('./publicLinkService').customerMessageCode(customer),
     pelanggan: customer?.name || customer?.customer_name || 'Pelanggan',
     paket: primary.package_name || customer?.package_name || customer?.package || '-',
     rincian: periods.length ? periods.join(', ') : '-',
@@ -89,7 +90,7 @@ function buildPaidMessage(customer, invoices = [], options = {}) {
     paid_at: normalizePaidAt(options.paidAt || primary.paid_at)
   };
 
-  return ensureDueDateLine(fillWhatsappTemplate(template, payload), payload.jatuh_tempo);
+  return fillWhatsappTemplate(template, payload);
 }
 
 async function sendPaidInvoiceNotification(invoiceId, options = {}) {

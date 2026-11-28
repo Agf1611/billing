@@ -14,6 +14,8 @@ const TEMPLATE_IMAGE_SETTINGS = Object.freeze({
   reactivation: 'whatsapp_reactivation_image_url',
   paid: 'whatsapp_paid_image_url'
 });
+const CUSTOMER_APP_PROMOTION_TEMPLATES = new Set(['welcome']);
+const CUSTOMER_APP_LOGIN_PATH = '/customer/login#download-aplikasi';
 
 function normalizeTemplateKey(templateKey = '') {
   const key = String(templateKey || '').trim().toLowerCase();
@@ -32,6 +34,30 @@ function buildAbsoluteImageUrl(imageUrl = '', baseUrl = '') {
   if (/^https?:\/\//i.test(value)) return value;
   const base = String(baseUrl || resolveAppBaseUrl() || '').trim().replace(/\/+$/, '');
   return base ? `${base}/${value.replace(/^\/+/, '')}` : '';
+}
+
+function buildCustomerAppLoginUrl(baseUrl = '') {
+  const base = String(baseUrl || resolveAppBaseUrl() || '').trim().replace(/\/+$/, '');
+  return base ? `${base}${CUSTOMER_APP_LOGIN_PATH}` : '';
+}
+
+function appendCustomerAppPromotion(message = '', templateKey = '', options = {}) {
+  const caption = String(message || '').trim();
+  const key = normalizeTemplateKey(templateKey);
+  if (!caption || !CUSTOMER_APP_PROMOTION_TEMPLATES.has(key) || options.includeCustomerAppPromotion === false) {
+    return caption;
+  }
+  if (/download-aplikasi|SICKAS-Pelanggan-v\d+(?:\.\d+)*\.apk|APLIKASI PELANGGAN SICKAS/i.test(caption)) {
+    return caption;
+  }
+
+  const loginUrl = buildCustomerAppLoginUrl(options.baseUrl);
+  const promotion = [
+    '*APLIKASI PELANGGAN SICKAS*',
+    'Cek tagihan, pembayaran, dan notifikasi lebih mudah dari aplikasi.',
+    loginUrl ? `Download aplikasi: ${loginUrl}` : 'Buka halaman login pelanggan lalu pilih Unduh aplikasi.'
+  ].join('\n');
+  return `${caption}\n\n${promotion}`;
 }
 
 function resolveLocalPublicFile(imageUrl = '') {
@@ -56,7 +82,7 @@ async function loadImageBuffer(imageUrl = '') {
 }
 
 async function sendTemplateMessage(phone, message, templateKey = '', options = {}) {
-  const caption = String(message || '').trim();
+  const caption = appendCustomerAppPromotion(message, templateKey, options);
   if (!phone || !caption) return false;
 
   const imageUrl = String(options.imageUrl || getTemplateImageUrl(templateKey) || '').trim();
@@ -82,6 +108,7 @@ async function sendTemplateMessage(phone, message, templateKey = '', options = {
       const sent = await whatsappGateway.sendImage(phone, imageBuffer, caption, { mediaUrl });
       if (sent) return true;
     } catch (error) {
+      if (error.suppressWhatsappFallback) throw error;
       logger.warn(`[WhatsAppTemplateMedia] Gagal kirim gambar ${normalizeTemplateKey(templateKey) || 'custom'}: ${error.message || error}. Mencoba teks.`);
     }
   }
@@ -94,6 +121,8 @@ module.exports = {
   normalizeTemplateKey,
   getTemplateImageUrl,
   buildAbsoluteImageUrl,
+  buildCustomerAppLoginUrl,
+  appendCustomerAppPromotion,
   resolveLocalPublicFile,
   sendTemplateMessage
 };

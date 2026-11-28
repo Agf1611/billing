@@ -1,9 +1,11 @@
 const rateLimit = require('express-rate-limit');
 const customerService = require('../../services/customerService');
+const customerMessageService = require('../../services/customerMessageService');
 const ticketService = require('../../services/ticketService');
+const supportAssistantService = require('../../services/supportAssistantService');
 const mobileAppService = require('../../services/customerMobileAppService');
 const { resolveRequestBaseUrl } = require('../../services/publicLinkService');
-const { notifyTicketCreated } = require('../../services/adminPaymentNotificationService');
+const { notifyTicketCreated, notifyTicketReply } = require('../../services/adminPaymentNotificationService');
 const { logger } = require('../../config/logger');
 
 const otpLimiter = rateLimit({
@@ -12,6 +14,13 @@ const otpLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { ok: false, error: 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.' }
+});
+const supportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 45,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'Terlalu banyak permintaan bantuan. Coba lagi beberapa menit lagi.' }
 });
 const CUSTOMER_WEBVIEW_SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -146,9 +155,22 @@ function registerMobileAppRoutes(router) {
 
   router.get('/app/notifications', requireMobileAuth, (req, res) => {
     try {
-      const items = customerService.getPortalNotifications(req.mobileAuth.customer.id, 50)
+      const inbox = customerMessageService.listCustomerMessages(req.mobileAuth.customer.id, {
+        filter: req.query.filter,
+        kind: req.query.kind,
+        cursor: req.query.cursor,
+        limit: req.query.limit || 20
+      });
+      const items = inbox.items
         .map(mobileAppService.serializeNotification);
-      return res.json({ ok: true, data: items });
+      return res.json({
+        ok: true,
+        data: items,
+        unreadCount: inbox.unreadCount,
+        counts: inbox.counts,
+        hasMore: inbox.hasMore,
+        nextCursor: inbox.nextCursor
+      });
     } catch (error) {
       return sendError(res, 500, error);
     }
@@ -163,10 +185,95 @@ function registerMobileAppRoutes(router) {
     }
   });
 
+  router.post('/app/notifications/:id/read', requireMobileAuth, (req, res) => {
+    try {
+      const result = customerService.markPortalNotificationRead(req.mobileAuth.customer.id, req.params.id);
+      if (!result?.changes) return sendError(res, 404, 'Pesan tidak ditemukan.');
+      return res.json({ ok: true });
+    } catch (error) {
+      return sendError(res, 400, error);
+    }
+  });
+
   router.delete('/app/notifications/:id', requireMobileAuth, (req, res) => {
     try {
       customerService.deletePortalNotification(req.mobileAuth.customer.id, req.params.id);
       return res.json({ ok: true });
+    } catch (error) {
+      return sendError(res, 400, error);
+    }
+  });
+
+  router.get('/app/support/state', requireMobileAuth, supportLimiter, (req, res) => {
+    try {
+      return res.json({
+        ok: true,
+        data: {
+          ...supportAssistantService.getCustomerState(req.mobileAuth.customer.id),
+          widget: ticketService.getCustomerWidgetState(req.mobileAuth.customer.id)
+        }
+      });
+    } catch (error) {
+      return sendError(res, 500, error);
+    }
+  });
+
+  router.post('/app/support/question', requireMobileAuth, supportLimiter, (req, res) => {
+    try {
+      return res.json({ ok: true, data: supportAssistantService.sendQuestion(req.mobileAuth.customer.id, req.body?.question) });
+    } catch (error) {
+      return sendError(res, 400, error);
+    }
+  });
+
+  router.post('/app/support/topic', requireMobileAuth, supportLimiter, (req, res) => {
+    try {
+      const session = supportAssistantService.startTopic(req.mobileAuth.customer.id, req.body?.topicKey, { sessionId: req.body?.sessionId });
+      return res.json({ ok: true, data: session });
+    } catch (error) {
+      return sendError(res, 400, error);
+    }
+  });
+
+  router.post('/app/support/sessions/:id/action', requireMobileAuth, supportLimiter, async (req, res) => {
+    try {
+      const customerId = req.mobileAuth.customer.id;
+      const sessionId = Number(req.params.id || 0);
+      const action = String(req.body?.action || '').trim();
+      let session;
+      if (action === 'diagnose') session = await supportAssistantService.diagnoseSession(customerId, sessionId);
+      else if (action === 'ticket') session = supportAssistantService.prepareTicket(customerId, sessionId);
+      else if (action === 'resolved') session = supportAssistantService.resolveSession(customerId, sessionId);
+      else if (action === 'main_menu') session = supportAssistantService.showMainMenu(customerId, sessionId);
+      else if (action === 'topic') session = supportAssistantService.startTopic(customerId, req.body?.topicKey, { sessionId });
+      else throw new Error('Tindakan bantuan tidak dikenali.');
+      return res.json({ ok: true, data: session });
+    } catch (error) {
+      return sendError(res, 400, error);
+    }
+  });
+
+  router.post('/app/support/sessions/:id/escalate', requireMobileAuth, supportLimiter, (req, res) => {
+    try {
+      const result = supportAssistantService.escalateSession(
+        req.mobileAuth.customer.id,
+        req.params.id,
+        null,
+        req.body?.idempotencyToken
+      );
+      if (result.duplicate) {
+        notifyTicketReply({ ticketId: result.ticket.id, senderType: 'customer', baseUrl: resolveRequestBaseUrl(req) }).catch(() => {});
+      } else {
+        notifyTicketCreated({ ticketId: result.ticket.id, baseUrl: resolveRequestBaseUrl(req) }).catch(() => {});
+      }
+      return res.status(result.duplicate ? 200 : 201).json({
+        ok: true,
+        data: {
+          session: result.session,
+          ticket: mobileAppService.serializeTicket(result.ticket),
+          duplicate: result.duplicate
+        }
+      });
     } catch (error) {
       return sendError(res, 400, error);
     }
@@ -189,6 +296,67 @@ function registerMobileAppRoutes(router) {
         logger.warn(`[CustomerApp] Notifikasi tiket #${ticket.id} gagal: ${notifyError.message || notifyError}`);
       });
       return res.status(201).json({ ok: true, data: mobileAppService.serializeTicket(ticket) });
+    } catch (error) {
+      return sendError(res, 400, error);
+    }
+  });
+
+  router.get('/app/tickets/:id', requireMobileAuth, (req, res) => {
+    try {
+      const ticket = ticketService.getTicketById(req.params.id);
+      if (!ticket || Number(ticket.customer_id) !== Number(req.mobileAuth.customer.id)) throw new Error('Tiket tidak ditemukan.');
+      ticketService.markTicketRead(ticket.id, 'customer', req.mobileAuth.customer.id);
+      return res.json({
+        ok: true,
+        data: {
+          ...mobileAppService.serializeTicket(ticket),
+          messages: ticketService.getTicketMessages(ticket.id).map(ticketService.serializeMessage)
+        }
+      });
+    } catch (error) {
+      return sendError(res, 404, error);
+    }
+  });
+
+  router.get('/app/tickets/:id/tracking', requireMobileAuth, (req, res) => {
+    try {
+      res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      const state = ticketService.getTicketTrackingState(req.params.id, req.mobileAuth.customer.id);
+      if (!state) return sendError(res, 404, 'Tiket tidak ditemukan.');
+      return res.json({ ok: true, data: state });
+    } catch (error) {
+      return sendError(res, 500, error);
+    }
+  });
+
+  router.post('/app/tickets/:id/messages', requireMobileAuth, (req, res) => {
+    try {
+      const ticket = ticketService.getTicketById(req.params.id);
+      if (!ticket || Number(ticket.customer_id) !== Number(req.mobileAuth.customer.id)) throw new Error('Tiket tidak ditemukan.');
+      const row = ticketService.addTicketMessage(ticket.id, {
+        sender_type: 'customer', sender_name: req.mobileAuth.customer.name || 'Pelanggan', message: req.body?.message
+      });
+      notifyTicketReply({ ticketId: ticket.id, senderType: 'customer', baseUrl: resolveRequestBaseUrl(req) }).catch(() => {});
+      return res.status(201).json({ ok: true, data: ticketService.serializeMessage(row) });
+    } catch (error) {
+      return sendError(res, 400, error);
+    }
+  });
+
+  router.post('/app/tickets/:id/confirm-resolution', requireMobileAuth, (req, res) => {
+    try {
+      const ticket = ticketService.confirmResolution(req.params.id, req.mobileAuth.customer.id, req.body || {});
+      return res.json({ ok: true, data: mobileAppService.serializeTicket(ticket) });
+    } catch (error) {
+      return sendError(res, 400, error);
+    }
+  });
+
+  router.post('/app/tickets/:id/reopen', requireMobileAuth, (req, res) => {
+    try {
+      const ticket = ticketService.reopenTicket(req.params.id, req.mobileAuth.customer.id);
+      notifyTicketReply({ ticketId: ticket.id, senderType: 'customer', baseUrl: resolveRequestBaseUrl(req) }).catch(() => {});
+      return res.json({ ok: true, data: mobileAppService.serializeTicket(ticket) });
     } catch (error) {
       return sendError(res, 400, error);
     }

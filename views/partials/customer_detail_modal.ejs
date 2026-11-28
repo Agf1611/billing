@@ -37,6 +37,7 @@
   .customer-detail-close{border:0;background:rgba(255,255,255,.18);color:#fff;width:38px;height:38px;border-radius:14px;font-size:18px;flex:0 0 auto;box-shadow:0 14px 24px rgba(15,23,42,.14)}
   .customer-detail-summary-grid,.customer-detail-network-grid,.customer-detail-data-grid{display:grid;gap:8px}
   .customer-detail-summary-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .customer-connection-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .customer-detail-network-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .customer-detail-data-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .customer-detail-body{padding:16px;background:var(--bg, var(--tech-bg, #0f172a))}
@@ -98,7 +99,8 @@
   .customer-hero-name-row h3{margin:0}
   .customer-hero-contact{display:flex;flex-wrap:wrap;gap:7px;margin-top:5px;font-size:12px;opacity:.9}
   .customer-hero-bottom-row{display:flex;gap:8px;align-items:stretch;justify-content:flex-start;margin-top:7px;min-width:0}
-  .customer-code-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;min-height:38px;border-radius:999px;background:#3ea3ff;color:#fff;font-size:10px;font-weight:800;box-shadow:0 10px 24px rgba(59,130,246,.22)}
+  .customer-code-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;min-height:38px;border-radius:999px;background:#3ea3ff;color:#fff;font-size:11px;font-weight:700;box-shadow:0 10px 24px rgba(59,130,246,.22)}
+  button.customer-code-pill{border:0;cursor:pointer;font-family:inherit}
   .customer-hero-traffic{
     display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:3px;min-width:86px;min-height:38px;
     padding:0;background:transparent;border:0;text-align:right;box-shadow:none;margin-left:auto;flex:0 0 auto
@@ -422,11 +424,114 @@
     .customer-section-head h4{font-size:14px}
     .customer-inline-action{padding:6px 9px;font-size:10px}
   }
+  .admin-customer-tabs .customer-tab-btn{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0}
+  .admin-customer-tabs .customer-tab-btn i{font-size:13px}
+  .admin-customer-docs{margin-top:10px}
+  .admin-customer-empty{display:grid;place-items:center;min-height:170px;padding:24px;text-align:center;border:1px dashed rgba(148,163,184,.3);border-radius:16px;color:var(--muted,var(--tech-muted,#94a3b8))}
+  .admin-customer-empty i{display:block;font-size:28px;margin-bottom:8px;color:#4f83ff}
+  .admin-ticket-link{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:7px 10px;border:1px solid rgba(59,130,246,.24);border-radius:10px;color:#4f83ff;text-decoration:none;font-size:11px;font-weight:850}
+  .customer-acs-layout{display:grid;gap:12px}
+  .customer-acs-status{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px;border:1px solid rgba(148,163,184,.16);border-radius:16px;background:rgba(255,255,255,.04)}
+  .customer-acs-status-copy{display:flex;align-items:flex-start;gap:10px;min-width:0}
+  .customer-acs-status-copy i{font-size:20px;color:#4f83ff;margin-top:1px}
+  .customer-acs-status-copy strong{display:block;font-size:13px}
+  .customer-acs-status-copy span{display:block;margin-top:4px;color:var(--muted,var(--tech-muted,#94a3b8));font-size:11px;line-height:1.45}
+  .customer-acs-badge{display:inline-flex;align-items:center;white-space:nowrap;padding:6px 9px;border-radius:999px;font-size:10px;font-weight:900;border:1px solid rgba(148,163,184,.2)}
+  .customer-acs-badge.connected{background:rgba(34,197,94,.12);color:#22c55e;border-color:rgba(34,197,94,.22)}
+  .customer-acs-badge.tag_mismatch,.customer-acs-badge.not_found{background:rgba(245,158,11,.12);color:#f59e0b;border-color:rgba(245,158,11,.22)}
+  .customer-acs-badge.acs_unreachable{background:rgba(239,68,68,.12);color:#ef4444;border-color:rgba(239,68,68,.22)}
+  .customer-acs-mapping{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+  .customer-acs-field{min-width:0}
+  .customer-acs-field label{display:block;margin-bottom:6px;font-size:10px;font-weight:900;text-transform:uppercase;color:var(--muted,var(--tech-muted,#94a3b8))}
+  .customer-acs-input,.customer-device-input{width:100%;min-height:42px;padding:10px 12px;border:1px solid rgba(148,163,184,.24);border-radius:11px;background:rgba(15,23,42,.34);color:inherit;outline:none}
+  .customer-acs-input:focus,.customer-device-input:focus{border-color:#3b78ff;box-shadow:0 0 0 3px rgba(59,120,255,.14)}
+  .customer-acs-help,.customer-field-error{font-size:10.5px;line-height:1.4;margin-top:5px;color:var(--muted,var(--tech-muted,#94a3b8))}
+  .customer-field-error{color:#ef4444;min-height:15px}
+  .customer-acs-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+  .customer-acs-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:9px 12px;border:1px solid rgba(59,130,246,.26);border-radius:11px;background:rgba(59,130,246,.12);color:#74a2ff;font-weight:850;font-size:11px;cursor:pointer;text-decoration:none}
+  .customer-acs-button.primary{background:#0b41d8;border-color:#0b41d8;color:#fff}
+  .customer-acs-button.danger{background:rgba(239,68,68,.1);border-color:rgba(239,68,68,.24);color:#ef4444}
+  .customer-acs-button:disabled{opacity:.5;cursor:not-allowed}
+  .customer-acs-notice{display:none;padding:10px 12px;border-radius:11px;font-size:11px;font-weight:750;line-height:1.45}
+  .customer-acs-notice.show{display:block}
+  .customer-acs-notice.success{background:rgba(34,197,94,.12);color:#22c55e}
+  .customer-acs-notice.error{background:rgba(239,68,68,.12);color:#ef4444}
+  .customer-device-forms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .customer-device-form{padding:12px;border:1px solid rgba(148,163,184,.16);border-radius:15px;background:rgba(255,255,255,.035)}
+  .customer-device-form h5{margin:0 0 10px;font-size:12px}
+  .customer-wifi-device-list{display:grid;gap:8px}
+  .customer-wifi-status{font-size:10px;padding:5px 7px;border-radius:6px;background:rgba(148,163,184,.12);color:var(--muted,#64748b);white-space:nowrap}
+  .customer-wifi-status.online{background:rgba(34,197,94,.12);color:#16a34a}
+  .customer-wifi-device-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 11px;border:1px solid rgba(148,163,184,.16);border-radius:13px;background:rgba(255,255,255,.035)}
+  .customer-wifi-device-row strong{display:block;font-size:11.5px;overflow-wrap:anywhere}
+  .customer-wifi-device-row span{display:block;margin-top:3px;font-size:10px;color:var(--muted,var(--tech-muted,#94a3b8));overflow-wrap:anywhere}
+  .customer-password-wrap{position:relative}
+  .customer-password-wrap .customer-device-input{padding-right:42px}
+  .customer-password-eye{position:absolute;right:5px;top:5px;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+  .customer-reboot-dialog{position:fixed;inset:0;z-index:12000;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(2,8,23,.66);backdrop-filter:blur(6px)}
+  .customer-reboot-dialog.show{display:flex}
+  .customer-reboot-card{width:min(420px,100%);padding:20px;border:1px solid rgba(148,163,184,.24);border-radius:18px;background:#0b1735;color:#eef4ff;box-shadow:0 24px 70px rgba(0,0,0,.42)}
+  .customer-reboot-card h4{margin:0 0 8px;font-size:17px}
+  .customer-reboot-card p{margin:0 0 16px;color:#b7c5df;font-size:12px;line-height:1.55}
+  .customer-reboot-card .customer-acs-actions{justify-content:flex-end}
+  :is(body[data-theme="light"],html[data-theme="light"]) .customer-acs-status,
+  :is(body[data-theme="light"],html[data-theme="light"]) .customer-device-form{background:#fff;border-color:rgba(178,191,219,.38)}
+  :is(body[data-theme="light"],html[data-theme="light"]) .customer-acs-input,
+  :is(body[data-theme="light"],html[data-theme="light"]) .customer-device-input{background:#f5f8ff;color:#1f2940;border-color:rgba(160,180,220,.5)}
+  :is(body[data-theme="light"],html[data-theme="light"]) .customer-reboot-card{background:#fff;color:#15213a}
+  :is(body[data-theme="light"],html[data-theme="light"]) .customer-reboot-card p{color:#64748b}
+  @media(max-width:700px){
+    .admin-customer-tabs .customer-tab-btn{font-size:9px;gap:4px;white-space:normal;line-height:1.2;min-height:44px}
+    .admin-customer-tabs .customer-tab-btn i{display:none}
+    .customer-acs-mapping{grid-template-columns:1fr}
+    .customer-device-forms{grid-template-columns:1fr}
+    .customer-acs-status{display:grid}
+    .customer-wifi-device-row{grid-template-columns:1fr}
+    .customer-acs-actions .customer-acs-button{flex:1 1 130px}
+  }
+  /* Match the existing admin controls with readable, compact detail rows. */
+  .customer-detail-overlay{backdrop-filter:none}
+  .customer-detail-shell{border-radius:18px;max-height:calc(100dvh - 32px)}
+  .customer-detail-title h3{font-size:20px;line-height:1.25;font-weight:700}
+  .customer-avatar{width:44px;height:44px;font-size:23px}
+  .customer-detail-tabs{backdrop-filter:none;border-radius:10px}
+  .admin-customer-tabs .customer-tab-btn{min-height:40px;font-size:12px;font-weight:650}
+  .customer-detail-section{box-shadow:none;border-radius:12px}
+  .customer-detail-section h4{font-size:14px;font-weight:650}
+  .customer-detail-section>summary{font-size:13px;font-weight:650;cursor:pointer;min-height:28px}
+  .customer-detail-cell,.customer-detail-cell.compact{box-shadow:none;border-radius:9px;padding:11px 12px}
+  .customer-detail-cell .label{font-size:11px;text-transform:none;letter-spacing:0;line-height:1.4;color:var(--muted,var(--tech-muted,#94a3b8))}
+  .customer-detail-cell .value{font-size:13px;font-weight:600;line-height:1.5}
+  .customer-detail-cell .value a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+  .customer-detail-secondary{font-size:11px;color:var(--muted,var(--tech-muted,#94a3b8));line-height:1.5;margin-top:4px;overflow-wrap:anywhere}
+  .customer-detail-route{display:inline-flex;align-items:center;gap:5px;margin-top:8px;font-size:12px;color:#3b78ff;text-decoration:none;min-height:30px}
+  .customer-detail-actions .customer-hero-pill{font-size:11px;min-height:32px;text-decoration:none}
+  @media(max-width:700px){
+    .customer-detail-overlay{padding:8px}
+    .customer-detail-shell{max-height:calc(100dvh - 16px);border-radius:14px}
+    .customer-detail-title h3{font-size:17px;line-height:1.3}
+    .customer-hero-contact{font-size:11px;line-height:1.4}
+    .admin-customer-tabs .customer-tab-btn{font-size:11px;padding:8px 5px;min-height:42px}
+    .customer-detail-cell .value{font-size:12px;line-height:1.5}
+    .customer-detail-secondary{font-size:11px}
+    .customer-detail-cell.compact{padding:10px}
+  }
 </style>
 
-<div class="customer-detail-overlay" id="customerDetailOverlay" onclick="if(event.target===this) closeCustomerDetailModal()">
+<div class="customer-detail-overlay" id="customerDetailOverlay" role="dialog" aria-modal="true" aria-label="Detail pelanggan" onclick="if(event.target===this) closeCustomerDetailModal()">
   <div class="customer-detail-shell">
     <div id="customerDetailContent"></div>
+  </div>
+</div>
+
+<div class="customer-reboot-dialog" id="customerRebootDialog" onclick="if(event.target===this) closeCustomerRebootDialog()">
+  <div class="customer-reboot-card" role="dialog" aria-modal="true" aria-labelledby="customerRebootTitle">
+    <h4 id="customerRebootTitle">Reboot perangkat pelanggan?</h4>
+    <p>Koneksi pelanggan akan terputus sementara. Gunakan tindakan ini hanya jika sinkronisasi atau koneksi ONU memang perlu dimulai ulang.</p>
+    <div class="customer-acs-actions">
+      <button type="button" class="customer-acs-button" onclick="closeCustomerRebootDialog()">Batal</button>
+      <button type="button" class="customer-acs-button danger" id="customerRebootConfirm" onclick="customerDetailConfirmReboot()"><i class="bi bi-arrow-repeat"></i> Reboot Sekarang</button>
+    </div>
   </div>
 </div>
 
@@ -435,11 +540,29 @@
     scope: <%- JSON.stringify(customerDetailScope) %>,
     allowPayment: <%- JSON.stringify(customerDetailAllowPayment) %>,
     allowDeviceActions: <%- JSON.stringify(customerDetailAllowDeviceActions) %>,
+    allowOperationalAi: <%- JSON.stringify(customerDetailScope === 'admin' && typeof session !== 'undefined' && Boolean(session?.isAdmin)) %>,
+    allowEdit: <%- JSON.stringify(customerDetailScope === 'admin' && typeof session !== 'undefined' && Boolean(session?.isAdmin)) %>,
     detailApiBase: <%- JSON.stringify(customerDetailApiBase) %>,
     deviceApiBase: <%- JSON.stringify(customerDetailDeviceApiBase) %>,
     paymentApiBase: <%- JSON.stringify(customerDetailPaymentApiBase) %>
   };
-  let customerDetailState = { customerId: null, year: new Date().getFullYear(), data: null, activeTab: 'detail', refreshTimer: null, pendingController: null, loading: false };
+  function customerDetailUsesSeparatedTabs() {
+    return CUSTOMER_DETAIL_OPTIONS.scope === 'admin' || CUSTOMER_DETAIL_OPTIONS.scope === 'tech';
+  }
+  let customerDetailState = {
+    customerId: null,
+    year: new Date().getFullYear(),
+    data: null,
+    activeTab: customerDetailUsesSeparatedTabs() ? 'summary' : 'detail',
+    refreshTimer: null,
+    pendingController: null,
+    loading: false,
+    acsLoaded: false,
+    acsLoading: false,
+    acsState: null,
+    acsError: '',
+    acsController: null
+  };
   const customerTrafficHistory = new Map();
 
   function escapeCustomerDetailHtml(value) {
@@ -461,15 +584,17 @@
 
   function customerDetailDateTime(value, fallback = '-') {
     if (!value) return fallback;
-    const date = new Date(value);
+    const raw = String(value).trim();
+    const date = new Date(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw);
     if (Number.isNaN(date.getTime())) return fallback;
     return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
       day: '2-digit',
       month: 'short',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
-    }).format(date);
+    }).format(date) + ' WIB';
   }
 
   function customerDetailDate(value, fallback = '-') {
@@ -477,6 +602,7 @@
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return fallback;
     return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
       day: '2-digit',
       month: 'long',
       year: 'numeric'
@@ -553,7 +679,7 @@
   function customerDetailNetworkStatusChip(online, status) {
     const normalized = String(status || '').trim() || (online ? 'Online' : 'Offline');
     const lower = normalized.toLowerCase();
-    const cls = online ? 'online' : (lower.includes('disable') || lower.includes('suspend') ? 'warn' : 'offline');
+    const cls = online ? 'online' : (lower.includes('disable') || lower.includes('suspend') || lower.includes('verifikasi') ? 'warn' : 'offline');
     return `<span class="customer-network-status ${cls}"><i class="bi bi-circle-fill"></i>${escapeCustomerDetailHtml(normalized)}</span>`;
   }
 
@@ -575,20 +701,50 @@
   }
 
   function customerDetailSwitchTab(tabName) {
-    customerDetailState.activeTab = String(tabName || 'detail');
+    const defaultTab = customerDetailUsesSeparatedTabs() ? 'summary' : 'detail';
+    customerDetailState.activeTab = String(tabName || defaultTab);
     document.querySelectorAll('[data-customer-tab]').forEach((button) => {
-      button.classList.toggle('active', button.dataset.customerTab === customerDetailState.activeTab);
+      const selected = button.dataset.customerTab === customerDetailState.activeTab;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
     });
     document.querySelectorAll('[data-customer-panel]').forEach((panel) => {
       panel.classList.toggle('active', panel.dataset.customerPanel === customerDetailState.activeTab);
     });
+    if (customerDetailUsesSeparatedTabs() && customerDetailState.activeTab === 'acs') {
+      loadCustomerAcsDevice(false, false, !customerDetailState.acsLoaded);
+    }
   }
 
   function customerDetailCanPoll() {
     const overlay = document.getElementById('customerDetailOverlay');
     if (!overlay?.classList.contains('show')) return false;
     if (!customerDetailState.customerId || customerDetailState.loading) return false;
-    return customerDetailState.activeTab === 'detail';
+    return customerDetailState.activeTab === (customerDetailUsesSeparatedTabs() ? 'summary' : 'detail');
+  }
+
+  document.getElementById('customerDetailOverlay')?.addEventListener('keydown', event => {
+    const tab = event.target.closest('[data-customer-tab]');
+    if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const tabs = [...tab.parentElement.querySelectorAll('[data-customer-tab]')];
+    const index = tabs.indexOf(tab);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+      : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    event.preventDefault();
+    tabs[next].click(); tabs[next].focus();
+  });
+
+  async function customerDetailCopyCode(button) {
+    const code = customerDetailCurrentCode(customerDetailState.data?.customer || {});
+    try {
+      if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(code);
+      else {
+        const input = document.createElement('textarea');input.value = code;input.style.cssText = 'position:fixed;opacity:0';button.parentElement.append(input);input.select();
+        const copied = document.execCommand('copy');input.remove();if (!copied) throw new Error('copy');
+      }
+      button.textContent = 'ID disalin: ' + code;
+    } catch (_) { button.textContent = 'ID: ' + code;button.title = 'Pilih ID lalu salin secara manual'; }
   }
 
   function customerDetailStartPolling() {
@@ -613,7 +769,17 @@
     customerDetailState.customerId = Number(customerId || 0) || 0;
     customerDetailState.year = Number(year || new Date().getFullYear()) || new Date().getFullYear();
     customerDetailState.data = null;
-    customerDetailState.activeTab = customerDetailState.activeTab || 'detail';
+    customerDetailState.activeTab = customerDetailUsesSeparatedTabs()
+      ? (['summary', 'billing', 'acs', 'history'].includes(customerDetailState.activeTab) ? customerDetailState.activeTab : 'summary')
+      : (customerDetailState.activeTab || 'detail');
+    customerDetailState.acsLoaded = false;
+    customerDetailState.acsLoading = false;
+    customerDetailState.acsState = null;
+    customerDetailState.acsError = '';
+    if (customerDetailState.acsController) {
+      try { customerDetailState.acsController.abort(); } catch {}
+      customerDetailState.acsController = null;
+    }
     const overlay = document.getElementById('customerDetailOverlay');
     const content = document.getElementById('customerDetailContent');
     if (!overlay || !content || !customerDetailState.customerId) return;
@@ -624,7 +790,9 @@
   }
 
   function openCustomerPaymentDetail(customerId, year = null) {
-    customerDetailState.activeTab = CUSTOMER_DETAIL_OPTIONS.allowPayment ? 'pay' : 'detail';
+    customerDetailState.activeTab = customerDetailUsesSeparatedTabs()
+      ? 'billing'
+      : (CUSTOMER_DETAIL_OPTIONS.allowPayment ? 'pay' : 'detail');
     openCustomerDetail(customerId, year);
   }
 
@@ -638,6 +806,11 @@
       customerDetailState.pendingController = null;
     }
     customerDetailState.loading = false;
+    if (customerDetailState.acsController) {
+      try { customerDetailState.acsController.abort(); } catch {}
+      customerDetailState.acsController = null;
+    }
+    closeCustomerRebootDialog();
     document.getElementById('customerDetailOverlay')?.classList.remove('show');
   }
 
@@ -729,7 +902,368 @@
     await loadCustomerDetail(customerDetailState.year, true);
   }
 
+  function adminCustomerDocuments(customer) {
+    return `
+      <div class="customer-docs admin-customer-docs">
+        <div class="customer-doc-card">
+          <div class="customer-doc-title"><span class="customer-detail-muted" style="font-size:12px">Foto Rumah</span></div>
+          <div class="customer-doc-media">${customer.housePhotoUrl ? `<img src="${escapeCustomerDetailHtml(customer.housePhotoUrl)}" alt="Foto rumah pelanggan">` : '<div class="customer-doc-empty">Belum ada foto rumah</div>'}</div>
+        </div>
+        <div class="customer-doc-card">
+          <div class="customer-doc-title"><span class="customer-detail-muted" style="font-size:12px">Dokumen KTP</span></div>
+          <div class="customer-doc-media">${customer.ktpPhotoUrl ? `<img src="${escapeCustomerDetailHtml(customer.ktpPhotoUrl)}" alt="Dokumen KTP pelanggan">` : '<div class="customer-doc-empty">Belum ada dokumen KTP</div>'}</div>
+        </div>
+      </div>`;
+  }
+
+  async function customerDetailCreatePackageOrder() {
+    try {
+      const response=await fetch('/admin/customers/'+encodeURIComponent(customerDetailState.customerId)+'/package-order',{method:'POST',headers:{Accept:'application/json'}});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error||'Pesanan belum dapat dibuat.');
+      window.location.assign(result.url);
+    } catch(error) { alert(error.message); }
+  }
+
+  function adminCustomerBillingPanel(detail, customer, billing, currentInvoice, invoiceStatus) {
+    if(customer.billingType==='package') {
+      const orders=Array.isArray(detail.unpaidInvoices)?detail.unpaidInvoices:[];
+      return `<div class="customer-detail-section"><h4>Prabayar · isi paket</h4>
+        <p>${escapeCustomerDetailHtml(customer.packageState?.label||'Belum ada paket aktif')}</p>
+        ${customer.packageState?.end?'<p>Berlaku hingga '+escapeCustomerDetailHtml(customerDetailDateTime(customer.packageState.end,'-'))+'</p>':''}
+        <p>Bulan yang tidak diisi tidak menjadi tunggakan. Pembelian sebelum habis memperpanjang masa aktif.</p>
+        ${orders.map(item=>'<div class="customer-list-row"><strong>Pesanan paket #'+Number(item.id)+' · '+customerDetailRupiah(item.amount)+'</strong>'+ (CUSTOMER_DETAIL_OPTIONS.allowPayment?'<button class="billing-pay-btn" type="button" onclick="customerDetailMarkPaid('+Number(item.id)+')">Bayar pesanan</button>':'')+'</div>').join('')}
+        ${CUSTOMER_DETAIL_OPTIONS.allowPayment?'<button class="billing-pay-btn" type="button" onclick="customerDetailCreatePackageOrder()">'+(orders.length?'Buka pesanan paket':'Buat pesanan paket 1 bulan')+'</button>':''}
+      </div>`;
+    }
+    const months = Array.isArray(billing.months) ? billing.months : [];
+    const otherUnpaid = (Array.isArray(detail.unpaidInvoices) ? detail.unpaidInvoices : [])
+      .filter((item) => item?.id && (!currentInvoice || Number(item.id) !== Number(currentInvoice.id)));
+    return `
+      <div class="customer-detail-section">
+        <div class="customer-billing-toolbar">
+          <h4 style="margin:0"><i class="bi bi-receipt"></i> Ringkasan Tagihan</h4>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="customer-live-badge">${otherUnpaid.length + (currentInvoice && invoiceStatus.cls !== 'paid' ? 1 : 0)} belum lunas</span>
+            <select id="customerDetailYearSelect" onchange="loadCustomerDetail(this.value)" style="border-radius:11px;padding:8px 10px;background:rgba(255,255,255,.06);color:inherit;border:1px solid rgba(148,163,184,.2)">
+              ${[new Date().getFullYear() + 1, new Date().getFullYear(), new Date().getFullYear() - 1, new Date().getFullYear() - 2].map((yr) => `<option value="${yr}" ${Number(billing.year) === yr ? 'selected' : ''}>${yr}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="customer-list-rows" style="margin-top:12px">
+          ${currentInvoice ? `<div class="customer-list-row"><div class="top"><div><div class="title">Tagihan Bulan Ini</div><div class="meta">${customerDetailRupiah(currentInvoice.amount)} • Jatuh tempo tgl ${currentInvoice.dueDay || '-'}</div></div>${customerDetailNetworkStatusChip(invoiceStatus.cls === 'paid', invoiceStatus.label)}</div>${CUSTOMER_DETAIL_OPTIONS.allowPayment && invoiceStatus.cls !== 'paid' ? `<button type="button" class="billing-pay-btn" onclick="customerDetailMarkPaid(${Number(currentInvoice.id)})">Tandai Lunas</button>` : ''}</div>` : '<div class="customer-note-box"><div class="big">Belum ada tagihan aktif.</div></div>'}
+          ${otherUnpaid.map((item) => `<div class="customer-list-row"><div class="top"><div><div class="title">${customerDetailMonthName(item.periodMonth)} ${item.periodYear}</div><div class="meta">${customerDetailRupiah(item.amount)} • ${escapeCustomerDetailHtml(item.packageName || 'Tagihan pelanggan')}</div></div>${customerDetailNetworkStatusChip(false, 'Belum Lunas')}</div>${CUSTOMER_DETAIL_OPTIONS.allowPayment ? `<button type="button" class="billing-pay-btn" onclick="customerDetailMarkPaid(${Number(item.id)})">Lunaskan</button>` : ''}</div>`).join('')}
+        </div>
+      </div>
+      <div class="customer-detail-section">
+        <h4><i class="bi bi-calendar3"></i> Tagihan Bulanan ${billing.year}</h4>
+        <div class="customer-billing-months">
+          ${months.map((row) => `<div class="billing-month"><div class="head"><div class="name">${customerDetailMonthName(row.month)} ${billing.year}</div><div class="status ${escapeCustomerDetailHtml(row.status)}">${escapeCustomerDetailHtml(row.label)}</div></div><div class="meta"><div>${row.invoiceId ? customerDetailRupiah(row.amount) : 'Belum ada invoice'}</div><div>${row.paidAt ? 'Lunas: ' + customerDetailDateTime(row.paidAt, '-') : (row.dueDay ? 'Jatuh tempo tgl ' + row.dueDay : '')}</div></div>${CUSTOMER_DETAIL_OPTIONS.allowPayment && row.invoiceId && !['paid', 'void'].includes(row.status) ? `<button type="button" class="billing-pay-btn" onclick="customerDetailMarkPaid(${Number(row.invoiceId)})">Lunaskan</button>` : ''}</div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderAdminCustomerDetail(detail) {
+    const content = document.getElementById('customerDetailContent');
+    if (!content) return;
+    const customer = detail?.customer || {};
+    const usage = detail?.usage || {};
+    const network = detail?.network || {};
+    const health = detail?.serviceHealth || null;
+    const currentInvoice = detail?.currentInvoice || null;
+    const billing = detail?.billing || { months: [], year: new Date().getFullYear() };
+    const history = Array.isArray(detail?.technicianHistory) ? detail.technicianHistory : [];
+    const invoiceStatus = customerDetailInvoiceStatus(currentInvoice);
+    const unpaid = Array.isArray(detail.unpaidInvoices) ? detail.unpaidInvoices : [];
+    const unpaidAmount = unpaid.reduce((total, invoice) => total + (Number(invoice.amount) || 0), 0);
+    const lastPayment = billing.lastPayment;
+    const connectionLabel = ({pppoe:'PPPoE',pppoe_radius:'PPPoE RADIUS',static:'IP statik',dhcp:'DHCP',hotspot_binding:'Hotspot binding',billing_only:'Billing saja'})[customer.connectionType] || 'PPPoE';
+    const openSections = [...content.querySelectorAll('details[open][data-detail-section]')].map(section => section.dataset.detailSection);
+    const editHref = `/admin/customers?search=${encodeURIComponent(customerDetailCurrentCode(customer))}&openEdit=${Number(customer.id)}`;
+    const activeTab = ['summary', 'billing', 'acs', 'history'].includes(customerDetailState.activeTab) ? customerDetailState.activeTab : 'summary';
+    customerDetailState.activeTab = activeTab;
+    const hasLocation = Boolean(customer.lat && customer.lng);
+    const locationHref = hasLocation ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(String(customer.lat).trim())},${encodeURIComponent(String(customer.lng).trim())}` : '';
+    const serviceStatus = customerDetailStatusChip(customer.status);
+    const ticketBase = CUSTOMER_DETAIL_OPTIONS.scope === 'tech' ? '/tech/tickets' : '/admin/tickets';
+    const packageSpeed = customer.speedDown ? `${Math.round(Number(customer.speedDown) / 1000)} / ${Math.round(Number(customer.speedUp || 0) / 1000)} Mbps` : '-';
+    const heroClass = customer.housePhotoUrl ? 'customer-detail-hero has-photo' : 'customer-detail-hero';
+    const heroStyle = customer.housePhotoUrl ? ` style="background-image:url('${escapeCustomerDetailHtml(customer.housePhotoUrl)}')"` : '';
+
+    content.replaceChildren();
+    content.insertAdjacentHTML('afterbegin', `
+      <div class="${heroClass}"${heroStyle}>
+        <div class="customer-detail-topbar">
+          <div class="customer-detail-title">
+            <div class="customer-hero-kicker">Detail Pelanggan</div>
+            <div class="customer-hero-main"><div class="customer-hero-identity">
+              <div class="customer-avatar">${customer.housePhotoUrl ? `<img src="${escapeCustomerDetailHtml(customer.housePhotoUrl)}" alt="Foto rumah">` : '<i class="bi bi-person-circle"></i>'}</div>
+              <div class="customer-hero-meta">
+                <div class="customer-hero-name-row"><h3>${escapeCustomerDetailHtml(customer.name || '-')}</h3>${customerDetailNetworkStatusChip(Boolean(network.online), network.status)}</div>
+                <div class="customer-hero-contact"><span><i class="bi bi-telephone-fill"></i> ${escapeCustomerDetailHtml(customer.phone || '-')}</span><span><i class="bi bi-box-seam"></i> ${escapeCustomerDetailHtml(customer.packageName || '-')}</span></div>
+                <div class="customer-hero-bottom-row"><button type="button" class="customer-code-pill" onclick="customerDetailCopyCode(this)" aria-label="Salin ID pelanggan" title="Salin ID pelanggan">ID: ${escapeCustomerDetailHtml(customerDetailCurrentCode(customer))}<i class="bi bi-copy" aria-hidden="true"></i></button><span class="customer-hero-pill"><i class="bi bi-shield-check"></i>${escapeCustomerDetailHtml(serviceStatus)}</span><span class="customer-hero-pill"><i class="bi bi-bar-chart-line"></i>${customerDetailBytesToGb(usage.totalBytes)}</span></div>
+              </div>
+            </div></div>
+          </div>
+          <div class="customer-detail-actions"><button type="button" class="customer-detail-close" onclick="closeCustomerDetailModal()" aria-label="Tutup">&times;</button>${CUSTOMER_DETAIL_OPTIONS.allowEdit ? `<a class="customer-hero-pill" href="${editHref}"><i class="bi bi-pencil" aria-hidden="true"></i>Edit</a><a class="customer-hero-pill" href="/admin/customers/${Number(customerDetailState.customerId)}/form" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i>Formulir</a>` : ''}${CUSTOMER_DETAIL_OPTIONS.allowOperationalAi ? `<a class="customer-hero-pill" href="/admin/operational-ai?customerId=${Number(customerDetailState.customerId)}"><i class="bi bi-chat-square-text"></i>Asisten</a>` : ''}</div>
+        </div>
+        <div class="customer-detail-tabs admin-customer-tabs" role="tablist" aria-label="Informasi pelanggan">
+          <button type="button" class="customer-tab-btn ${activeTab === 'summary' ? 'active' : ''}" role="tab" data-customer-tab="summary" onclick="customerDetailSwitchTab('summary')"><i class="bi bi-person-vcard"></i>Ringkasan</button>
+          <button type="button" class="customer-tab-btn ${activeTab === 'billing' ? 'active' : ''}" role="tab" data-customer-tab="billing" onclick="customerDetailSwitchTab('billing')"><i class="bi bi-receipt"></i>Tagihan</button>
+          <button type="button" class="customer-tab-btn ${activeTab === 'acs' ? 'active' : ''}" role="tab" data-customer-tab="acs" onclick="customerDetailSwitchTab('acs')"><i class="bi bi-router"></i>Perangkat & ACS</button>
+          <button type="button" class="customer-tab-btn ${activeTab === 'history' ? 'active' : ''}" role="tab" data-customer-tab="history" onclick="customerDetailSwitchTab('history')"><i class="bi bi-tools"></i>Riwayat Teknis</button>
+        </div>
+      </div>
+      <div class="customer-detail-body">
+        <section class="customer-tab-panel ${activeTab === 'summary' ? 'active' : ''}" role="tabpanel" data-customer-panel="summary">
+          <div class="customer-detail-section"><div class="customer-section-head"><h4>Layanan & tagihan</h4><button type="button" class="customer-inline-action" onclick="customerDetailSwitchTab('billing')">Lihat tagihan <i class="bi bi-arrow-right" aria-hidden="true"></i></button></div>
+            <div class="customer-detail-data-grid">
+              <div class="customer-detail-cell compact"><div class="label">Paket bulanan</div><div class="value">${escapeCustomerDetailHtml(customer.packageName || '-')}</div><div class="customer-detail-secondary">${customerDetailRupiah(customer.packagePriceAfterDiscount ?? customer.packagePrice)} · ${escapeCustomerDetailHtml(packageSpeed)}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Status layanan</div><div class="value">${escapeCustomerDetailHtml(serviceStatus)}</div><div class="customer-detail-secondary">${customer.billingType === 'package' ? escapeCustomerDetailHtml(customer.packageState?.label || 'Prabayar · isi paket') : customer.billingType === 'postpaid' ? 'Langganan · pascabayar' : 'Langganan bulanan'}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Jatuh tempo</div><div class="value">${customer.isolateDay ? 'Tanggal ' + Number(customer.isolateDay) + ' setiap bulan' : 'Belum ditentukan'}</div><div class="customer-detail-secondary">Mulai tagihan ${escapeCustomerDetailHtml(customerDetailDate(customer.billingStartedAt, '-'))}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Pembayaran terakhir</div><div class="value">${lastPayment ? escapeCustomerDetailHtml(customerDetailDateTime(lastPayment.paidAt, 'Tanggal belum tercatat')) : 'Belum ada pembayaran'}</div>${lastPayment ? '<div class="customer-detail-secondary">' + customerDetailRupiah(lastPayment.amount) + (Number.isFinite(lastPayment.daysAgo) ? ' · ' + (lastPayment.daysAgo === 0 ? 'Hari ini' : lastPayment.daysAgo + ' hari lalu') : '') + ' · ' + customerDetailMonthName(lastPayment.periodMonth) + ' ' + Number(lastPayment.periodYear) + '</div>' : ''}</div>
+              <div class="customer-detail-cell compact"><div class="label">Total belum lunas</div><div class="value">${customerDetailRupiah(unpaidAmount)}</div><div class="customer-detail-secondary">${unpaid.length ? unpaid.length + ' tagihan belum lunas' : 'Tidak ada tagihan belum lunas'}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Nomor WhatsApp</div><div class="value">${/^\+?[\d\s()-]{8,20}$/.test(customer.phone || '') ? '<a href="https://wa.me/' + String(customer.phone).replace(/\D/g, '').replace(/^0/, '62') + '" target="_blank" rel="noopener">' + escapeCustomerDetailHtml(customer.phone) + '</a>' : escapeCustomerDetailHtml(customer.phone || '-')}</div><div class="customer-detail-secondary">${escapeCustomerDetailHtml([customer.areaName, customer.salesName ? 'Sales ' + customer.salesName : ''].filter(Boolean).join(' · '))}</div></div>
+              <div class="customer-detail-cell compact customer-span-2"><div class="label">Alamat rumah</div><div class="value">${escapeCustomerDetailHtml(customer.address || '-')}</div>${customer.locationLandmark ? '<div class="customer-detail-secondary">Patokan: ' + escapeCustomerDetailHtml(customer.locationLandmark) + '</div>' : ''}${hasLocation ? '<a class="customer-detail-route" href="' + locationHref + '" target="_blank" rel="noopener">Buka rute ke rumah <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>' : '<div class="customer-detail-secondary">Titik GPS belum tersedia</div>'}</div>
+            </div>
+          </div>
+          <div class="customer-detail-section"><div class="customer-section-head"><h4>Koneksi internet</h4><button type="button" class="customer-inline-action" onclick="customerDetailRefreshNetwork()"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i>Periksa koneksi</button></div>
+            <div class="customer-detail-data-grid customer-connection-grid">
+              <div class="customer-detail-cell compact"><div class="label">Metode / IP</div><div class="value">${escapeCustomerDetailHtml(connectionLabel)} · ${escapeCustomerDetailHtml(network.remoteAddress || customer.staticIp || '-')}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">${customer.connectionType === 'static' ? 'Uptime modem (ACS)' : customer.connectionType === 'pppoe' || customer.connectionType === 'pppoe_radius' ? 'Uptime PPPoE' : 'Uptime koneksi'}</div><div class="value">${escapeCustomerDetailHtml(customer.connectionType === 'static' ? (network.online ? (network.modemUptime || customerDetailState.acsState?.device?.uptime || 'Belum ada laporan ACS') : '-') : (network.uptime || '-'))}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Router pengelola</div><div class="value">${escapeCustomerDetailHtml(health?.router || customer.routerName || '-')}</div><div class="customer-detail-secondary">${escapeCustomerDetailHtml(health?.access || 'Periksa profil router')}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Akun / MAC</div><div class="value">${escapeCustomerDetailHtml(customer.pppoeUsername || customer.macAddress || '-')}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Trafik ↓ / ↑</div><div class="value">${escapeCustomerDetailHtml(customerDetailFormatThroughput(network.txMbps))} / ${escapeCustomerDetailHtml(customerDetailFormatThroughput(network.rxMbps))}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Diperiksa</div><div class="value">${escapeCustomerDetailHtml(customerDetailDateTime(network.checkedAt || network.stateUpdatedAt, 'Belum terverifikasi'))}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">OLT / ODP / PON</div><div class="value">${escapeCustomerDetailHtml([customer.oltName, customer.odpName, customer.ponPort].filter(Boolean).join(' · ') || '-')}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Konfigurasi jaringan</div><div class="value">${escapeCustomerDetailHtml(({synced:'Tersinkron',failed:'Perlu diperiksa',pending:'Menunggu sinkron',not_applicable:'Tidak diperlukan'})[customer.networkSyncStatus] || 'Belum diverifikasi')}</div><div class="customer-detail-secondary">${escapeCustomerDetailHtml(customer.networkSyncMessage || 'Status sinkronisasi berbeda dari status online perangkat.')}</div></div>
+            </div>
+            ${health?.message ? `<p class="customer-detail-secondary" style="margin-top:10px" role="status">${escapeCustomerDetailHtml(health.message)}</p>` : ''}
+            ${health?.canRecover && health.issues.length && CUSTOMER_DETAIL_OPTIONS.allowEdit ? '<button type="button" class="btn btn-g btn-sm" onclick="customerDetailRecoverService(this)"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Coba pulihkan layanan</button>' : ''}
+            <p id="customerRecoveryNotice" class="customer-detail-secondary" role="status" aria-live="polite"></p>
+          </div>
+          <details class="customer-detail-section" data-detail-section="documents"><summary>Identitas, catatan & dokumen</summary><div class="customer-detail-data-grid" style="margin-top:12px"><div class="customer-detail-cell compact"><div class="label">NIK</div><div class="value">${escapeCustomerDetailHtml(customer.nik || '-')}</div></div><div class="customer-detail-cell compact"><div class="label">NPWP</div><div class="value">${escapeCustomerDetailHtml(customer.npwp || '-')}</div></div><div class="customer-detail-cell compact"><div class="label">Tanggal pasang</div><div class="value">${escapeCustomerDetailHtml(customerDetailDate(customer.installDate || customer.createdAt, '-'))}</div></div></div><div class="customer-note-box" style="margin-top:12px"><div class="label">Catatan pelanggan</div><div class="big">${escapeCustomerDetailHtml(customer.notes || 'Tidak ada catatan pelanggan.')}</div></div><div class="admin-customer-docs">${adminCustomerDocuments(customer)}</div></details>
+        </section>
+        <section class="customer-tab-panel ${activeTab === 'billing' ? 'active' : ''}" role="tabpanel" data-customer-panel="billing">${adminCustomerBillingPanel(detail, customer, billing, currentInvoice, invoiceStatus)}</section>
+        <section class="customer-tab-panel ${activeTab === 'acs' ? 'active' : ''}" role="tabpanel" data-customer-panel="acs"><div id="customerAcsPanel">${customerDetailState.acsLoaded ? '' : '<div class="admin-customer-empty"><div><i class="bi bi-router"></i>Data perangkat akan dimuat saat tab ini dibuka.</div></div>'}</div></section>
+        <section class="customer-tab-panel ${activeTab === 'history' ? 'active' : ''}" role="tabpanel" data-customer-panel="history">
+          <div class="customer-detail-section"><h4><i class="bi bi-tools"></i> Riwayat Teknis</h4>
+            ${history.length ? `<div class="customer-list-rows">${history.map((item) => `<div class="customer-list-row"><div class="top"><div><div class="title">${escapeCustomerDetailHtml(item.subject || 'Pekerjaan teknis')}</div><div class="meta">Dibuat ${escapeCustomerDetailHtml(customerDetailDateTime(item.createdAt, '-'))}${item.technicianName ? ` • Teknisi ${escapeCustomerDetailHtml(item.technicianName)}` : ''}</div></div><span class="customer-tech-status ${escapeCustomerDetailHtml(item.status || 'open')}">${escapeCustomerDetailHtml(item.status === 'resolved' ? 'Selesai' : item.status === 'in_progress' ? 'Dikerjakan' : item.status === 'closed' ? 'Ditutup' : 'Baru')}</span></div><div class="meta" style="margin-top:8px">${escapeCustomerDetailHtml(item.message || 'Tidak ada catatan pekerjaan.')}</div><div class="customer-detail-muted" style="font-size:11px;margin-top:8px">Update ${escapeCustomerDetailHtml(customerDetailDateTime(item.updatedAt || item.createdAt, '-'))}</div>${CUSTOMER_DETAIL_OPTIONS.scope !== 'tech' || item.canOpen ? `<a class="admin-ticket-link" href="${ticketBase}/${Number(item.id)}"><i class="bi bi-chat-dots"></i>Lihat Tiket</a>` : '<div class="customer-detail-muted" style="font-size:10.5px;margin-top:9px">Tiket ditangani teknisi lain.</div>'}</div>`).join('')}</div>` : '<div class="admin-customer-empty"><div><i class="bi bi-clipboard-check"></i>Belum ada tiket atau riwayat pekerjaan teknis.</div></div>'}
+          </div>
+        </section>
+      </div>`);
+    content.querySelectorAll('[data-detail-section]').forEach(section => { section.open = openSections.includes(section.dataset.detailSection); });
+    customerDetailSwitchTab(activeTab);
+  }
+
+  let customerRecoveryId = null;
+  async function customerDetailRecoverService(button) {
+    if (!CUSTOMER_DETAIL_OPTIONS.allowEdit || button.disabled || customerRecoveryId !== null) return;
+    const id = customerDetailState.customerId;
+    const customer = customerDetailState.data?.customer || {};
+    if (!confirm(`Pulihkan layanan ${customer.name || ''} di router ${customer.routerName || '-'} untuk akun ${customer.pppoeUsername || '-'}? Pembayaran tidak dicatat ulang.`)) return;
+    customerRecoveryId = id;
+    button.disabled = true;
+    const notice = document.getElementById('customerRecoveryNotice');
+    if (notice) notice.textContent = 'Memeriksa tagihan dan memulihkan konfigurasi router…';
+    try {
+      const response = await fetch(`${CUSTOMER_DETAIL_OPTIONS.detailApiBase}/${encodeURIComponent(id)}/recover-service`, {
+        method:'POST', credentials:'same-origin', headers:{Accept:'application/json','X-Requested-With':'fetch','x-csrf-token':document.querySelector('meta[name="csrf-token"]')?.content || ''}
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.message || 'Pemulihan belum berhasil.');
+      await loadCustomerDetail(null, true);
+      const updated = document.getElementById('customerRecoveryNotice');
+      if (updated) updated.textContent = result.message;
+    } catch (error) {
+      const currentNotice = customerDetailState.customerId === id && document.getElementById('customerRecoveryNotice');
+      if (currentNotice) currentNotice.textContent = error.message || 'Pemulihan belum berhasil. Periksa status sebelum mencoba lagi.';
+    } finally { customerRecoveryId = null; button.disabled = false; }
+  }
+
+  function customerAcsSourceLabel(source) {
+    if (source === 'customer_tag') return 'Tag pelanggan';
+    if (source === 'pppoe_fallback') return 'Fallback username PPPoE';
+    return 'Belum ada sumber mapping';
+  }
+
+  function customerDetailSetAcsNotice(message, type = 'success') {
+    const notice = document.getElementById('customerAcsNotice');
+    if (!notice) return;
+    notice.className = `customer-acs-notice show ${type}`;
+    notice.textContent = String(message || '');
+  }
+
+  function customerDetailReplaceHtml(element, html) {
+    if (!element) return;
+    element.replaceChildren();
+    element.insertAdjacentHTML('afterbegin', String(html || ''));
+  }
+
+  function renderCustomerAcsPanel() {
+    const panel = document.getElementById('customerAcsPanel');
+    if (!panel) return;
+    if (customerDetailState.acsLoading) {
+      customerDetailReplaceHtml(panel, '<div class="admin-customer-empty"><div><i class="bi bi-arrow-repeat"></i>Menghubungi GenieACS...</div></div>');
+      return;
+    }
+    const state = customerDetailState.acsState;
+    if (!state) {
+      customerDetailReplaceHtml(panel, `<div class="admin-customer-empty"><div><i class="bi bi-exclamation-circle"></i>${escapeCustomerDetailHtml(customerDetailState.acsError || 'Data ACS belum tersedia. Tekan Cari Perangkat untuk mencoba lagi.')}</div></div>`);
+      return;
+    }
+    const mapping = state.mapping || {};
+    const device = state.device || null;
+    const canManage = Boolean(state.permissions?.canManage && CUSTOMER_DETAIL_OPTIONS.allowDeviceActions);
+    const controlsDisabled = canManage && device ? '' : 'disabled';
+    const mappingDisabled = canManage ? '' : 'disabled';
+    const monitoringToken = String(device?.token || mapping.activeToken || '').trim();
+    const monitoringBase = CUSTOMER_DETAIL_OPTIONS.scope === 'tech' ? '/tech/monitoring' : '/admin/monitoring';
+    const monitoringUrl = monitoringToken ? `${monitoringBase}?device=${encodeURIComponent(monitoringToken)}` : monitoringBase;
+    const status = String(mapping.status || 'not_configured');
+    const deviceOnline = String(device?.status || '').toLowerCase().includes('online');
+    customerDetailReplaceHtml(panel, `
+      <div class="customer-acs-layout">
+        <div class="customer-detail-section">
+          <div class="customer-acs-status">
+            <div class="customer-acs-status-copy"><i class="bi bi-diagram-3"></i><div><strong>Pemetaan GenieACS</strong><span>${escapeCustomerDetailHtml(customerAcsSourceLabel(mapping.source))}. ${escapeCustomerDetailHtml(state.health?.message || '')}</span></div></div>
+            <span class="customer-acs-badge ${escapeCustomerDetailHtml(status)}">${escapeCustomerDetailHtml(mapping.label || 'Belum Dikonfigurasi')}</span>
+          </div>
+          <div class="customer-acs-mapping" style="margin-top:12px">
+            <div class="customer-acs-field"><label for="customerAcsTagInput">Tag/Token ONU GenieACS</label><input class="customer-acs-input" id="customerAcsTagInput" maxlength="128" value="${escapeCustomerDetailHtml(mapping.configuredTag || '')}" placeholder="Contoh: SCK001 atau token ONU" ${mappingDisabled}><div class="customer-acs-help">Fallback saat tag kosong: ${escapeCustomerDetailHtml(mapping.fallbackTag || 'username PPPoE belum tersedia')}</div><div class="customer-field-error" id="customerAcsTagError"></div></div>
+            <button type="button" class="customer-acs-button primary" id="customerAcsSaveButton" onclick="saveCustomerAcsMapping()" ${mappingDisabled}><i class="bi bi-save"></i>Simpan Mapping</button>
+          </div>
+          <div class="customer-acs-actions" style="margin-top:10px">
+            <button type="button" class="customer-acs-button" onclick="loadCustomerAcsDevice(true, false)"><i class="bi bi-search"></i>Cari Perangkat</button>
+            <button type="button" class="customer-acs-button" onclick="loadCustomerAcsDevice(true, true)" ${canManage && monitoringToken ? '' : 'disabled'}><i class="bi bi-arrow-repeat"></i>Sinkron Data</button>
+            ${canManage ? `<a class="customer-acs-button" href="${escapeCustomerDetailHtml(monitoringUrl)}"><i class="bi bi-activity"></i>Buka Monitoring ONU</a>` : '<button type="button" class="customer-acs-button" disabled><i class="bi bi-activity"></i>Buka Monitoring ONU</button>'}
+          </div>
+          ${!canManage ? '<div class="customer-acs-help" style="margin-top:10px">Mode kasir: status dapat dilihat, tetapi mapping dan tindakan perangkat hanya tersedia untuk Admin.</div>' : ''}
+          <div class="customer-acs-notice" id="customerAcsNotice"></div>
+        </div>
+
+        <div class="customer-detail-section">
+          <h4><i class="bi bi-router"></i> Informasi ONU</h4>
+          ${device ? `<div class="customer-detail-network-grid">
+            <div class="customer-detail-cell compact"><div class="label">Status ONU</div><div class="value">${customerDetailNetworkStatusChip(deviceOnline, device.status || '-')}</div></div>
+            <div class="customer-detail-cell compact"><div class="label">Last Inform</div><div class="value">${escapeCustomerDetailHtml(customerDetailDateTime(device.lastInform, device.lastInform || '-'))}</div></div>
+            <div class="customer-detail-cell compact"><div class="label">Model</div><div class="value">${escapeCustomerDetailHtml(device.model || '-')}</div></div>
+            <div class="customer-detail-cell compact"><div class="label">Serial</div><div class="value">${escapeCustomerDetailHtml(device.serialNumber || '-')}</div></div>
+            <div class="customer-detail-cell compact"><div class="label">SSID</div><div class="value">${escapeCustomerDetailHtml(device.ssid || '-')}</div></div>
+            <div class="customer-detail-cell compact"><div class="label">RX Power</div><div class="value">${escapeCustomerDetailHtml(device.rxPower || '-')}</div></div>
+            <div class="customer-detail-cell compact"><div class="label">Uptime</div><div class="value">${escapeCustomerDetailHtml(device.uptime || '-')}</div></div>
+            <div class="customer-detail-cell compact"><div class="label">Perangkat Aktif</div><div class="value">${Number(device.totalUsers || 0)}</div></div>
+          </div>` : '<div class="admin-customer-empty"><div><i class="bi bi-router"></i>Perangkat ONU belum ditemukan dari mapping ini.</div></div>'}
+        </div>
+
+        <div class="customer-detail-section">
+          <h4><i class="bi bi-sliders"></i> Tindakan Perangkat</h4>
+          <div class="customer-device-forms">
+            <div class="customer-device-form"><h5>Ubah Nama WiFi</h5><div class="customer-acs-field"><label for="customerDetailSsidInput">SSID</label><input class="customer-device-input" id="customerDetailSsidInput" maxlength="32" value="${escapeCustomerDetailHtml(device?.ssid === '-' ? '' : (device?.ssid || ''))}" placeholder="Nama WiFi" ${controlsDisabled}><div class="customer-field-error" id="customerDetailSsidError"></div></div><button type="button" class="customer-acs-button primary" id="customerSsidSaveButton" onclick="customerDetailUpdateDeviceField('ssid')" ${controlsDisabled}>Simpan SSID</button></div>
+            <div class="customer-device-form"><h5>Ubah Password WiFi</h5><div class="customer-acs-field"><label for="customerDetailPasswordInput">Password baru</label><div class="customer-password-wrap"><input type="password" class="customer-device-input" id="customerDetailPasswordInput" minlength="8" maxlength="63" placeholder="8-63 karakter" ${controlsDisabled}><button type="button" class="customer-password-eye" onclick="customerDetailTogglePassword('customerDetailPasswordInput', this)" aria-label="Lihat password" ${controlsDisabled}><i class="bi bi-eye"></i></button></div></div><div class="customer-acs-field" style="margin-top:8px"><label for="customerDetailPasswordConfirmInput">Konfirmasi password</label><div class="customer-password-wrap"><input type="password" class="customer-device-input" id="customerDetailPasswordConfirmInput" minlength="8" maxlength="63" placeholder="Ulangi password" ${controlsDisabled}><button type="button" class="customer-password-eye" onclick="customerDetailTogglePassword('customerDetailPasswordConfirmInput', this)" aria-label="Lihat konfirmasi password" ${controlsDisabled}><i class="bi bi-eye"></i></button></div><div class="customer-field-error" id="customerDetailPasswordError"></div></div><button type="button" class="customer-acs-button primary" id="customerPasswordSaveButton" onclick="customerDetailUpdateDeviceField('password')" ${controlsDisabled}>Simpan Password</button></div>
+          </div>
+          <div class="customer-device-form" style="margin-top:10px"><h5>Area Tindakan Berisiko</h5><div class="customer-acs-help" style="margin-bottom:9px">Reboot memutus koneksi pelanggan sementara. Pastikan tindakan ini memang diperlukan.</div><button type="button" class="customer-acs-button danger" onclick="openCustomerRebootDialog()" ${controlsDisabled}><i class="bi bi-arrow-repeat"></i>Reboot ONU</button></div>
+        </div>
+        <div class="customer-detail-section">
+          <h4><i class="bi bi-phone"></i> Perangkat WiFi Pelanggan</h4>
+          <div class="customer-acs-help" style="margin:-4px 0 10px">Nama, alamat IP, MAC, dan jenis koneksi sesuai laporan terakhir modem melalui ACS. Status bukan pemeriksaan langsung dari perangkat pelanggan.</div>
+          ${Array.isArray(device?.connectedDevices) && device.connectedDevices.length ? `<div class="customer-wifi-device-list">${device.connectedDevices.map((item) => {
+            const status = item.status === 'online' ? 'Online' : item.status === 'offline' ? 'Offline' : 'Belum diketahui';
+            return `<div class="customer-wifi-device-row"><div><strong>${escapeCustomerDetailHtml(item.hostname || 'Perangkat tanpa nama')}</strong><span>IP ${escapeCustomerDetailHtml(item.ip || 'Belum terbaca')}</span><span>MAC ${escapeCustomerDetailHtml(item.mac || 'Belum terbaca')} • ${escapeCustomerDetailHtml(item.connection || item.iface || 'Jaringan Lokal')}</span></div><span class="customer-wifi-status ${item.status === 'online' ? 'online' : 'offline'}">${status}</span></div>`;
+          }).join('')}</div>` : '<div class="admin-customer-empty"><div><i class="bi bi-phone"></i>Belum ada perangkat pelanggan yang terbaca.</div></div>'}
+        </div>
+
+      </div>`);
+  }
+
+  async function loadCustomerAcsDevice(force = false, sync = false, inform = false) {
+    if (!customerDetailUsesSeparatedTabs() || !customerDetailState.customerId) return;
+    if (customerDetailState.acsLoading || (customerDetailState.acsLoaded && !force)) {
+      if (customerDetailState.acsLoaded) renderCustomerAcsPanel();
+      return;
+    }
+    if (customerDetailState.acsController) {
+      try { customerDetailState.acsController.abort(); } catch {}
+    }
+    const controller = new AbortController();
+    customerDetailState.acsController = controller;
+    customerDetailState.acsLoading = true;
+    renderCustomerAcsPanel();
+    try {
+      const suffix = sync ? '?refresh=1' : (inform ? '?inform=1' : '');
+      const res = await fetch(`${CUSTOMER_DETAIL_OPTIONS.detailApiBase}/${encodeURIComponent(customerDetailState.customerId)}/acs-device${suffix}`, { headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+      const json = await parseCustomerDetailResponse(res);
+      if (!res.ok || json?.ok === false) throw new Error(json?.message || 'Gagal memuat data ACS.');
+      customerDetailState.acsState = json.state || null;
+      customerDetailState.acsLoaded = true;
+      customerDetailState.acsError = '';
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        customerDetailState.acsState = null;
+        customerDetailState.acsLoaded = false;
+        customerDetailState.acsError = error.message || 'Data ACS gagal dimuat.';
+      }
+    } finally {
+      if (customerDetailState.acsController === controller) customerDetailState.acsController = null;
+      customerDetailState.acsLoading = false;
+      renderCustomerAcsPanel();
+      if (sync && customerDetailState.acsState) {
+        const syncState = customerDetailState.acsState.sync || {};
+        customerDetailSetAcsNotice(
+          syncState.ok ? 'Permintaan sinkronisasi dikirim dan data perangkat dimuat ulang.' : (syncState.message || 'Perangkat ditemukan, tetapi permintaan sinkronisasi gagal dikirim.'),
+          syncState.ok ? 'success' : 'error'
+        );
+      }
+    }
+  }
+
+  async function saveCustomerAcsMapping() {
+    const input = document.getElementById('customerAcsTagInput');
+    const button = document.getElementById('customerAcsSaveButton');
+    const errorBox = document.getElementById('customerAcsTagError');
+    if (!input || !button || button.disabled) return;
+    if (errorBox) errorBox.textContent = '';
+    button.disabled = true;
+    try {
+      const res = await fetch(`${CUSTOMER_DETAIL_OPTIONS.detailApiBase}/${encodeURIComponent(customerDetailState.customerId)}/acs-config`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Requested-With': 'fetch' }, credentials: 'same-origin', body: JSON.stringify({ genieacs_tag: input.value }) });
+      const json = await parseCustomerDetailResponse(res);
+      if (!res.ok || json?.ok === false) {
+        if (errorBox && json?.fieldErrors?.genieacs_tag) errorBox.textContent = json.fieldErrors.genieacs_tag;
+        throw new Error(json?.message || 'Mapping ACS gagal disimpan.');
+      }
+      if (customerDetailState.data?.customer) customerDetailState.data.customer.genieacsTag = String(input.value || '').trim();
+      await loadCustomerAcsDevice(true, false);
+      customerDetailSetAcsNotice(json.message || 'Mapping ACS berhasil disimpan.', 'success');
+    } catch (error) {
+      customerDetailSetAcsNotice(error.message || String(error), 'error');
+    } finally {
+      if (document.body.contains(button)) button.disabled = false;
+    }
+  }
+
+  function customerDetailTogglePassword(inputId, button) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    const icon = button?.querySelector('i');
+    if (icon) icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+  }
+
+  function openCustomerRebootDialog() {
+    if (!customerDetailState.acsState?.device) return customerDetailSetAcsNotice('Perangkat belum ditemukan.', 'error');
+    document.getElementById('customerRebootDialog')?.classList.add('show');
+  }
+
+  function closeCustomerRebootDialog() {
+    document.getElementById('customerRebootDialog')?.classList.remove('show');
+  }
+
   function renderCustomerDetail(detail) {
+    if (customerDetailUsesSeparatedTabs()) {
+      renderAdminCustomerDetail(detail);
+      return;
+    }
     const content = document.getElementById('customerDetailContent');
     if (!content) return;
     const customer = detail?.customer || {};
@@ -882,7 +1416,7 @@
                 <div class="value">${escapeCustomerDetailHtml(network.uptime || '-')}</div>
               </div>
               <div class="customer-detail-cell compact">
-                <div class="label">Remote Address</div>
+                <div class="label">IP Remote Pelanggan</div>
                 <div class="value">${escapeCustomerDetailHtml(network.remoteAddress || network.activeAddress || '-')}</div>
               </div>
               <div class="customer-detail-cell compact">
@@ -917,7 +1451,7 @@
               <div class="customer-detail-cell compact"><div class="label">Tanggal Daftar</div><div class="value">${escapeCustomerDetailHtml(customerDetailDate(customer.createdAt || customer.installDate, '-'))}</div></div>
               <div class="customer-detail-cell compact"><div class="label">Tagihan Tanggal</div><div class="value">${escapeCustomerDetailHtml(String(currentInvoice?.dueDay || customer.isolateDay || '-'))}</div></div>
               <div class="customer-detail-cell compact"><div class="label">Tanggal Isolir</div><div class="value">${escapeCustomerDetailHtml(String(customer.isolateDay || currentInvoice?.dueDay || '-'))}</div></div>
-              <div class="customer-detail-cell compact"><div class="label">Lokasi GPS / Rute</div><div class="value">${hasLocation ? `<a href="${locationHref}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:800">${locationLabel}</a>` : 'Belum ada titik GPS'}</div></div>
+              <div class="customer-detail-cell compact"><div class="label">Lokasi GPS / Rute</div><div class="value">${hasLocation ? `<a href="${locationHref}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:800">${locationLabel}</a>` : 'Belum ada titik GPS'}${customer.locationLandmark ? `<div class="small">${escapeCustomerDetailHtml(customer.locationLandmark)}</div>` : ''}</div></div>
               <div class="customer-detail-cell compact customer-span-2"><div class="label">Alamat</div><div class="value">${escapeCustomerDetailHtml(customer.address || '-')}</div></div>
               <div class="customer-detail-cell compact customer-mobile-secondary"><div class="label">Password App</div><div class="value">${escapeCustomerDetailHtml(customer.phone ? 'Kirim Password Pelanggan' : '-')}</div></div>
             </div>
@@ -1011,15 +1545,18 @@
                     <div class="top">
                       <div>
                         <div class="title">${escapeCustomerDetailHtml(item.subject || 'Laporan teknisi')}</div>
-                        <div class="meta">${escapeCustomerDetailHtml(customerDetailDateTime(item.createdAt, '-'))}${item.technicianName ? ` • ${escapeCustomerDetailHtml(item.technicianName)}` : ''}</div>
+                        <div class="meta">${escapeCustomerDetailHtml(customerDetailDateTime(item.completedAt || item.updatedAt || item.createdAt, '-'))}${item.technicianName ? ` • ${escapeCustomerDetailHtml(item.technicianName)}` : ''}</div>
                       </div>
                       <span class="customer-tech-status ${escapeCustomerDetailHtml(item.status || 'open')}">${escapeCustomerDetailHtml(
                         item.status === 'resolved' ? 'Selesai' :
+                        item.status === 'en_route' ? 'Menuju Lokasi' :
                         item.status === 'in_progress' ? 'Dikerjakan' :
+                        item.status === 'assigned' ? 'Ditugaskan' :
                         item.status === 'closed' ? 'Ditutup' : 'Baru'
                       )}</span>
                     </div>
                     <div class="meta" style="margin-top:8px">${escapeCustomerDetailHtml(item.message || 'Tidak ada catatan pekerjaan.')}</div>
+                    ${Array.isArray(item.evidence) && item.evidence.length ? `<div class="customer-detail-evidence" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${item.evidence.map((evidence) => `<a href="${escapeCustomerDetailHtml(evidence.public_url || '')}" target="_blank" rel="noopener"><img src="${escapeCustomerDetailHtml(evidence.public_url || '')}" alt="Bukti pekerjaan" style="width:64px;height:64px;object-fit:cover;border-radius:8px"></a>`).join('')}</div>` : ''}
                     ${item.updatedAt ? `<div class="customer-detail-muted" style="font-size:11px;margin-top:8px">Update terakhir ${escapeCustomerDetailHtml(customerDetailDateTime(item.updatedAt, '-'))}</div>` : ''}
                   </div>
                 `).join('')}
@@ -1091,8 +1628,17 @@
 
   async function customerDetailUpdateDeviceField(kind) {
     const detail = customerDetailState.data;
-    const token = detail?.device?.token || detail?.customer?.genieacsTag || detail?.customer?.pppoeUsername;
-    if (!token) return alert('Tag perangkat tidak ditemukan.');
+    const token = customerDetailUsesSeparatedTabs()
+      ? customerDetailState.acsState?.device?.token
+      : (detail?.device?.token || detail?.customer?.genieacsTag || detail?.customer?.pppoeUsername);
+    if (!token) {
+      if (customerDetailUsesSeparatedTabs()) return customerDetailSetAcsNotice('Tag perangkat tidak ditemukan.', 'error');
+      return alert('Tag perangkat tidak ditemukan.');
+    }
+    const isAdminPanel = customerDetailUsesSeparatedTabs();
+    const errorBox = document.getElementById(kind === 'ssid' ? 'customerDetailSsidError' : 'customerDetailPasswordError');
+    const button = document.getElementById(kind === 'ssid' ? 'customerSsidSaveButton' : 'customerPasswordSaveButton');
+    if (errorBox) errorBox.textContent = '';
     try {
       let endpoint = '';
       let payload = {};
@@ -1101,19 +1647,46 @@
         payload = { ssid: document.getElementById('customerDetailSsidInput')?.value || '' };
       } else {
         endpoint = `${CUSTOMER_DETAIL_OPTIONS.deviceApiBase}/${encodeURIComponent(token)}/password`;
-        payload = { password: document.getElementById('customerDetailPasswordInput')?.value || '' };
+        payload = {
+          password: document.getElementById('customerDetailPasswordInput')?.value || '',
+          passwordConfirm: document.getElementById('customerDetailPasswordConfirmInput')?.value || ''
+        };
+        if (isAdminPanel && payload.password !== payload.passwordConfirm) {
+          if (errorBox) errorBox.textContent = 'Konfirmasi password tidak sama.';
+          return;
+        }
       }
+      if (button) button.disabled = true;
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Requested-With': 'fetch' },
+        credentials: 'same-origin',
         body: JSON.stringify(payload)
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok || json?.success === false) throw new Error(json?.error || 'Gagal menyimpan pengaturan modem');
-      alert('Pengaturan modem berhasil disimpan.');
-      loadCustomerDetail();
+      if (!res.ok || json?.success === false || json?.ok === false) {
+        const fieldMessage = kind === 'ssid' ? json?.fieldErrors?.ssid : (json?.fieldErrors?.passwordConfirm || json?.fieldErrors?.password);
+        if (errorBox && fieldMessage) errorBox.textContent = fieldMessage;
+        throw new Error(json?.message || json?.error || 'Gagal menyimpan pengaturan modem');
+      }
+      if (isAdminPanel) {
+        customerDetailSetAcsNotice(json?.message || 'Pengaturan perangkat berhasil dikirim.', 'success');
+        if (kind === 'password') {
+          const passwordInput = document.getElementById('customerDetailPasswordInput');
+          const confirmInput = document.getElementById('customerDetailPasswordConfirmInput');
+          if (passwordInput) passwordInput.value = '';
+          if (confirmInput) confirmInput.value = '';
+        }
+        window.setTimeout(() => loadCustomerAcsDevice(true, false), 900);
+      } else {
+        alert('Pengaturan modem berhasil disimpan.');
+        loadCustomerDetail();
+      }
     } catch (error) {
-      alert(error.message || String(error));
+      if (isAdminPanel) customerDetailSetAcsNotice(error.message || String(error), 'error');
+      else alert(error.message || String(error));
+    } finally {
+      if (button && document.body.contains(button)) button.disabled = false;
     }
   }
 
@@ -1129,6 +1702,25 @@
       alert('Permintaan reboot modem berhasil dikirim.');
     } catch (error) {
       alert(error.message || String(error));
+    }
+  }
+
+  async function customerDetailConfirmReboot() {
+    const token = customerDetailState.acsState?.device?.token;
+    const button = document.getElementById('customerRebootConfirm');
+    if (!token || !button || button.disabled) return;
+    button.disabled = true;
+    try {
+      const res = await fetch(`${CUSTOMER_DETAIL_OPTIONS.deviceApiBase}/${encodeURIComponent(token)}/reboot`, { method: 'POST', headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' }, credentials: 'same-origin' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json?.ok === false || json?.success === false) throw new Error(json?.message || json?.error || 'Gagal reboot perangkat.');
+      closeCustomerRebootDialog();
+      customerDetailSetAcsNotice(json.message || 'Perintah reboot berhasil dikirim.', 'success');
+    } catch (error) {
+      closeCustomerRebootDialog();
+      customerDetailSetAcsNotice(error.message || String(error), 'error');
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -1157,3 +1749,4 @@
     }
   }
 </script>
+

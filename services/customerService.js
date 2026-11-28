@@ -2,17 +2,24 @@
  * Service: CRUD Pelanggan & Paket
  */
 const db = require('../config/database');
+const { daysSincePayment } = require('./timeZoneService');
+const customerMessageSvc = require('./customerMessageService');
 const { logger } = require('../config/logger');
 const { normalizePhoneDigits } = require('./phoneService');
 const { getSetting } = require('../config/settingsManager');
 const whatsappGateway = require('./whatsappGatewayService');
 const whatsappTemplateMedia = require('./whatsappTemplateMediaService');
 const networkIntegration = require('./networkIntegrationService');
+const customerCommercialSvc = require('./customerCommercialService');
+const salesIncentiveSvc = require('./salesIncentiveService');
+const networkSyncQueueSvc = require('./networkSyncQueueService');
 const {
   buildCustomerPortalLoginLink,
   buildCustomerCheckBillingLink,
   defaultReactivationWhatsappTemplate,
-  fillWhatsappTemplate
+  fillWhatsappTemplate,
+  customerMessageCode,
+  ensureCustomerIdLine
 } = require('./publicLinkService');
 
 let portalNotificationsSchemaReady = false;
@@ -39,17 +46,28 @@ function syncUnpaidInvoiceDueDaySnapshots(customerId, dueDay) {
   if (!Number.isFinite(cid) || cid <= 0) return 0;
   const normalizedDueDay = normalizeBillingAnchorDay(dueDay, 10);
   const invoices = db.prepare(`
-    SELECT id, period_month, period_year
+    SELECT id, period_month, period_year, COALESCE(billing_type_snapshot, 'prepaid') AS billing_type_snapshot
     FROM invoices
     WHERE customer_id = ? AND status = 'unpaid'
   `).all(cid);
   if (!invoices.length) return 0;
 
-  const update = db.prepare('UPDATE invoices SET due_day_snapshot = ? WHERE id = ?');
+  const update = db.prepare('UPDATE invoices SET due_day_snapshot = ?, due_date = ? WHERE id = ?');
   let changed = 0;
   for (const invoice of invoices) {
-    const effectiveDueDay = getEffectiveBillingDay(normalizedDueDay, invoice.period_month, invoice.period_year);
-    changed += update.run(effectiveDueDay, invoice.id).changes || 0;
+    if(invoice.billing_type_snapshot==='package')continue;
+    let dueMonth = Number(invoice.period_month);
+    let dueYear = Number(invoice.period_year);
+    if (invoice.billing_type_snapshot === 'postpaid') {
+      dueMonth += 1;
+      if (dueMonth > 12) {
+        dueMonth = 1;
+        dueYear += 1;
+      }
+    }
+    const effectiveDueDay = getEffectiveBillingDay(normalizedDueDay, dueMonth, dueYear);
+    const dueDate = `${dueYear}-${String(dueMonth).padStart(2, '0')}-${String(effectiveDueDay).padStart(2, '0')}`;
+    changed += update.run(effectiveDueDay, dueDate, invoice.id).changes || 0;
   }
   return changed;
 }
@@ -146,7 +164,43 @@ async function runCustomerNetworkSync(label, fn, timeoutMs = 9000) {
   }
 }
 
+async function runRequiredCustomerNetworkSync(label, fn, timeoutMs = 12000) {
+  try {
+    const result = await withOperationalTimeout(Promise.resolve().then(fn), timeoutMs, label);
+    if (result === false || result?.ok === false) {
+      throw new Error(result?.message || `${label} tidak berhasil`);
+    }
+    return result;
+  } catch (error) {
+    logger.warn(`[customerService] ${label} gagal/timeout dan status billing dipertahankan: ${error.message || String(error)}`);
+    throw error;
+  }
+}
+
 // ─── CUSTOMERS ───────────────────────────────────────────────
+function buildCustomerSearch(search) {
+  const keyword = String(search || '').trim();
+  const escapeLike = value => String(value).replace(/[\\%_]/g, '\\$&');
+  const fields = ['name', 'customer_code', 'phone', 'genieacs_tag', 'pppoe_username', 'hotspot_username', 'mac_address', 'static_ip', 'address', 'device_serial_number', 'onu_name'];
+  const clauses = fields.map(field => `c.${field} LIKE ? ESCAPE '\\'`);
+  const params = fields.map(() => `%${escapeLike(keyword)}%`);
+  if (/^[+\d\s().-]+$/.test(keyword) && keyword.replace(/\D/g, '').length >= 5) {
+    const digits = keyword.replace(/\D/g, '');
+    const normalized = normalizePhoneDigits(keyword);
+    const variants = [...new Set([digits, normalized, normalized.startsWith('62') ? '0' + normalized.slice(2) : digits])];
+    for (const value of variants) {
+      clauses.push("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(c.phone, '+', ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', '') LIKE ?");
+      params.push(`%${value}%`);
+    }
+  }
+  const mac = keyword.replace(/[:.\s-]/g, '');
+  if (/^[a-f\d]{6,12}$/i.test(mac)) {
+    clauses.push("REPLACE(REPLACE(REPLACE(c.mac_address, ':', ''), '-', ''), '.', '') LIKE ?");
+    params.push(`%${mac}%`);
+  }
+  return { sql: `(${clauses.join(' OR ')})`, params };
+}
+
 function getAllCustomers(search = '') {
   ensureMissingCustomerCodes();
   ensureHotspotBindingSchema();
@@ -164,6 +218,8 @@ function getAllCustomers(search = '') {
            r.name as router_name,
            o.name as olt_name,
            odp.name as odp_name,
+           a.name as area_name,
+           s.name as sales_name,
            (
              SELECT COUNT(*)
              FROM invoices
@@ -177,13 +233,160 @@ function getAllCustomers(search = '') {
     LEFT JOIN routers r ON c.router_id = r.id
     LEFT JOIN olts o ON c.olt_id = o.id
     LEFT JOIN odps odp ON c.odp_id = odp.id
+    LEFT JOIN service_areas a ON c.area_id = a.id
+    LEFT JOIN sales_people s ON c.sales_id = s.id
     LEFT JOIN customer_usage u ON u.customer_id = c.id AND u.period_month = ${month} AND u.period_year = ${year}
   `;
   if (search) {
-    const s = `%${search}%`;
-    return db.prepare(base + ` WHERE c.name LIKE ? OR c.customer_code LIKE ? OR c.phone LIKE ? OR c.genieacs_tag LIKE ? OR c.pppoe_username LIKE ? OR c.hotspot_username LIKE ? OR c.mac_address LIKE ? OR c.static_ip LIKE ? OR c.address LIKE ? ORDER BY c.name ASC`).all(s, s, s, s, s, s, s, s, s);
+    const match = buildCustomerSearch(search);
+    return db.prepare(base + ` WHERE ${match.sql} ORDER BY c.name ASC`).all(...match.params);
   }
   return db.prepare(base + ` ORDER BY c.name ASC`).all();
+}
+
+function getCustomersPage(options = {}) {
+  ensureMissingCustomerCodes();
+  ensureHotspotBindingSchema();
+  ensureCustomerWifiPasswordSchema();
+
+  const now = new Date();
+  const usageMonth = now.getMonth() + 1;
+  const usageYear = now.getFullYear();
+  const pageSize = Math.max(1, Math.min(100, parseInt(options.pageSize, 10) || 25));
+  const requestedPage = Math.max(1, parseInt(options.page, 10) || 1);
+  const search = String(options.search || '').trim();
+  const status = String(options.status || '').trim().toLowerCase();
+  const segment = String(options.segment || '').trim().toLowerCase();
+  const selectedMonth = Math.min(12, Math.max(1, parseInt(options.month, 10) || usageMonth));
+  const selectedYear = parseInt(options.year, 10) || usageYear;
+  const billingDayStart = Math.max(0, parseInt(options.billingDayStart, 10) || 0);
+  const billingDayEnd = Math.max(0, parseInt(options.billingDayEnd, 10) || 0);
+  const packageId = Math.max(0, parseInt(options.packageId, 10) || 0);
+  const areaId = Math.max(0, parseInt(options.areaId, 10) || 0);
+  const salesId = Math.max(0, parseInt(options.salesId, 10) || 0);
+  const connectionType = String(options.connectionType || '').trim();
+  const customerType = String(options.customerType || '').trim();
+  const billingType = String(options.billingType || '').trim();
+  const allowedSortBy = new Set(['name', 'address', 'package', 'status', 'billing', 'last_payment']);
+  const sortBy = allowedSortBy.has(String(options.sortBy || '').trim()) ? String(options.sortBy).trim() : 'name';
+  const sortDir = String(options.sortDir || '').trim().toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+  const where = [];
+  const params = [];
+
+  if (search) {
+    const match = buildCustomerSearch(search);
+    where.push(match.sql);
+    params.push(...match.params);
+  }
+  if (status && status !== 'all') {
+    where.push('LOWER(COALESCE(c.status, \'\')) = ?');
+    params.push(status);
+  }
+  if (segment === 'new') {
+    where.push("strftime('%m', COALESCE(NULLIF(c.install_date, ''), c.created_at)) = ? AND strftime('%Y', COALESCE(NULLIF(c.install_date, ''), c.created_at)) = ?");
+    params.push(String(selectedMonth).padStart(2, '0'), String(selectedYear));
+  }
+  if (packageId > 0) {
+    where.push('c.package_id = ?');
+    params.push(packageId);
+  }
+  if (connectionType) {
+    where.push("COALESCE(NULLIF(c.connection_type, ''), 'pppoe') = ?");
+    params.push(connectionType);
+  }
+  if (areaId > 0) {
+    where.push('c.area_id = ?');
+    params.push(areaId);
+  }
+  if (salesId > 0) {
+    where.push('c.sales_id = ?');
+    params.push(salesId);
+  }
+  if (customerType) {
+    where.push("COALESCE(NULLIF(c.customer_type, ''), 'existing') = ?");
+    params.push(customerType);
+  }
+  if (billingType) {
+    where.push("COALESCE(NULLIF(c.billing_type, ''), 'prepaid') = ?");
+    params.push(billingType);
+  }
+  if (billingDayStart > 0) {
+    where.push('CAST(COALESCE(c.isolate_day, 0) AS INTEGER) >= ?');
+    params.push(billingDayStart);
+  }
+  if (billingDayEnd > 0) {
+    where.push('CAST(COALESCE(c.isolate_day, 0) AS INTEGER) <= ?');
+    params.push(billingDayEnd);
+  }
+  if (billingDayStart > 0 || billingDayEnd > 0) {
+    where.push('CAST(COALESCE(c.isolate_day, 0) AS INTEGER) > 0');
+  }
+
+  const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const total = Number(db.prepare(`SELECT COUNT(1) AS count FROM customers c ${whereClause}`).get(...params)?.count || 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const offset = (page - 1) * pageSize;
+  const orderBy = {
+    name: `c.name ${sortDir}, c.address ${sortDir}`,
+    address: `c.address ${sortDir}, c.name ${sortDir}`,
+    package: `p.name ${sortDir}, c.name ${sortDir}`,
+    status: `
+      CASE WHEN COALESCE(c.auto_isolate, 0) = 0 THEN 99 ELSE COALESCE(c.isolate_day, 99) END ${sortDir},
+      CASE LOWER(COALESCE(c.status, '')) WHEN 'suspended' THEN 0 WHEN 'active' THEN 1 WHEN 'inactive' THEN 2 ELSE 3 END ${sortDir},
+      c.name ${sortDir}
+    `,
+    last_payment: `COALESCE(datetime(last_paid_at), '0000-01-01') ${sortDir}, c.name ASC`,
+    billing: `unpaid_count ${sortDir}, COALESCE(c.isolate_day, 0) ${sortDir}, c.name ${sortDir}`
+  }[sortBy];
+
+  const rows = db.prepare(`
+    SELECT c.*, p.name AS package_name, p.price AS package_price, p.price_before_tax AS package_price_before_tax,
+           p.include_ppn AS package_include_ppn, p.ppn_percent AS package_ppn_percent, p.pppoe_profile AS package_pppoe_profile,
+           p.promo_cycles AS package_promo_cycles, p.prorate_first_invoice AS package_prorate_first_invoice,
+           p.speed_down, p.speed_up, p.fup_limit_gb, p.use_fup,
+           r.name AS router_name, o.name AS olt_name, odp.name AS odp_name,
+           a.name AS area_name, s.name AS sales_name,
+           (SELECT i.paid_at FROM invoices i WHERE i.customer_id=c.id AND i.status='paid'
+             AND datetime(i.paid_at) IS NOT NULL ORDER BY datetime(i.paid_at) DESC, i.id DESC LIMIT 1) AS last_paid_at,
+           (
+             SELECT COUNT(1)
+             FROM invoices i
+             WHERE i.customer_id = c.id
+               AND i.status = 'unpaid'
+               AND ((i.period_year * 100) + i.period_month) <= (? * 100 + ?)
+           ) AS unpaid_count,
+           u.bytes_in, u.bytes_out
+    FROM customers c
+    LEFT JOIN packages p ON c.package_id = p.id
+    LEFT JOIN routers r ON c.router_id = r.id
+    LEFT JOIN olts o ON c.olt_id = o.id
+    LEFT JOIN odps odp ON c.odp_id = odp.id
+    LEFT JOIN service_areas a ON c.area_id = a.id
+    LEFT JOIN sales_people s ON c.sales_id = s.id
+    LEFT JOIN customer_usage u ON u.customer_id = c.id AND u.period_month = ? AND u.period_year = ?
+    ${whereClause}
+    ORDER BY ${orderBy}
+    LIMIT ? OFFSET ?
+  `).all(usageYear, usageMonth, usageMonth, usageYear, ...params, pageSize, offset);
+
+  for (const row of rows) row.last_payment_days = daysSincePayment(row.last_paid_at, now);
+  return { rows, total, page, pageSize, totalPages };
+}
+
+function getCustomerServiceCounts() {
+  const counts = { billing_only: 0, pppoe: 0, pppoe_radius: 0, static: 0, dhcp: 0, hotspot_binding: 0 };
+  const rows = db.prepare(`
+    SELECT COALESCE(NULLIF(connection_type, ''), 'pppoe') AS connection_type, COUNT(1) AS count
+    FROM customers
+    GROUP BY COALESCE(NULLIF(connection_type, ''), 'pppoe')
+  `).all();
+  for (const row of rows) {
+    const key = String(row.connection_type || 'pppoe');
+    if (Object.prototype.hasOwnProperty.call(counts, key)) counts[key] = Number(row.count || 0);
+    else counts.pppoe += Number(row.count || 0);
+  }
+  return counts;
 }
 
 function getCustomerSearchSuggestions(search = '', limit = 8) {
@@ -192,7 +395,8 @@ function getCustomerSearchSuggestions(search = '', limit = 8) {
   const keyword = String(search || '').trim();
   if (!keyword) return [];
   const safeLimit = Math.max(1, Math.min(parseInt(limit, 10) || 8, 20));
-  const like = `%${keyword}%`;
+  const match = buildCustomerSearch(keyword);
+  const prefix = `${keyword.replace(/[\\%_]/g, '\\$&')}%`;
   return db.prepare(`
     SELECT
       c.id,
@@ -203,32 +407,27 @@ function getCustomerSearchSuggestions(search = '', limit = 8) {
       c.hotspot_username,
       c.mac_address,
       c.genieacs_tag,
-      c.address
+      c.address,
+      c.device_serial_number,
+      c.onu_name,
+      c.static_ip
     FROM customers c
-    WHERE c.name LIKE ?
-       OR c.customer_code LIKE ?
-       OR c.phone LIKE ?
-       OR c.pppoe_username LIKE ?
-       OR c.hotspot_username LIKE ?
-       OR c.mac_address LIKE ?
-       OR c.genieacs_tag LIKE ?
-       OR c.address LIKE ?
+    WHERE ${match.sql}
     ORDER BY
       CASE
-        WHEN c.name LIKE ? THEN 0
-        WHEN c.customer_code LIKE ? THEN 1
-        WHEN c.phone LIKE ? THEN 2
-        WHEN c.pppoe_username LIKE ? THEN 3
-        WHEN c.hotspot_username LIKE ? THEN 4
-        WHEN c.mac_address LIKE ? THEN 5
-        WHEN c.genieacs_tag LIKE ? THEN 6
+        WHEN c.name LIKE ? ESCAPE '\\' THEN 0
+        WHEN c.customer_code LIKE ? ESCAPE '\\' THEN 1
+        WHEN c.phone LIKE ? ESCAPE '\\' THEN 2
+        WHEN c.pppoe_username LIKE ? ESCAPE '\\' THEN 3
+        WHEN c.hotspot_username LIKE ? ESCAPE '\\' THEN 4
+        WHEN c.mac_address LIKE ? ESCAPE '\\' THEN 5
+        WHEN c.genieacs_tag LIKE ? ESCAPE '\\' THEN 6
         ELSE 6
       END,
       c.name ASC
     LIMIT ${safeLimit}
   `).all(
-    like, like, like, like, like, like, like, like,
-    `${keyword}%`, `${keyword}%`, `${keyword}%`, `${keyword}%`, `${keyword}%`, `${keyword}%`, `${keyword}%`
+    ...match.params, prefix, prefix, prefix, prefix, prefix, prefix, prefix
   );
 }
 
@@ -273,6 +472,9 @@ function normalizeDateTimeInput(value) {
 }
 
 function normalizeSpeedBoost(data = {}, current = {}) {
+  if (String(current.speed_boost_note || '').startsWith('paid-boost:')) {
+    return {profile:current.speed_boost_profile,until:current.speed_boost_until,startedAt:current.speed_boost_started_at,note:current.speed_boost_note};
+  }
   const hasBoostInput = ['speed_boost_profile', 'speed_boost_until', 'speed_boost_days', 'speed_boost_note']
     .some((key) => hasOwn(data, key));
   if (!hasBoostInput) {
@@ -318,15 +520,28 @@ function normalizeCustomerCodePrefix(value) {
 }
 
 function normalizeCustomerCodeValue(value) {
-  return String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return String(value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
 }
 
 function getCustomerCodePrefix() {
   return normalizeCustomerCodePrefix(getSetting('customer_id_prefix', 'SCK'));
 }
 
+function findCustomerIdByCode(value) {
+  const code = String(value || '').trim();
+  if (!code) return null;
+  return db.prepare('SELECT id FROM customers WHERE customer_code=? COLLATE NOCASE').get(code)
+    || db.prepare('SELECT customer_id AS id FROM customer_code_aliases WHERE code=? COLLATE NOCASE').get(code)
+    || null;
+}
+
 function ensureCustomerCodeSchema() {
   if (customerCodeSchemaReady) return;
+  db.exec(`CREATE TABLE IF NOT EXISTS customer_code_reservations (
+    registration_key TEXT PRIMARY KEY,
+    customer_code TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`);
   try {
     db.exec("ALTER TABLE customers ADD COLUMN customer_code TEXT DEFAULT ''");
   } catch (_) {}
@@ -340,7 +555,7 @@ function resolveCustomerCodeSuffix(code, prefix) {
   const raw = String(code || '').trim().toUpperCase();
   const safePrefix = normalizeCustomerCodePrefix(prefix);
   if (!raw.startsWith(safePrefix)) return 0;
-  const suffix = raw.slice(safePrefix.length);
+  const suffix = raw.slice(safePrefix.length).replace(/^-/, '');
   if (!/^\d+$/.test(suffix)) return 0;
   return Math.max(0, parseInt(suffix, 10) || 0);
 }
@@ -348,6 +563,8 @@ function resolveCustomerCodeSuffix(code, prefix) {
 function getNextCustomerCode(prefix = getCustomerCodePrefix(), usedCodes = null) {
   ensureCustomerCodeSchema();
   const safePrefix = normalizeCustomerCodePrefix(prefix);
+  // Numeric prefixes need a separator: SCK2-1 must never become SCK21.
+  const separator = /[0-9]$/.test(safePrefix) ? '-' : '';
   const rows = db.prepare(`
     SELECT customer_code
     FROM customers
@@ -356,6 +573,9 @@ function getNextCustomerCode(prefix = getCustomerCodePrefix(), usedCodes = null)
       AND UPPER(customer_code) LIKE ?
   `).all(`${safePrefix}%`);
   let maxSuffix = 0;
+  for (const row of db.prepare('SELECT customer_code FROM customer_code_reservations').all()) {
+    maxSuffix = Math.max(maxSuffix, resolveCustomerCodeSuffix(row.customer_code, safePrefix));
+  }
   for (const row of rows) {
     maxSuffix = Math.max(maxSuffix, resolveCustomerCodeSuffix(row.customer_code, safePrefix));
   }
@@ -363,14 +583,48 @@ function getNextCustomerCode(prefix = getCustomerCodePrefix(), usedCodes = null)
   let next = maxSuffix + 1;
   const isUsed = (code) => {
     if (usedCodes && usedCodes.has(code)) return true;
-    return Boolean(db.prepare('SELECT id FROM customers WHERE customer_code = ? LIMIT 1').get(code));
+    return Boolean(db.prepare('SELECT id FROM customers WHERE UPPER(customer_code) = ? OR UPPER(pppoe_username) = ? LIMIT 1').get(code, code)
+      || db.prepare('SELECT customer_id FROM customer_code_aliases WHERE code=? COLLATE NOCASE').get(code));
   };
-  let code = `${safePrefix}${next}`;
+  let code = `${safePrefix}${separator}${next}`;
   while (isUsed(code)) {
     next += 1;
-    code = `${safePrefix}${next}`;
+    code = `${safePrefix}${separator}${next}`;
   }
   return code;
+}
+
+function reserveRegistrationIdentity(data) {
+  ensureMissingCustomerCodes();
+  if (!/^[a-f0-9-]{36}$/i.test(String(data.registration_key || ''))) throw new Error('Kunci pendaftaran tidak valid.');
+  const code = db.transaction(() => {
+    const existing = db.prepare('SELECT customer_code FROM customer_code_reservations WHERE registration_key=?').get(data.registration_key);
+    if (existing) return existing.customer_code;
+    const next = getNextCustomerCode();
+    // ponytail: ID yang sudah direservasi tidak dipakai ulang agar pengajuan/retry tetap konsisten.
+    db.prepare('INSERT INTO customer_code_reservations(registration_key,customer_code) VALUES(?,?)').run(data.registration_key, next);
+    return next;
+  }).immediate();
+  data.customer_code = code;
+  const newAccount = ['1', 'on', 'true'].includes(String(data.create_pppoe_secret || '').toLowerCase());
+  if (data.customer_type !== 'survey' && (data.connection_type === 'pppoe_radius'
+      || (String(data.connection_type || 'pppoe') === 'pppoe' && newAccount))) data.pppoe_username = code;
+  return data;
+}
+
+function preservePppoeCommentNotes(label, previous = '') {
+  const old = String(previous || '').trim();
+  const marker = ' | Catatan: ';
+  const note = old.includes(marker) ? old.slice(old.indexOf(marker) + marker.length)
+    : old && !/^Customer:/i.test(old) && !/^(ACTIVE - (Manual restore|Package changed)|SUSPENDED - Telat bayar)$/i.test(old)
+      && !/ \| JT\d{1,2}(?: \| |$)/.test(old) ? old : '';
+  return label + (note ? marker + note : '');
+}
+
+function formatPppoeComment(customer, previous = '') {
+  const clean = value => String(value || '').replace(/[\x00-\x1f\x7f|]/g, ' ').replace(/\s+/g, ' ').trim();
+  const address = clean(customer.address).replace(/\bkampung\b/gi, 'Kp').replace(/\bdusun\b/gi, 'Dsn').replace(/\bdesa\b/gi, 'Ds');
+  return preservePppoeCommentNotes([clean(customer.name).slice(0, 60), `JT${normalizeBillingAnchorDay(customer.isolate_day, 10)}`, address.slice(0, 60)].filter(Boolean).join(' | '), previous);
 }
 
 function ensureMissingCustomerCodes() {
@@ -413,34 +667,46 @@ function getCustomerById(id) {
   const now = new Date();
   const month = now.getMonth() + 1;
   const year = now.getFullYear();
-  return db.prepare(`
+  const result = db.prepare(`
     SELECT c.*, p.name as package_name, p.price as package_price, p.price_before_tax as package_price_before_tax,
            p.include_ppn as package_include_ppn, p.ppn_percent as package_ppn_percent, p.pppoe_profile as package_pppoe_profile,
            p.promo_cycles as package_promo_cycles,
            p.prorate_first_invoice as package_prorate_first_invoice,
            p.speed_down, p.speed_up, p.fup_limit_gb, p.use_fup,
-           r.name as router_name, o.name as olt_name, odp.name as odp_name
+           r.name as router_name, o.name as olt_name, odp.name as odp_name,
+           a.name as area_name, s.name as sales_name
            ,u.bytes_in, u.bytes_out
     FROM customers c 
     LEFT JOIN packages p ON c.package_id = p.id 
     LEFT JOIN routers r ON c.router_id = r.id
     LEFT JOIN olts o ON c.olt_id = o.id
     LEFT JOIN odps odp ON c.odp_id = odp.id
+    LEFT JOIN service_areas a ON c.area_id = a.id
+    LEFT JOIN sales_people s ON c.sales_id = s.id
     LEFT JOIN customer_usage u ON u.customer_id = c.id AND u.period_month = ${month} AND u.period_year = ${year}
     WHERE c.id = ?
   `).get(id);
+  return result;
 }
 
 function createCustomer(data) {
+  if (data.installer_technician_id != null) require('./customerRegistrationService').assignInstaller(data, data.installer_technician_id);
   ensureMissingCustomerCodes();
   ensureHotspotBindingSchema();
+  if (data.registration_key) reserveRegistrationIdentity(data);
   const normalizedPhone = normalizePhoneDigits(data.phone || '');
   const discount = normalizeCustomerDiscount(data);
   const speedBoost = normalizeSpeedBoost(data, {});
   const customerCode = normalizeCustomerCodeValue(data.customer_code) || getNextCustomerCode();
-  return db.prepare(`
-    INSERT INTO customers (customer_code, name, phone, email, address, nik, npwp, house_photo_url, ktp_photo_url, package_id, router_id, olt_id, odp_id, pon_port, lat, lng, genieacs_tag, pppoe_username, normal_pppoe_profile, isolir_profile, status, install_date, discount_enabled, discount_amount, speed_boost_profile, speed_boost_until, speed_boost_started_at, speed_boost_note, notes, auto_isolate, isolate_day, connection_type, static_ip, mac_address, hotspot_username, hotspot_profile, hotspot_binding_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const commercial = customerCommercialSvc.normalizeCommercialPayload(data);
+  customerCommercialSvc.assertReferences(commercial);
+  const isSurvey = commercial.customerType === 'survey';
+  return db.transaction(() => {
+  if (db.prepare('SELECT 1 FROM customer_code_aliases WHERE code=? COLLATE NOCASE').get(customerCode)) throw new Error('ID pelanggan sudah pernah digunakan. Gunakan ID baru.');
+  if (data.registration_key) require('./customerRegistrationSafetyService').assertAvailable(data);
+  const result = db.prepare(`
+    INSERT INTO customers (customer_code, name, phone, email, address, nik, npwp, house_photo_url, ktp_photo_url, package_id, router_id, olt_id, odp_id, pon_port, lat, lng, genieacs_tag, pppoe_username, normal_pppoe_profile, isolir_profile, status, install_date, discount_enabled, discount_amount, speed_boost_profile, speed_boost_until, speed_boost_started_at, speed_boost_note, notes, auto_isolate, isolate_day, connection_type, static_ip, mac_address, hotspot_username, hotspot_profile, hotspot_binding_id, area_id, customer_type, billing_type, billing_started_at, onu_name, device_serial_number, sales_id, incentive_mode, incentive_value, dhcp_server, network_sync_status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     customerCode,
     data.name, normalizedPhone || '', data.email || '', data.address || '',
@@ -455,7 +721,7 @@ function createCustomer(data) {
     data.genieacs_tag || '', data.pppoe_username || '',
     data.normal_pppoe_profile || '',
     data.isolir_profile || 'BEATISOLIR',
-    data.status || 'active',
+    isSurvey ? 'inactive' : commercial.billingType === 'package' ? 'suspended' : (data.status || 'active'),
     data.install_date || null,
     discount.discountEnabled,
     discount.discountAmount,
@@ -464,21 +730,48 @@ function createCustomer(data) {
     speedBoost.startedAt || null,
     speedBoost.note,
     data.notes || '',
-    data.auto_isolate !== undefined ? parseInt(data.auto_isolate) : 1,
+    isSurvey ? 0 : (data.auto_isolate !== undefined ? parseInt(data.auto_isolate) : 1),
     data.isolate_day !== undefined ? parseInt(data.isolate_day) : 10,
     data.connection_type || 'pppoe',
     data.static_ip || '',
     data.mac_address || '',
     data.hotspot_username || '',
     data.hotspot_profile || '',
-    data.hotspot_binding_id || ''
+    data.hotspot_binding_id || '',
+    commercial.areaId,
+    commercial.customerType,
+    commercial.billingType,
+    commercial.billingStartedAt,
+    commercial.onuName,
+    commercial.deviceSerialNumber,
+    commercial.salesId,
+    commercial.incentiveMode,
+    commercial.incentiveValue,
+    commercial.dhcpServer,
+    isSurvey ? 'not_applicable' : 'pending'
   );
+  if (data.registration_key) db.prepare('UPDATE customers SET registration_key=? WHERE id=?').run(data.registration_key, result.lastInsertRowid);
+  if (data.installer_technician_id) db.prepare('UPDATE customers SET installer_technician_id=?, installer_name=? WHERE id=?').run(data.installer_technician_id, data.installer_name, result.lastInsertRowid);
+  if (String(data.location_confirmed || '') === '1') {
+    const location = require('./customerRegistrationService').validateLocation(data);
+    db.prepare(`UPDATE customers SET location_landmark=?, location_source=?, location_accuracy_m=?, location_confirmed_at=CURRENT_TIMESTAMP WHERE id=?`).run(location.location_landmark, location.location_source, location.location_accuracy_m, result.lastInsertRowid);
+  }
+  salesIncentiveSvc.syncCustomer(result.lastInsertRowid);
+  networkSyncQueueSvc.enqueue(result.lastInsertRowid);
+  return result;
+  }).immediate();
 }
 
 function updateCustomer(id, data) {
   ensureMissingCustomerCodes();
   ensureHotspotBindingSchema();
-  const current = db.prepare('SELECT nik, npwp, house_photo_url, ktp_photo_url, discount_enabled, discount_amount, speed_boost_profile, speed_boost_until, speed_boost_started_at, speed_boost_note, isolate_day FROM customers WHERE id=?').get(id) || {};
+  const current = db.prepare('SELECT * FROM customers WHERE id=?').get(id) || {};
+  const changesBoostIdentity = ['package_id','router_id','pppoe_username','connection_type'].some(key =>
+    Object.prototype.hasOwnProperty.call(data,key) && String(data[key] ?? '') !== String(current[key] ?? ''));
+  if (changesBoostIdentity && db.prepare("SELECT 1 FROM sqlite_master WHERE name='customer_speed_boost_orders'").get()
+      && db.prepare("SELECT 1 FROM customer_speed_boost_orders WHERE customer_id=? AND status IN ('paid','provisioning','verifying','active','restoring')").get(id)) {
+    throw new Error('Masih ada Speed Boost berbayar. Tunggu pemulihan boost sebelum mengubah paket atau identitas jaringan.');
+  }
   const prev = db.prepare('SELECT package_id, discount_enabled, discount_amount FROM customers WHERE id=?').get(id);
   const newPkgId = data.package_id ? parseInt(data.package_id, 10) : null;
   const pkgChanged = prev && Number(prev.package_id || 0) !== Number(newPkgId || 0);
@@ -495,10 +788,13 @@ function updateCustomer(id, data) {
   const nextDueDay = data.isolate_day !== undefined
     ? normalizeBillingAnchorDay(data.isolate_day, 10)
     : previousDueDay;
+  const commercial = customerCommercialSvc.normalizeCommercialPayload(data, current);
+  customerCommercialSvc.assertReferences(commercial);
+  const isSurvey = commercial.customerType === 'survey';
 
   const persistCustomer = db.transaction(() => {
     const result = db.prepare(`
-      UPDATE customers SET name=?, phone=?, email=?, address=?, nik=?, npwp=?, house_photo_url=?, ktp_photo_url=?, package_id=?, router_id=?, olt_id=?, odp_id=?, pon_port=?, lat=?, lng=?, genieacs_tag=?, pppoe_username=?, normal_pppoe_profile=?, isolir_profile=?, status=?, install_date=?, discount_enabled=?, discount_amount=?, speed_boost_profile=?, speed_boost_until=?, speed_boost_started_at=?, speed_boost_note=?, notes=?, auto_isolate=?, isolate_day=?, cable_path=?, connection_type=?, static_ip=?, mac_address=?, hotspot_username=?, hotspot_profile=?, hotspot_binding_id=?
+      UPDATE customers SET name=?, phone=?, email=?, address=?, nik=?, npwp=?, house_photo_url=?, ktp_photo_url=?, package_id=?, router_id=?, olt_id=?, odp_id=?, pon_port=?, lat=?, lng=?, genieacs_tag=?, pppoe_username=?, normal_pppoe_profile=?, isolir_profile=?, status=?, install_date=?, discount_enabled=?, discount_amount=?, speed_boost_profile=?, speed_boost_until=?, speed_boost_started_at=?, speed_boost_note=?, notes=?, auto_isolate=?, isolate_day=?, cable_path=?, connection_type=?, static_ip=?, mac_address=?, hotspot_username=?, hotspot_profile=?, hotspot_binding_id=?, area_id=?, customer_type=?, billing_type=?, billing_started_at=?, onu_name=?, device_serial_number=?, sales_id=?, incentive_mode=?, incentive_value=?, dhcp_server=?, network_sync_status=?
       WHERE id=?
     `).run(
       data.name, normalizedPhone || '', data.email || '', data.address || '',
@@ -516,7 +812,7 @@ function updateCustomer(id, data) {
       data.genieacs_tag || '', data.pppoe_username || '',
       data.normal_pppoe_profile || '',
       data.isolir_profile || 'BEATISOLIR',
-      data.status || 'active',
+      isSurvey ? 'inactive' : (data.status || current.status || 'active'),
       data.install_date || null,
       discount.discountEnabled,
       discount.discountAmount,
@@ -525,7 +821,7 @@ function updateCustomer(id, data) {
       speedBoost.startedAt || null,
       speedBoost.note,
       data.notes || '',
-      data.auto_isolate !== undefined ? parseInt(data.auto_isolate) : 1,
+      isSurvey ? 0 : (data.auto_isolate !== undefined ? parseInt(data.auto_isolate) : Number(current.auto_isolate ?? 1)),
       nextDueDay,
       data.cable_path || null,
       data.connection_type || 'pppoe',
@@ -533,7 +829,18 @@ function updateCustomer(id, data) {
       data.mac_address || '',
       data.hotspot_username || '',
       data.hotspot_profile || '',
-      data.hotspot_binding_id || '',
+      data.hotspot_binding_id !== undefined ? (data.hotspot_binding_id || '') : (current.hotspot_binding_id || ''),
+      commercial.areaId,
+      commercial.customerType,
+      commercial.billingType,
+      commercial.billingStartedAt,
+      commercial.onuName,
+      commercial.deviceSerialNumber,
+      commercial.salesId,
+      commercial.incentiveMode,
+      commercial.incentiveValue,
+      commercial.dhcpServer,
+      isSurvey ? 'not_applicable' : (current.network_sync_status || 'pending'),
       id
     );
 
@@ -541,10 +848,17 @@ function updateCustomer(id, data) {
       db.prepare('UPDATE customers SET promo_cycles_used = 0 WHERE id=?').run(id);
     }
 
+    if ((data.lat !== undefined && String(data.lat || '') !== String(current.lat || ''))
+        || (data.lng !== undefined && String(data.lng || '') !== String(current.lng || ''))) {
+      db.prepare("UPDATE customers SET location_source='manual', location_accuracy_m=NULL, location_confirmed_at=NULL WHERE id=?").run(id);
+    }
+    require('./prepaidPackageService').transition(id,current);
     result.dueDayChanged = nextDueDay !== previousDueDay;
     result.invoiceDueDatesUpdated = result.dueDayChanged
       ? syncUnpaidInvoiceDueDaySnapshots(id, nextDueDay)
       : 0;
+    salesIncentiveSvc.syncCustomer(id);
+    networkSyncQueueSvc.enqueue(id);
     return result;
   });
 
@@ -555,16 +869,24 @@ function updateCustomerCablePath(id, path) {
   return db.prepare('UPDATE customers SET cable_path = ? WHERE id = ?').run(path, id);
 }
 
+function updateCustomerGenieAcsTag(id, tag) {
+  const customerId = Number(id || 0);
+  if (!Number.isFinite(customerId) || customerId <= 0) throw new Error('ID pelanggan tidak valid');
+  const normalizedTag = String(tag || '').trim();
+  return db.prepare('UPDATE customers SET genieacs_tag = ? WHERE id = ?').run(normalizedTag, customerId);
+}
+
 function updateCustomerMapLocation(id, lat, lng, options = {}) {
   const customerId = Number(id);
   const latitude = Number(lat);
   const longitude = Number(lng);
   if (!Number.isFinite(customerId) || customerId <= 0) throw new Error('ID pelanggan tidak valid');
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error('Koordinat pelanggan tidak valid');
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) throw new Error('Koordinat pelanggan tidak valid');
   const clearCablePath = options.clearCablePath !== false;
   return db.prepare(`
     UPDATE customers
-    SET lat = ?, lng = ?, cable_path = CASE WHEN ? = 1 THEN NULL ELSE cable_path END
+    SET lat = ?, lng = ?, cable_path = CASE WHEN ? = 1 THEN NULL ELSE cable_path END,
+        location_source='manual', location_accuracy_m=NULL, location_confirmed_at=CURRENT_TIMESTAMP
     WHERE id = ?
   `).run(latitude.toFixed(6), longitude.toFixed(6), clearCablePath ? 1 : 0, customerId);
 }
@@ -615,16 +937,21 @@ function markPortalNotificationsSeen(customerId, seenAt = null) {
   const id = Number(customerId);
   if (!Number.isFinite(id) || id <= 0) throw new Error('ID pelanggan tidak valid');
   const ts = seenAt || new Date().toISOString();
-  return db.prepare('UPDATE customers SET portal_notifications_seen_at = ? WHERE id = ?').run(ts, id);
+  const result = customerMessageSvc.markAllMessagesRead(id);
+  db.prepare('UPDATE customers SET portal_notifications_seen_at = ? WHERE id = ?').run(ts, id);
+  return result;
+}
+
+function markPortalNotificationRead(customerId, notificationId) {
+  ensurePortalNotificationsSchema();
+  return customerMessageSvc.markMessageRead(customerId, notificationId);
 }
 
 function pruneOldPortalNotifications(retentionDays = 30) {
   ensurePortalNotificationsSchema();
   const days = Math.max(1, Math.min(Number(retentionDays || 30) || 30, 365));
-  return db.prepare(`
-    DELETE FROM customer_portal_notifications
-    WHERE datetime(created_at) < datetime('now', ?)
-  `).run(`-${days} days`);
+  const result = customerMessageSvc.pruneMessages(days, 90);
+  return { changes: Number(result.customer || 0), adminChanges: Number(result.admin || 0) };
 }
 
 function getPortalNotifications(customerId, limit = 20) {
@@ -632,13 +959,7 @@ function getPortalNotifications(customerId, limit = 20) {
   const id = Number(customerId);
   if (!Number.isFinite(id) || id <= 0) return [];
   const safeLimit = Math.max(1, Math.min(parseInt(limit, 10) || 20, 100));
-  return db.prepare(`
-    SELECT id, customer_id, kind, tab, title, body, payload_json, created_at
-    FROM customer_portal_notifications
-    WHERE customer_id = ?
-    ORDER BY datetime(created_at) DESC, id DESC
-    LIMIT ${safeLimit}
-  `).all(id);
+  return customerMessageSvc.listCustomerMessages(id, { limit: safeLimit }).items;
 }
 
 function deletePortalNotification(customerId, notificationId) {
@@ -647,10 +968,7 @@ function deletePortalNotification(customerId, notificationId) {
   const nid = Number(notificationId);
   if (!Number.isFinite(cid) || cid <= 0) throw new Error('ID pelanggan tidak valid');
   if (!Number.isFinite(nid) || nid <= 0) throw new Error('ID pesan tidak valid');
-  return db.prepare(`
-    DELETE FROM customer_portal_notifications
-    WHERE id = ? AND customer_id = ?
-  `).run(nid, cid);
+  return customerMessageSvc.deleteCustomerMessage(cid, nid);
 }
 
 function addPortalNotification(customerId, data = {}, options = {}) {
@@ -660,7 +978,8 @@ function addPortalNotification(customerId, data = {}, options = {}) {
   const kind = String(data.kind || 'system').trim() || 'system';
   const tab = String(data.tab || 'home').trim() || 'home';
   const title = String(data.title || '').trim();
-  const body = String(data.body || '').trim();
+  const customer = db.prepare('SELECT id, name, customer_code, phone FROM customers WHERE id=?').get(id) || {};
+  const body = ensureCustomerIdLine(data.body, customerMessageCode(customer));
   if (!title) return null;
 
   const dedupeWindowMs = Math.max(0, Number(options.dedupeWindowMs || 0) || 0);
@@ -680,16 +999,43 @@ function addPortalNotification(customerId, data = {}, options = {}) {
     }
   }
 
-  const payloadJson = data.payload == null ? null : JSON.stringify(data.payload);
+  const payloadData = data.payload && typeof data.payload === 'object' ? data.payload : {};
+  let messageLog = customerMessageSvc.getMessageLog(
+    data.messageLogId || data.message_log_id || options.messageLogId || payloadData.messageLogId
+  );
+  if (!messageLog) {
+    messageLog = customerMessageSvc.createMessageLog({
+      sourceKey: options.sourceKey || payloadData.sourceKey || '',
+      sourceType: options.sourceType || payloadData.source || 'portal',
+      sourceId: options.sourceId || payloadData.invoiceId || payloadData.ticketId || payloadData.requestId || '',
+      kind,
+      title,
+      body,
+      targetLabel: customer.name || customer.customer_code || `Pelanggan #${id}`,
+      targetCount: 1,
+      actionTab: tab,
+      imageUrl: payloadData.image_url || payloadData.imageUrl || payloadData.image || '',
+      createdBy: options.createdBy || payloadData.sender_name || payloadData.senderName || 'Sistem'
+    });
+  }
+  const messageLogId = Number(messageLog?.id || 0) || null;
+  const payloadJson = JSON.stringify({
+    ...payloadData,
+    ...(messageLogId ? { messageLogId } : {})
+  });
   const result = db.prepare(`
-    INSERT INTO customer_portal_notifications (customer_id, kind, tab, title, body, payload_json)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(id, kind, tab, title, body, payloadJson);
+    INSERT INTO customer_portal_notifications (
+      customer_id, message_log_id, kind, tab, title, body, payload_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(id, messageLogId, kind, tab, title, body, payloadJson);
   const row = db.prepare(`
-    SELECT id, customer_id, kind, tab, title, body, payload_json, created_at
+    SELECT id, customer_id, message_log_id, kind, tab, title, body, payload_json,
+           created_at, read_at, deleted_at, withdrawn_at
     FROM customer_portal_notifications
     WHERE id = ?
   `).get(result.lastInsertRowid);
+
+  if (messageLogId) customerMessageSvc.recordInboxStored(messageLogId, 1);
 
   if (row?.id && options.push === true) {
     try {
@@ -702,18 +1048,22 @@ function addPortalNotification(customerId, data = {}, options = {}) {
         notificationQueue.enqueuePushExternalIds([`customer-${id}`], {
           title,
           message: body || title,
-          targetUrl: `/customer/dashboard#${targetTab}`,
+          targetUrl: `/customer/dashboard#inbox/message/${Number(row.id || 0)}`,
           data: {
+            ...payloadData,
             kind,
             source: 'portal-notification',
             notificationId: Number(row.id || 0) || null,
-            customerId: id,
-            ...(data.payload && typeof data.payload === 'object' ? data.payload : {})
+            messageLogId,
+            actionTab: targetTab,
+            customerId: id
           },
           timeoutMs: Number(options.pushTimeoutMs || 7000)
         }, {
           dedupeKey: `portal-push:${row.id}`,
-          priority: kind === 'payment' || kind === 'isolation' ? 9 : 6
+          priority: kind === 'payment' || kind === 'isolation' ? 9 : 6,
+          messageLogId,
+          recipientCount: 1
         });
       }
     } catch (error) {
@@ -1018,7 +1368,7 @@ function findCustomerByAny(val) {
   if (!val) return null;
   const cleanVal = val.toString().trim();
 
-  const byCode = db.prepare('SELECT id FROM customers WHERE UPPER(customer_code) = UPPER(?)').get(cleanVal);
+  const byCode = findCustomerIdByCode(cleanVal);
   if (byCode) return getCustomerById(byCode.id);
   
   // 1. Try Phone (Priority for Login)
@@ -1058,6 +1408,62 @@ function findCustomerByAny(val) {
   return null;
 }
 
+// Login portal harus menolak identitas yang menunjuk ke lebih dari satu akun.
+// Urutan pencarian sengaja sama dengan findCustomerByAny agar ID pelanggan
+// yang unik tetap menjadi jalan masuk ketika nomor WhatsApp dipakai bersama.
+function findCustomerLoginMatches(val) {
+  ensureMissingCustomerCodes();
+  if (!val) return [];
+  const cleanVal = String(val).trim();
+  if (!cleanVal) return [];
+
+  const hydrate = (rows) => rows
+    .map((row) => getCustomerById(row.id))
+    .filter(Boolean);
+
+  const byCode = findCustomerIdByCode(cleanVal);
+  if (byCode) return hydrate([byCode]);
+
+  const normalizedPhone = normalizePhoneDigits(cleanVal);
+  const rawPhoneDigits = cleanVal.replace(/\D/g, '');
+  const phoneCandidates = Array.from(new Set([
+    normalizedPhone,
+    rawPhoneDigits,
+    normalizedPhone ? normalizedPhone.slice(-12) : '',
+    normalizedPhone ? normalizedPhone.slice(-11) : '',
+    normalizedPhone ? normalizedPhone.slice(-10) : '',
+    normalizedPhone ? normalizedPhone.slice(-9) : ''
+  ].filter(Boolean)));
+
+  for (const candidate of phoneCandidates) {
+    const exactPhone = db.prepare(`
+      SELECT id FROM customers WHERE phone = ? ORDER BY id ASC
+    `).all(candidate);
+    if (exactPhone.length) return hydrate(exactPhone);
+  }
+
+  for (const candidate of phoneCandidates) {
+    const suffixPhone = db.prepare(`
+      SELECT id FROM customers WHERE phone LIKE ? ORDER BY id ASC
+    `).all(`%${candidate}`);
+    if (suffixPhone.length) return hydrate(suffixPhone);
+  }
+
+  const byNetworkIdentity = db.prepare(`
+    SELECT id FROM customers
+    WHERE genieacs_tag = ? OR pppoe_username = ?
+    ORDER BY id ASC
+  `).all(cleanVal, cleanVal);
+  if (byNetworkIdentity.length) return hydrate(byNetworkIdentity);
+
+  if (/^\d+$/.test(cleanVal) && cleanVal.length < 8) {
+    const customer = getCustomerById(parseInt(cleanVal, 10));
+    return customer ? [customer] : [];
+  }
+
+  return [];
+}
+
 function findCustomerByPublicBillingLookup(val) {
   ensureMissingCustomerCodes();
   ensureHotspotBindingSchema();
@@ -1065,7 +1471,7 @@ function findCustomerByPublicBillingLookup(val) {
   const raw = String(val || '').trim();
   if (!raw) return null;
 
-  const byCode = db.prepare('SELECT id FROM customers WHERE UPPER(customer_code) = UPPER(?)').get(raw);
+  const byCode = findCustomerIdByCode(raw);
   if (byCode) return getCustomerById(byCode.id);
 
   const normalizedPhone = normalizePhoneDigits(raw);
@@ -1081,17 +1487,6 @@ function findCustomerByPublicBillingLookup(val) {
     const phoneMatch = db.prepare('SELECT id FROM customers WHERE phone = ?').get(candidate);
     if (phoneMatch) return getCustomerById(phoneMatch.id);
   }
-
-  const exact = db.prepare(`
-    SELECT id
-    FROM customers
-    WHERE genieacs_tag = ?
-       OR pppoe_username = ?
-       OR hotspot_username = ?
-       OR static_ip = ?
-       OR mac_address = ?
-  `).get(raw, raw, raw, raw, raw);
-  if (exact) return getCustomerById(exact.id);
 
   if (/^\d+$/.test(raw) && raw.length < 8) {
     const byId = getCustomerById(Number(raw));
@@ -1129,24 +1524,103 @@ function clearSpeedBoost(customerId) {
   `).run(id);
 }
 
+function normalizeIsolationHoldMode(value) {
+  const mode = String(value || '').trim().toLowerCase();
+  return ['grace', 'manual', 'normal'].includes(mode) ? mode : 'grace';
+}
+
+function getWibDateValue(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(date).reduce((result, part) => {
+    result[part.type] = part.value;
+    return result;
+  }, {});
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function createIsolationHoldFromInput(input = {}, { createdBy = 'Admin', now = new Date() } = {}) {
+  const mode = normalizeIsolationHoldMode(input.mode || input.isolation_hold_mode);
+  if (mode === 'normal') return null;
+
+  const reason = String(input.reason || input.isolation_hold_reason || 'Kelonggaran pembayaran')
+    .trim().slice(0, 240) || 'Kelonggaran pembayaran';
+  const base = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(base.getTime())) throw new Error('Waktu sistem tidak valid.');
+
+  let until = null;
+  if (mode === 'grace') {
+    const defaultDate = new Date(base.getTime() + (3 * 24 * 60 * 60 * 1000));
+    const dateValue = String(input.hold_until || input.isolation_hold_until || getWibDateValue(defaultDate)).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) {
+      throw new Error('Tanggal batas kelonggaran tidak valid.');
+    }
+    const parsed = new Date(`${dateValue}T23:59:59.999+07:00`);
+    if (Number.isNaN(parsed.getTime()) || parsed <= base) {
+      throw new Error('Batas kelonggaran harus setelah waktu sekarang.');
+    }
+    if (parsed.getTime() > base.getTime() + (32 * 24 * 60 * 60 * 1000)) {
+      throw new Error('Kelonggaran maksimal 31 hari.');
+    }
+    until = parsed.toISOString();
+  }
+
+  return {
+    mode,
+    until,
+    reason,
+    createdAt: base.toISOString(),
+    createdBy: String(createdBy || 'Admin').trim().slice(0, 120) || 'Admin'
+  };
+}
+
+function getIsolationHoldState(customer, now = new Date()) {
+  const mode = String(customer?.isolation_hold_mode || '').trim().toLowerCase();
+  if (mode === 'manual') return { active: true, expired: false, mode, until: null };
+  if (mode !== 'grace') return { active: false, expired: false, mode: '', until: null };
+  const until = new Date(customer?.isolation_hold_until || '');
+  if (Number.isNaN(until.getTime())) return { active: false, expired: true, mode, until: null };
+  const reference = now instanceof Date ? now : new Date(now);
+  const active = until.getTime() > reference.getTime();
+  return { active, expired: !active, mode, until };
+}
+
+function setIsolationHold(customerId, hold) {
+  if (!hold) return clearIsolationHold(customerId);
+  return db.prepare(`
+    UPDATE customers
+    SET isolation_hold_mode = ?, isolation_hold_until = ?, isolation_hold_reason = ?,
+        isolation_hold_created_at = ?, isolation_hold_created_by = ?
+    WHERE id = ?
+  `).run(hold.mode, hold.until || null, hold.reason || '', hold.createdAt || new Date().toISOString(), hold.createdBy || '', customerId);
+}
+
+function clearIsolationHold(customerId) {
+  return db.prepare(`
+    UPDATE customers
+    SET isolation_hold_mode = '', isolation_hold_until = NULL, isolation_hold_reason = '',
+        isolation_hold_created_at = NULL, isolation_hold_created_by = ''
+    WHERE id = ?
+  `).run(customerId);
+}
+
 async function suspendCustomer(id) {
   const customer = getCustomerById(id);
   if (!customer) throw new Error('Pelanggan tidak ditemukan');
   
-  updateCustomer(id, { ...customer, status: 'suspended' });
   const mikrotikSvc = require('./mikrotikService');
 
   if (networkIntegration.isRadiusCustomer(customer)) {
-    await runCustomerNetworkSync(
+    await runRequiredCustomerNetworkSync(
       `Sinkron isolir FreeRADIUS pelanggan ${customer.id}`,
       () => networkIntegration.syncRadiusCustomer({ ...customer, status: 'suspended' }, 'suspend')
     );
   } else if (customer.connection_type === 'hotspot_binding') {
-    await runCustomerNetworkSync(`Sinkron isolir hotspot pelanggan ${customer.id}`, () => mikrotikSvc.setHotspotBindingCustomerAccess(customer, false));
+    await runRequiredCustomerNetworkSync(`Sinkron isolir hotspot pelanggan ${customer.id}`, () => mikrotikSvc.setHotspotBindingCustomerAccess(customer, false));
   } else if (customer.connection_type === 'static' && customer.static_ip) {
     const pkg = getPackageById(customer.package_id);
     const limit = pkg ? `${Math.round(pkg.speed_up/1000)}M/${Math.round(pkg.speed_down/1000)}M` : '5M/5M';
-    await runCustomerNetworkSync(`Sinkron isolir IP statis pelanggan ${customer.id}`, () => mikrotikSvc.manageStaticIp({
+    await runRequiredCustomerNetworkSync(`Sinkron isolir IP statis pelanggan ${customer.id}`, () => mikrotikSvc.manageStaticIp({
       ip: customer.static_ip,
       name: customer.name,
       limit: limit,
@@ -1154,19 +1628,41 @@ async function suspendCustomer(id) {
     }, customer.router_id));
   } else if (customer.pppoe_username) {
     const isolirProfile = customer.isolir_profile || 'BEATISOLIR';
-    await runCustomerNetworkSync(`Sinkron isolir PPPoE pelanggan ${customer.id}`, () => mikrotikSvc.setPppoeProfile(customer.pppoe_username, isolirProfile, customer.router_id));
     if (customer.router_id) {
       try {
         await withOperationalTimeout(
           mikrotikSvc.ensurePppProfileIsolirAddressListHook(isolirProfile, customer.router_id),
-          9000,
-          `Hook profil isolir ${isolirProfile}`
+          12000,
+          `Address-list profil isolir ${isolirProfile}`
         );
       } catch (e) {
-        logger.warn(`[suspendCustomer] Hook profil isolir "${isolirProfile}" di router ${customer.router_id}: ${e.message}`);
+        logger.warn(`[suspendCustomer] Address-list profil isolir "${isolirProfile}" di router ${customer.router_id}: ${e.message}`);
       }
     }
+    let previousProfile = '';
+    let normalProfileExists = false;
+    await runRequiredCustomerNetworkSync(
+      `Sinkron isolir PPPoE pelanggan ${customer.id}`,
+      async () => {
+        const result = await mikrotikSvc.setPppoeProfile(customer.pppoe_username, isolirProfile, customer.router_id, {
+          forceKick: true, capturePreviousProfile: true, normalProfile: customer.normal_pppoe_profile
+        });
+        previousProfile = String(result?.previousProfile || '').trim();
+        normalProfileExists = result?.normalProfileExists === true;
+        return result;
+      }
+    );
+    // Simpan profil yang benar-benar dipakai router sebelum isolir. Nama profil
+    // paket billing dapat berbeda antar-router; profil boost bukan profil normal.
+    if (!normalProfileExists && previousProfile && previousProfile !== isolirProfile
+        && previousProfile !== String(customer.speed_boost_profile || '').trim()) {
+      customer.normal_pppoe_profile = previousProfile;
+    }
   }
+  // Billing mengikuti hasil jaringan. Jika dependensi gagal, status lama dipertahankan
+  // agar pelanggan tidak terlihat terisolir padahal akses router belum berubah.
+  updateCustomer(id, { ...customer, status: 'suspended' });
+  clearIsolationHold(id);
   addPortalNotification(id, {
     kind: 'suspension',
     tab: 'billing',
@@ -1176,24 +1672,26 @@ async function suspendCustomer(id) {
   return true;
 }
 
-async function activateCustomer(id) {
+async function activateCustomer(id, options = {}) {
   const customer = getCustomerById(id);
   if (!customer) throw new Error('Pelanggan tidak ditemukan');
-  
-  updateCustomer(id, { ...customer, status: 'active' });
+
+  const isolationHold = Object.prototype.hasOwnProperty.call(options, 'isolationHold')
+    ? options.isolationHold
+    : null;
   const mikrotikSvc = require('./mikrotikService');
 
   if (networkIntegration.isRadiusCustomer(customer)) {
-    await runCustomerNetworkSync(
+    await runRequiredCustomerNetworkSync(
       `Sinkron aktif FreeRADIUS pelanggan ${customer.id}`,
       () => networkIntegration.syncRadiusCustomer({ ...customer, status: 'active' }, 'activate')
     );
   } else if (customer.connection_type === 'hotspot_binding') {
-    await runCustomerNetworkSync(`Sinkron aktif hotspot pelanggan ${customer.id}`, () => mikrotikSvc.setHotspotBindingCustomerAccess(customer, true));
+    await runRequiredCustomerNetworkSync(`Sinkron aktif hotspot pelanggan ${customer.id}`, () => mikrotikSvc.setHotspotBindingCustomerAccess(customer, true));
   } else if (customer.connection_type === 'static' && customer.static_ip) {
     const pkg = getPackageById(customer.package_id);
     const limit = pkg ? `${Math.round(pkg.speed_up/1000)}M/${Math.round(pkg.speed_down/1000)}M` : '5M/5M';
-    await runCustomerNetworkSync(`Sinkron aktif IP statis pelanggan ${customer.id}`, () => mikrotikSvc.manageStaticIp({
+    await runRequiredCustomerNetworkSync(`Sinkron aktif IP statis pelanggan ${customer.id}`, () => mikrotikSvc.manageStaticIp({
       ip: customer.static_ip,
       name: customer.name,
       limit: limit,
@@ -1201,9 +1699,23 @@ async function activateCustomer(id) {
     }, customer.router_id));
   } else if (customer.pppoe_username) {
     const pkg = getPackageById(customer.package_id);
-    const targetProfile = customer.normal_pppoe_profile || (pkg ? (pkg.pppoe_profile || pkg.name) : 'default');
-    await runCustomerNetworkSync(`Sinkron aktif PPPoE pelanggan ${customer.id}`, () => mikrotikSvc.setPppoeProfile(customer.pppoe_username, targetProfile, customer.router_id, { forceKick: true }));
+    const boostActive = customer.speed_boost_profile && Date.parse(customer.speed_boost_until) > Date.now();
+    const targetProfile = boostActive ? customer.speed_boost_profile : (customer.normal_pppoe_profile || (pkg ? (pkg.pppoe_profile || pkg.name) : 'default'));
+    const recovering = ['suspended', 'inactive', 'isolir', 'isolated', 'nonaktif', 'nonactive'].includes(String(customer.status || '').trim().toLowerCase());
+    const commentDay = recovering ? Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta', day: 'numeric' }).format(new Date())) : customer.isolate_day;
+    await runRequiredCustomerNetworkSync(`Sinkron aktif PPPoE pelanggan ${customer.id}`, () => mikrotikSvc.setPppoeProfile(customer.pppoe_username, targetProfile, customer.router_id, { forceKick: true, comment: formatPppoeComment({ ...customer, isolate_day: commentDay }) }));
   }
+
+  // Status billing baru boleh aktif setelah perubahan akses jaringan berhasil.
+  // Jika router/RADIUS gagal, pelanggan tetap berstatus sebelumnya dan aman untuk di-retry.
+  db.transaction(() => {
+    const current = db.prepare('SELECT * FROM customers WHERE id=?').get(id);
+    const recovering = ['suspended', 'inactive', 'isolir', 'isolated', 'nonaktif', 'nonactive'].includes(String(current.status || '').trim().toLowerCase());
+    const reopenDay = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta', day: 'numeric' }).format(new Date()));
+    updateCustomer(id, { ...current, status: 'active', isolate_day: recovering && current.customer_type !== 'survey' ? reopenDay : current.isolate_day });
+    setIsolationHold(id, isolationHold);
+    require('./prepaidPackageService').activated(id,recovering);
+  })();
 
   if (customer.phone) {
     const groupLink = String(getSetting('whatsapp_group_invite_link', '') || '').trim();
@@ -1211,8 +1723,9 @@ async function activateCustomer(id) {
       getSetting('whatsapp_reactivation_message', defaultReactivationWhatsappTemplate(getSetting('company_header', 'ISP'))) ||
       defaultReactivationWhatsappTemplate(getSetting('company_header', 'ISP'))
     ).trim();
-    const message = fillWhatsappTemplate(template, {
+    const normalMessage = fillWhatsappTemplate(template, {
       nama: customer.name || 'Pelanggan',
+      id_pelanggan: require('./publicLinkService').customerMessageCode(customer),
       paket: customer.package_name || '-',
       link: buildCustomerCheckBillingLink(customer),
       portal_link: buildCustomerPortalLoginLink(),
@@ -1221,8 +1734,20 @@ async function activateCustomer(id) {
       group_line: groupLink ? `Grup pelanggan: ${groupLink}` : '',
       company: getSetting('company_header', 'ISP')
     });
+    const holdUntilLabel = isolationHold?.until
+      ? new Date(isolationHold.until).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'long', year: 'numeric' })
+      : '';
+    const message = isolationHold
+      ? [
+          `Halo ${customer.name || 'Pelanggan'}, layanan internet Anda telah dibuka sementara oleh admin.`,
+          `ID Pelanggan: ${customerMessageCode(customer)}`,
+          isolationHold.mode === 'grace' ? `Batas kelonggaran: ${holdUntilLabel}.` : 'Layanan akan tetap terbuka sampai ada tindak lanjut admin.',
+          'Tagihan yang belum lunas tetap tercatat. Mohon selesaikan pembayaran sesuai kesepakatan.',
+          `Cek tagihan: ${buildCustomerCheckBillingLink(customer)}`
+        ].join('\n')
+      : normalMessage;
     withOperationalTimeout(
-      trySendLifecycleWhatsapp(customer.phone, message, 'reactivation'),
+      trySendLifecycleWhatsapp(customer.phone, message, isolationHold ? 'temporary_reactivation' : 'reactivation'),
       12000,
       `WhatsApp reaktivasi pelanggan ${customer.id}`
     ).catch((error) => {
@@ -1231,18 +1756,24 @@ async function activateCustomer(id) {
   }
   addPortalNotification(id, {
     kind: 'reactivation',
-    tab: 'home',
-    title: 'Layanan aktif kembali',
-    body: 'Pembayaran atau aktivasi Anda sudah kami terima. Internet bisa dipakai kembali seperti biasa.'
+    tab: isolationHold ? 'billing' : 'home',
+    title: isolationHold ? 'Layanan dibuka sementara' : 'Layanan aktif kembali',
+    body: isolationHold
+      ? (isolationHold.mode === 'grace'
+          ? `Admin memberi kelonggaran sampai ${new Date(isolationHold.until).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'long', year: 'numeric' })}. Tagihan tetap perlu diselesaikan.`
+          : 'Layanan dibuka sementara oleh admin. Tagihan yang belum lunas tetap tercatat.')
+      : 'Pembayaran atau aktivasi Anda sudah kami terima. Internet bisa dipakai kembali seperti biasa.'
   }, { dedupeWindowMs: 6 * 60 * 60 * 1000 });
   return true;
 }
 
 module.exports = {
-  getAllCustomers, getCustomerById, createCustomer, updateCustomer, deleteCustomer, getCustomerStats,
+  reserveRegistrationIdentity, formatPppoeComment, preservePppoeCommentNotes, findCustomerIdByCode,
+  getAllCustomers, getCustomersPage, getCustomerServiceCounts, getCustomerById, createCustomer, updateCustomer, deleteCustomer, getCustomerStats,
   getAllPackages, getPortalPackages, getPackageById, createPackage, updatePackage, deletePackage, applyCustomerPackageChange, applyPortalPackageChange,
-  suspendCustomer, activateCustomer, findCustomerByAny, findCustomerByPublicBillingLookup, updateCustomerCablePath, updateCustomerMapLocation, updateCustomerOdpLink,
+  suspendCustomer, activateCustomer, findCustomerByAny, findCustomerLoginMatches, findCustomerByPublicBillingLookup, updateCustomerCablePath, updateCustomerGenieAcsTag, updateCustomerMapLocation, updateCustomerOdpLink,
+  normalizeIsolationHoldMode, createIsolationHoldFromInput, getIsolationHoldState, setIsolationHold, clearIsolationHold,
   updateCustomerWifiPasswordState,
-  resetPromoCyclesUsed, markPortalNotificationsSeen, pruneOldPortalNotifications, getPortalNotifications, deletePortalNotification, addPortalNotification, addPortalNotificationsBulk,
+  resetPromoCyclesUsed, markPortalNotificationsSeen, markPortalNotificationRead, pruneOldPortalNotifications, getPortalNotifications, deletePortalNotification, addPortalNotification, addPortalNotificationsBulk,
   getCustomerSearchSuggestions, getExpiredSpeedBoostCustomers, clearSpeedBoost
 };

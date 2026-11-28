@@ -1,0 +1,7 @@
+<% if (c.service_health) { const h = c.service_health; %>
+<div class="customer-service-health">
+  <span>Koneksi: <strong><%= h.connection %></strong></span>
+  <span>Router: <strong><%= h.router %></strong></span>
+  <% if(h.issues.length) { %><span class="text-warning" title="<%= h.message %>"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> <%= h.issues.includes('router_mismatch') ? 'Periksa pemetaan' : h.issues.includes('active_isolated') || h.issues.includes('suspended_active') ? h.access : h.issues.includes('paid_isolated') ? 'Lunas, layanan belum pulih' : 'Sinkronisasi gagal' %></span><% } %>
+</div>
+<% } %>

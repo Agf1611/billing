@@ -2,102 +2,51 @@
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <%- include('partials/theme_init') %>
-  <title><%= title %> | <%= company %></title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="/css/admin.css">
+  <%- include('partials/theme_init') %><title>Tiket #<%= ticket.id %> | <%= company %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"><link rel="stylesheet" href="/css/admin.css">
   <style>
-    .ticket-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
-    .chat-thread{display:grid;gap:10px;max-height:calc(100vh - 330px);min-height:320px;overflow:auto;padding:14px;background:var(--bg);border:1px solid var(--border);border-radius:18px}
-    .chat-bubble{max-width:min(78%,640px);display:grid;gap:6px;padding:11px 12px;border-radius:16px;border:1px solid var(--border);background:var(--bg2);box-shadow:0 10px 22px rgba(18,47,102,.06)}
-    .chat-bubble.admin{justify-self:end;background:rgba(7,61,204,.08);border-color:rgba(7,61,204,.16)}
-    .chat-bubble.system{justify-self:center;max-width:90%;text-align:center;background:rgba(245,158,11,.10);border-color:rgba(245,158,11,.22)}
-    .chat-meta{display:flex;gap:8px;align-items:center;justify-content:space-between;color:var(--muted);font-size:10.5px;font-weight:800}
-    .chat-message{white-space:pre-wrap;font-size:13px;line-height:1.5;color:var(--text)}
-    .chat-image{display:block;width:min(260px,100%);max-height:260px;object-fit:cover;border-radius:14px;border:1px solid var(--border);background:#fff}
-    .ticket-side{display:grid;gap:12px}
-    .ticket-side-row{padding:10px 12px;border-radius:14px;background:var(--bg);border:1px solid var(--border)}
-    .ticket-side-row small{display:block;color:var(--muted);font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
-    .reply-form{display:grid;gap:10px;margin-top:12px}
-    .reply-form textarea{min-height:98px}
-    @media(max-width:900px){.ticket-detail-grid{grid-template-columns:1fr}.chat-thread{max-height:none}}
+    .detail-grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}.chat-thread{display:flex;flex-direction:column;gap:9px;min-height:330px;max-height:calc(100vh - 340px);overflow:auto;padding:12px;border:1px solid var(--border);border-radius:16px;background:var(--bg)}
+    .chat-bubble{align-self:flex-start;width:min(78%,620px);padding:10px 12px;border-radius:16px 16px 16px 5px;background:var(--bg2);border:1px solid var(--border)}.chat-bubble.staff{align-self:flex-end;border-radius:16px 16px 5px 16px;background:rgba(7,61,204,.08);border-color:rgba(7,61,204,.16)}.chat-bubble.system{align-self:center;width:auto;max-width:90%;border-radius:999px;text-align:center;background:rgba(245,158,11,.1);color:#b26a07}
+    .chat-meta{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:9px;font-weight:800;margin-bottom:5px}.chat-message{font-size:12px;line-height:1.5;white-space:pre-wrap}.chat-image{display:block;width:min(280px,100%);max-height:250px;object-fit:cover;border-radius:12px;margin-top:7px}.reply-form{display:grid;gap:8px;margin-top:10px}.reply-form textarea{min-height:90px}.reply-actions{display:flex;gap:8px;flex-wrap:wrap}.reply-actions .btn{min-height:44px}.wait-panel{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;padding:11px 13px;border:1px solid rgba(245,158,11,.3);border-radius:14px;background:rgba(245,158,11,.09);color:#9a5b08;font-size:11px}.wait-panel strong,.wait-panel span{display:block}.wait-panel span{margin-top:3px;color:var(--muted)}.ticket-facts{display:grid;gap:8px}.ticket-fact{padding:9px 10px;border:1px solid var(--border);border-radius:13px;background:var(--bg)}.ticket-fact small,.ticket-fact strong,.ticket-fact span{display:block}.ticket-fact small{color:var(--muted);font-size:9px;font-weight:900;text-transform:uppercase}.ticket-fact strong,.ticket-fact span{font-size:11px;margin-top:3px;overflow-wrap:anywhere}.sla-danger{color:var(--danger)!important}.ticket-settings{display:grid;gap:8px;margin-top:10px}
+    @media(max-width:900px){.detail-grid{grid-template-columns:1fr}.chat-thread{max-height:52vh}.chat-bubble{width:88%}}
   </style>
-</head>
-<body>
+<link rel="stylesheet" href="/css/operations-workflow.css?v=20261117-1">
+</head><body class="op-page">
+<% const operationTime = value => { if (!value) return '-'; const raw=String(value).trim(); const date=new Date(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(raw) ? raw.replace(' ','T')+'Z' : raw); return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' WIB'; }; %>
 <%- include('partials/sidebar', { activePage: 'tickets', company }) %>
-<div class="mw">
-  <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-chat-dots"></i> Tiket #<%= ticket.id %></div>
-    <div class="tb-right">
-      <a href="/admin/tickets" class="btn btn-g btn-sm"><i class="bi bi-arrow-left"></i> Kembali</a>
-      <span class="adm-badge"><i class="bi bi-person-fill"></i> Admin</span>
-    </div>
-  </div>
-  <div class="page">
-    <% if (msg) { %>
-      <div class="alert alert-<%= msg.type === 'success' ? 's' : 'd' %>">
-        <i class="bi bi-<%= msg.type === 'success' ? 'check-circle' : 'exclamation-circle' %>"></i> <%= msg.text %>
+<div class="mw"><div class="topbar"><div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()" aria-label="Buka menu"><i aria-hidden="true" class="bi bi-list"></i></button><i aria-hidden="true" class="bi bi-chat-dots"></i> Tiket #<%= ticket.id %></div><div class="tb-right"><a class="btn btn-g btn-sm" href="/admin/tickets"><i aria-hidden="true" class="bi bi-arrow-left"></i> Kembali</a></div></div>
+<div class="page">
+<%- include('partials/operations_nav', {operationPage:'tickets'}) %><% if(msg){%><div class="alert alert-<%= msg.type==='success'?'s':'d' %>"><i aria-hidden="true" class="bi bi-info-circle"></i><%= msg.text %></div><%}%>
+  <header class="op-heading"><h1>Gangguan #<%= ticket.id %></h1><p><%= ticket.customer_name %> · <%= ticket.customer_code || 'ID belum tercatat' %> · <%= ticket.subject %></p></header>
+  <div class="detail-grid">
+    <div class="card"><div class="card-hd"><h6><i aria-hidden="true" class="bi bi-chat-square-text"></i> Percakapan</h6><span class="badge <%= ticket.status==='resolved'?'bs':ticket.status==='in_progress'||ticket.status==='waiting_customer'?'bw':'bd' %>"><%= ticket.status_label %></span></div><div class="card-bd">
+      <% if(ticket.status==='waiting_customer'){%><div class="wait-panel"><div><strong><i aria-hidden="true" class="bi bi-hourglass-split"></i> Menunggu balasan pelanggan</strong><span><%= ticket.customer_wait_stage==='legacy'?'Mengikuti aturan tiket lama.':ticket.customer_wait_stage==='closing'?'Pengingat sudah dikirim.':'Pengingat otomatis sudah dijadwalkan.' %></span></div><b data-wait-countdown data-due-at="<%= ticket.customer_wait_due_at || '' %>">--:--</b></div><%}%>
+      <div class="chat-thread" data-chat-thread>
+        <% if(!(messages||[]).length){%><div class="text-center text-muted" style="padding:28px">Belum ada pesan.</div><%}%>
+        <% (messages||[]).forEach((item)=>{const sender=String(item.sender_type||'customer');const staff=['admin','technician'].includes(sender);%><div class="chat-bubble <%= staff?'staff':sender==='system'?'system':'' %>"><div class="chat-meta"><span><%= item.sender_name || (sender==='customer'?ticket.customer_name:sender==='technician'?'Teknisi':sender==='admin'?'Admin':'Sistem') %></span><span><%= item.created_at?operationTime(item.created_at):'-' %></span></div><% if(item.message){%><div class="chat-message"><%= item.message %></div><%}%><% if(item.image_url){%><a href="<%= item.image_url %>" target="_blank" rel="noopener"><img class="chat-image" src="<%= item.image_url %>" alt="Lampiran tiket"></a><%}%></div><%})%>
       </div>
-    <% } %>
-    <div class="ticket-detail-grid">
-      <div class="card">
-        <div class="card-hd">
-          <h6><i class="bi bi-chat-square-text"></i> Percakapan</h6>
-          <span class="badge <%= ticket.status === 'resolved' ? 'bs' : ticket.status === 'in_progress' ? 'bw' : 'bd' %>"><%= String(ticket.status || 'open').toUpperCase() %></span>
-        </div>
-        <div class="card-bd">
-          <div class="chat-thread">
-            <% if (!messages || !messages.length) { %>
-              <div class="text-center text-muted" style="padding:26px">Belum ada pesan chat.</div>
-            <% } %>
-            <% (messages || []).forEach((item) => { const sender = String(item.sender_type || 'customer').toLowerCase(); %>
-              <div class="chat-bubble <%= sender === 'admin' ? 'admin' : sender === 'system' ? 'system' : 'customer' %>">
-                <div class="chat-meta">
-                  <span><%= sender === 'admin' ? 'Admin' : sender === 'system' ? 'Sistem' : (item.sender_name || ticket.customer_name || 'Pelanggan') %></span>
-                  <span><%= item.created_at ? new Date(item.created_at).toLocaleString('id-ID', { dateStyle:'short', timeStyle:'short' }) : '-' %></span>
-                </div>
-                <% if (item.message) { %><div class="chat-message"><%= item.message %></div><% } %>
-                <% if (item.image_url) { %>
-                  <a href="<%= item.image_url %>" target="_blank" rel="noopener">
-                    <img class="chat-image" src="<%= item.image_url %>" alt="<%= item.image_original_name || 'Lampiran tiket' %>">
-                  </a>
-                <% } %>
-              </div>
-            <% }) %>
-          </div>
-          <form class="reply-form" method="POST" action="/admin/tickets/<%= ticket.id %>/messages">
-            <label class="fl" for="adminReply">Balas ke pelanggan</label>
-            <textarea class="fc" id="adminReply" name="message" placeholder="Tulis balasan admin..." required></textarea>
-            <button class="btn btn-p" type="submit"><i class="bi bi-send"></i> Kirim Balasan</button>
-          </form>
-        </div>
-      </div>
-      <aside class="ticket-side">
-        <div class="card">
-          <div class="card-hd"><h6><i class="bi bi-info-circle"></i> Detail Tiket</h6></div>
-          <div class="card-bd ticket-side">
-            <div class="ticket-side-row"><small>Subjek</small><strong><%= ticket.subject || '-' %></strong></div>
-            <div class="ticket-side-row"><small>Pelanggan</small><strong><%= ticket.customer_name || '-' %></strong><div class="text-muted small"><%= ticket.customer_phone || '-' %></div></div>
-            <div class="ticket-side-row"><small>Alamat</small><span><%= ticket.customer_address || '-' %></span></div>
-            <div class="ticket-side-row"><small>Dibuat</small><span><%= ticket.created_at ? new Date(ticket.created_at).toLocaleString('id-ID') : '-' %></span></div>
-            <form method="POST" action="/admin/tickets/<%= ticket.id %>/update">
-              <label class="fl" for="ticketStatus">Status</label>
-              <select class="fs" id="ticketStatus" name="status">
-                <option value="open" <%= ticket.status === 'open' ? 'selected' : '' %>>Belum Ditangani</option>
-                <option value="in_progress" <%= ticket.status === 'in_progress' ? 'selected' : '' %>>Sedang Dikerjakan</option>
-                <option value="resolved" <%= ticket.status === 'resolved' ? 'selected' : '' %>>Selesai</option>
-              </select>
-              <button class="btn btn-g btn-sm" style="margin-top:8px;width:100%" type="submit"><i class="bi bi-check2"></i> Update Status</button>
-            </form>
-          </div>
-        </div>
-      </aside>
-    </div>
+      <% if(!['resolved','cancelled'].includes(ticket.status)){%><form class="reply-form" method="POST" action="/admin/tickets/<%= ticket.id %>/messages" enctype="multipart/form-data"><label class="fl" for="adminReply">Balas pelanggan</label><textarea class="fc" id="adminReply" name="message" placeholder="Tulis informasi atau arahan..."></textarea><input class="fc" type="file" name="image" accept="image/jpeg,image/png,image/webp"><div class="reply-actions"><button class="btn btn-p" type="submit" name="wait_for_customer" value="0"><i aria-hidden="true" class="bi bi-send"></i> Kirim Balasan</button><button class="btn btn-g" type="submit" name="wait_for_customer" value="1"><i aria-hidden="true" class="bi bi-hourglass-split"></i> Kirim &amp; Tunggu Pelanggan</button></div></form><%}%>
+    </div></div>
+    <aside class="ticket-facts">
+      <% if(typeof session !== 'undefined' && session.isAdmin){ %><a class="btn btn-g" href="/admin/operational-ai?customerId=<%= Number(ticket.customer_id) %>"><i aria-hidden="true" class="bi bi-chat-square-text"></i> Periksa dengan Asisten</a><% } %>
+      <div class="card"><div class="card-hd"><h6><i aria-hidden="true" class="bi bi-info-circle"></i> Detail Tiket</h6></div><div class="card-bd ticket-facts">
+        <div class="ticket-fact"><small>Subjek</small><strong><%= ticket.subject %></strong></div><div class="ticket-fact"><small>Pelanggan</small><strong><%= ticket.customer_name %></strong><span><%= ticket.customer_code||'-' %> &bull; <%= ticket.customer_phone||'-' %></span></div><div class="ticket-fact"><small>Alamat</small><span><%= ticket.customer_address||'-' %></span></div><div class="ticket-fact"><small>Target Respons</small><span class="<%= ticket.response_overdue?'sla-danger':'' %>"><%= ticket.response_due_at?operationTime(ticket.response_due_at):'-' %></span></div><div class="ticket-fact"><small>Target Selesai</small><span class="<%= ticket.resolution_overdue?'sla-danger':'' %>"><%= ticket.resolution_due_at?operationTime(ticket.resolution_due_at):'-' %></span></div>
+      </div></div>
+      <div class="card"><div class="card-hd"><h6><i aria-hidden="true" class="bi bi-sliders"></i> Penanganan</h6></div><div class="card-bd"><form class="ticket-settings" method="POST" action="/admin/tickets/<%= ticket.id %>/update">
+        <label class="fl" for="detailCategory">Kategori</label><select class="fs" id="detailCategory" name="category"><% Object.entries(categories||{}).forEach(([key,rule])=>{%><option value="<%= key %>" <%= ticket.category===key?'selected':'' %>><%= rule.label %></option><%})%></select>
+        <label class="fl" for="detailPriority">Prioritas</label><select class="fs" id="detailPriority" name="priority"><% [['urgent','Mendesak'],['high','Tinggi'],['normal','Normal'],['low','Rendah']].forEach(([value,label])=>{%><option value="<%= value %>" <%= ticket.priority===value?'selected':'' %>><%= label %></option><%})%></select>
+        <label class="fl" for="detailTechnician">Teknisi</label><select class="fs" id="detailTechnician" name="technician_id"><option value="">Belum ditugaskan</option><% (technicians||[]).forEach((tech)=>{%><option value="<%= tech.id %>" <%= Number(ticket.technician_id)===Number(tech.id)?'selected':'' %>><%= tech.name %></option><%})%></select>
+        <label class="fl" for="detailStatus">Status</label><select class="fs" id="detailStatus" name="status"><% [['open','Baru'],['assigned','Ditugaskan'],['en_route','Menuju Lokasi'],['in_progress','Dikerjakan'],['waiting_customer','Menunggu Pelanggan'],['resolved','Selesai'],['cancelled','Dibatalkan']].forEach(([value,label])=>{%><option value="<%= value %>" <%= ticket.status===value?'selected':'' %>><%= label %></option><%})%></select>
+        <button class="btn btn-p" type="submit"><i aria-hidden="true" class="bi bi-check2"></i> Simpan Penanganan</button>
+      </form></div></div>
+      <form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" onsubmit="return confirm('Arsipkan tiket ini?')"><button class="btn btn-g w-100" type="submit"><i aria-hidden="true" class="bi bi-archive"></i> Arsipkan Tiket</button></form>
+    </aside>
   </div>
-</div>
+</div></div>
 <script>
-  const chatThread = document.querySelector('.chat-thread');
-  if (chatThread) chatThread.scrollTop = chatThread.scrollHeight;
+const thread=document.querySelector('[data-chat-thread]');if(thread)thread.scrollTop=thread.scrollHeight;
+const waitCountdown=document.querySelector('[data-wait-countdown]');
+if(waitCountdown){const renderWait=()=>{const due=new Date(waitCountdown.dataset.dueAt||'');if(Number.isNaN(due.getTime())){waitCountdown.textContent='Aturan lama';return;}const left=Math.max(0,Math.ceil((due.getTime()-Date.now())/1000));const minutes=Math.floor(left/60);const seconds=String(left%60).padStart(2,'0');waitCountdown.textContent=left?`${minutes}:${seconds}`:'Segera diproses';};renderWait();setInterval(renderWait,1000);}
 </script>
-</body>
-</html>
+<script src="/js/operations-workflow.js?v=20261117-1" defer></script>
+</body></html>

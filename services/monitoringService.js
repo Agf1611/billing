@@ -11,18 +11,42 @@ const { logger } = require('../config/logger');
 const metricsHistory = new Map();
 const MAX_HISTORY_SIZE = 100;
 
+function readCpuTimes() {
+  return os.cpus().reduce((summary, cpu) => {
+    const times = cpu && cpu.times ? cpu.times : {};
+    const idle = Number(times.idle || 0);
+    const total = Object.values(times).reduce((sum, value) => sum + Number(value || 0), 0);
+    summary.idle += idle;
+    summary.total += total;
+    return summary;
+  }, { idle: 0, total: 0 });
+}
+
+let previousCpuTimes = readCpuTimes();
+
+function sampleCpuUsagePercent() {
+  const current = readCpuTimes();
+  const totalDelta = current.total - previousCpuTimes.total;
+  const idleDelta = current.idle - previousCpuTimes.idle;
+  previousCpuTimes = current;
+
+  if (!Number.isFinite(totalDelta) || totalDelta <= 0) return 0;
+  const busyRatio = 1 - (Math.max(0, idleDelta) / totalDelta);
+  return Math.max(0, Math.min(100, busyRatio * 100));
+}
+
 /**
  * Get system metrics
  */
 function getSystemMetrics() {
   const cpus = os.cpus();
-  const cpuUsage = process.cpuUsage();
   const totalMemory = os.totalmem();
   const freeMemory = os.freemem();
   const usedMemory = totalMemory - freeMemory;
   
-  // Calculate CPU usage percentage
-  const cpuPercent = (cpuUsage.user + cpuUsage.system) / 1000000;
+  // CPU times dari os.cpus() bersifat kumulatif. Persentase harus dihitung dari
+  // selisih dua sampel, bukan dari process.cpuUsage() sejak proses dimulai.
+  const cpuPercent = sampleCpuUsagePercent();
   
   // Calculate memory usage percentage
   const memoryPercent = (usedMemory / totalMemory) * 100;

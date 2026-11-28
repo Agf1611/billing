@@ -130,7 +130,10 @@
         </div>
         <div class="fg">
           <label class="fl">Profil PPPoE Normal (MikroTik)</label>
-          <input class="fc" name="pppoe_profile" id="add_pppoe_profile" placeholder="Contoh: paket-5mb">
+          <select class="fs" name="pppoe_profile" id="add_pppoe_profile" required>
+            <option value="">Memuat profil MikroTik...</option>
+          </select>
+          <div class="hint" id="add_pppoe_profile_hint">Pilih profil yang tersedia di MikroTik agar penamaannya tepat.</div>
         </div>
         <div class="form-row">
           <div class="fg"><label class="fl"><%= t('admin.packages.form.price_month', 'Harga / Bulan (Rp)') %> *</label><input class="fc" name="price" id="add_price" type="number" min="0" required placeholder="150000"></div>
@@ -246,7 +249,10 @@
         </div>
         <div class="fg">
           <label class="fl">Profil PPPoE Normal (MikroTik)</label>
-          <input class="fc" name="pppoe_profile" id="e_pppoe_profile" placeholder="Contoh: paket-5mb">
+          <select class="fs" name="pppoe_profile" id="e_pppoe_profile" required>
+            <option value="">Memuat profil MikroTik...</option>
+          </select>
+          <div class="hint" id="e_pppoe_profile_hint">Pilih profil yang tersedia di MikroTik agar penamaannya tepat.</div>
         </div>
         <div class="form-row">
           <div class="fg"><label class="fl"><%= t('admin.packages.form.price_month', 'Harga / Bulan (Rp)') %> *</label><input class="fc" name="price" id="e_price" type="number" min="0" required></div>
@@ -355,7 +361,7 @@ function editPkg(idx) {
   if (!p) return;
   document.getElementById('editForm').action='/admin/packages/'+p.id+'/update';
   document.getElementById('e_name').value=p.name||'';
-  document.getElementById('e_pppoe_profile').value=p.pppoe_profile||'';
+  setPackageProfileValue(document.getElementById('e_pppoe_profile'), p.pppoe_profile || '');
   document.getElementById('e_price').value=p.price||0;
   document.getElementById('e_include_ppn').checked=!!p.include_ppn;
   document.getElementById('e_ppn_percent').value=(p.ppn_percent != null ? p.ppn_percent : 0);
@@ -390,12 +396,21 @@ function toggleEditNight() { document.getElementById('e_night_fields').style.dis
 function toggleEditFup() { document.getElementById('e_fup_fields').style.display = document.getElementById('e_use_fup').checked ? 'block' : 'none'; }
 function applyAddProfile(value) {
   const profile = value || '';
-  document.getElementById('add_pppoe_profile').value = profile;
+  setPackageProfileValue(document.getElementById('add_pppoe_profile'), profile);
   const nameEl = document.getElementById('add_name');
   if (profile && !nameEl.value.trim()) nameEl.value = profile;
 }
 function applyEditProfile(value) {
-  document.getElementById('e_pppoe_profile').value = value || '';
+  setPackageProfileValue(document.getElementById('e_pppoe_profile'), value || '');
+}
+
+function setPackageProfileValue(selectEl, value) {
+  if (!selectEl) return;
+  const selected = String(value || '').trim();
+  if (selected && !Array.from(selectEl.options).some(option => option.value === selected)) {
+    selectEl.add(new Option(`${selected} (profil lama, tidak ada di MikroTik)`, selected));
+  }
+  selectEl.value = selected;
 }
 function updateTaxPreview(mode) {
   const prefix = mode === 'edit' ? 'e' : 'add';
@@ -433,10 +448,20 @@ setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='n
 
 // Load MikroTik profiles into select dropdowns
 async function loadProfiles() {
+  const normalSelects = [
+    document.getElementById('add_pppoe_profile'),
+    document.getElementById('e_pppoe_profile')
+  ].filter(Boolean);
+  const normalValues = normalSelects.map(select => select.value);
+  normalSelects.forEach(select => {
+    select.replaceChildren(new Option('Memuat profil MikroTik...', ''));
+    select.disabled = true;
+  });
   try {
     const res = await fetch('/admin/api/mikrotik/profiles');
-    if (!res.ok) return;
+    if (!res.ok) throw new Error('Profil MikroTik tidak dapat dimuat');
     const profiles = await res.json();
+    if (!Array.isArray(profiles)) throw new Error('Daftar profil MikroTik tidak valid');
     const selAdd = document.getElementById('add_profile_select');
     const selEdit = document.getElementById('e_profile_select');
     const selAddNight = document.getElementById('add_night_profile_select');
@@ -444,17 +469,34 @@ async function loadProfiles() {
     const selEditNight = document.getElementById('e_night_profile_select');
     const selEditFup = document.getElementById('e_fup_profile_select');
 
-    profiles.forEach(p => {
-      const opt = `<option value="${p.name}">${p.name}</option>`;
-      selAdd.innerHTML += opt;
-      selEdit.innerHTML += opt;
-      if (selAddNight) selAddNight.innerHTML += opt;
-      if (selAddFup) selAddFup.innerHTML += opt;
-      if (selEditNight) selEditNight.innerHTML += opt;
-      if (selEditFup) selEditFup.innerHTML += opt;
+    const names = [...new Set(profiles.map(profile => String(profile?.name || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
+    normalSelects.forEach((select, index) => {
+      const selectedValue = String(select.value || normalValues[index] || '').trim();
+      select.replaceChildren(new Option('-- Pilih profil dari MikroTik --', ''));
+      names.forEach(name => select.add(new Option(name, name)));
+      setPackageProfileValue(select, selectedValue);
+      select.disabled = false;
+    });
+    const appendProfiles = (select) => {
+      if (!select) return;
+      names.forEach(name => select.add(new Option(name, name)));
+    };
+    [selAdd, selEdit, selAddNight, selAddFup, selEditNight, selEditFup].forEach(appendProfiles);
+    ['add_pppoe_profile_hint', 'e_pppoe_profile_hint'].forEach(id => {
+      const hint = document.getElementById(id);
+      if (hint) hint.textContent = `${names.length} profil tersedia. Pilihan akan diperiksa kembali saat disimpan.`;
     });
   } catch (e) {
     console.error('Failed to load MikroTik profiles', e);
+    normalSelects.forEach((select, index) => {
+      select.replaceChildren(new Option('Profil tidak dapat dimuat — coba muat ulang halaman', ''));
+      setPackageProfileValue(select, normalValues[index]);
+      select.disabled = !normalValues[index];
+    });
+    ['add_pppoe_profile_hint', 'e_pppoe_profile_hint'].forEach(id => {
+      const hint = document.getElementById(id);
+      if (hint) hint.textContent = 'Koneksi MikroTik gagal. Muat ulang halaman setelah router terhubung.';
+    });
   }
 }
 loadProfiles();

@@ -1,0 +1,5 @@
+<header class="sales-page-header">
+  <% if(typeof backHref!=='undefined'&&backHref){ %><a href="<%= backHref %>" class="sales-back" aria-label="Kembali"><i class="bi bi-arrow-left"></i></a><% } %>
+  <div><% if(typeof eyebrow!=='undefined'&&eyebrow){ %><span><%= eyebrow %></span><% } %><h1><%= heading %></h1><% if(typeof description!=='undefined'&&description){ %><p><%= description %></p><% } %></div>
+  <% if(typeof actionHref!=='undefined'&&actionHref){ %><a href="<%= actionHref %>" class="sales-page-action" aria-label="<%= actionLabel %>"><i class="bi bi-<%= actionIcon||'plus-lg' %>"></i><span><%= actionLabel %></span></a><% } %>
+</header>

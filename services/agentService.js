@@ -2,18 +2,31 @@ const db = require('../config/database');
 const billingSvc = require('./billingService');
 const customerSvc = require('./customerService');
 const mikrotikSvc = require('./mikrotikService');
+const networkIntegrationSvc = require('./networkIntegrationService');
 const voucherCodeSvc = require('./voucherCodeService');
-const { buildHotspotVoucherUser } = require('./mikhmonVoucherService');
+const {
+  findHotspotUserProfile,
+  parseMikhmonVoucherMeta,
+  parseRouterDurationSeconds,
+  resolveVoucherProfile
+} = require('./mikhmonVoucherService');
 const { hashPassword, validateNewPassword, verifyPassword } = require('../config/passwords');
 const {
   buildDynamicQrisPayload,
   hasStaticQrisEnabled,
-  resolveQrisUniqueCodeRange
+  assertStaticQrisOpen
 } = require('./qrisService');
+const paymentAmountSvc = require('./paymentAmountService');
 const OPERATIONAL_PASSWORD_MIN_LENGTH = 4;
 const AGENT_TOPUP_MIN = 10000;
 const AGENT_TOPUP_MAX = 5000000;
 const AGENT_TOPUP_EXPIRE_HOURS = 24;
+
+function requireRadiusVoucherSync(result) {
+  if (result && result.ok === true) return result;
+  const reason = String(result?.message || '').trim();
+  throw new Error(reason || 'RADIUS voucher belum siap. Voucher tidak dibuat dan saldo tidak dipotong.');
+}
 
 function sanitizeAgentRow(row) {
   if (!row) return null;
@@ -25,7 +38,7 @@ function sanitizeAgentRow(row) {
 
 function authenticate(username, password) {
   const agent = db
-    .prepare('SELECT * FROM agents WHERE username = ? AND is_active = 1')
+    .prepare('SELECT * FROM agents WHERE username = ? COLLATE NOCASE AND is_active = 1')
     .get(String(username || '').trim());
   if (!agent) return null;
 
@@ -153,17 +166,22 @@ async function getAgentPricesWithCurrentValidity(agentId) {
   }));
 
   return prices.map((price) => {
-    const profile = profileMaps
+    const profilesForRouter = Array.from(profileMaps
       .get(String(price.router_id ?? 'default'))
-      ?.get(String(price.profile_name || '').trim());
-    const profileMeta = parseMikhmonOnLogin(profile?.onLogin || profile?.['on-login'] || '');
+      ?.values() || []);
+    const profile = findHotspotUserProfile(profilesForRouter, price.profile_name, price.validity);
+    const profileMeta = parseMikhmonVoucherMeta(profile);
     const currentValidity = String(profileMeta?.validity || '').trim();
+    const configuredSeconds = parseRouterDurationSeconds(price.validity);
+    const currentSeconds = parseRouterDurationSeconds(currentValidity);
 
     return {
       ...price,
       validity: currentValidity || price.validity,
       configured_validity: price.validity,
-      validity_source: currentValidity ? 'mikrotik' : 'configured'
+      canonical_profile_name: String(profile?.name || price.profile_name || '').trim(),
+      validity_source: currentValidity ? 'mikrotik' : 'configured',
+      validity_conflict: Boolean(configuredSeconds && currentSeconds && configuredSeconds !== currentSeconds)
     };
   });
 }
@@ -340,61 +358,32 @@ function normalizeTopupAmount(amount) {
 
 function pickAgentTopupUniqueAmount(baseAmount, settings = {}) {
   const amount = normalizeTopupAmount(baseAmount);
-  const range = resolveQrisUniqueCodeRange(settings);
-  const min = Math.max(1, Number(range.min || 1) || 1);
-  const max = Math.max(min, Number(range.max || 599) || 599);
-  const pendingTopup = db.prepare(`
-    SELECT id FROM agent_topup_orders
-    WHERE status = 'pending'
-      AND pay_amount = ?
-      AND (expires_at IS NULL OR expires_at >= datetime('now'))
-    LIMIT 1
-  `);
-  const unpaidInvoice = db.prepare(`
-    SELECT id FROM invoices
-    WHERE status = 'unpaid'
-      AND qris_amount_unique = ?
-    LIMIT 1
-  `);
-
-  const used = new Set();
-  for (let i = 0; i < Math.max(30, (max - min + 1) * 2); i += 1) {
-    const code = min + Math.floor(Math.random() * (max - min + 1));
-    if (used.has(code)) continue;
-    used.add(code);
-    const payAmount = amount + code;
-    if (pendingTopup.get(payAmount) || unpaidInvoice.get(payAmount)) continue;
-    return { amount, uniqueCode: code, payAmount };
-  }
-
-  for (let code = min; code <= max; code += 1) {
-    const payAmount = amount + code;
-    if (pendingTopup.get(payAmount) || unpaidInvoice.get(payAmount)) continue;
-    return { amount, uniqueCode: code, payAmount };
-  }
-
-  throw new Error('Kode unik QRIS sedang penuh, coba nominal lain.');
+  const unique = paymentAmountSvc.allocateUniqueAmount(amount, settings);
+  return { amount, uniqueCode: unique.uniqueCode, payAmount: unique.exactAmount };
 }
 
 function createAgentTopupOrder(agentId, amount, settings = {}) {
+  assertStaticQrisOpen();
   const agent = getAgentById(agentId);
   if (!agent || !agent.is_active) throw new Error('Akun agent tidak aktif');
   if (!hasStaticQrisEnabled(settings) || !String(settings.qris_static_payload || '').trim()) {
     throw new Error('QRIS dinamis belum siap. Isi payload QRIS statis di pengaturan admin.');
   }
 
-  const unique = pickAgentTopupUniqueAmount(amount, settings);
-  const qrisPayload = buildDynamicQrisPayload(settings.qris_static_payload, unique.payAmount);
-  if (!qrisPayload) throw new Error('Payload QRIS tidak valid.');
+  return db.transaction(() => {
+    const unique = pickAgentTopupUniqueAmount(amount, settings);
+    const qrisPayload = buildDynamicQrisPayload(settings.qris_static_payload, unique.payAmount);
+    if (!qrisPayload) throw new Error('Payload QRIS tidak valid.');
 
-  const expiresAt = toSqlDateTime(new Date(Date.now() + AGENT_TOPUP_EXPIRE_HOURS * 60 * 60 * 1000));
-  const result = db.prepare(`
-    INSERT INTO agent_topup_orders (
-      agent_id, amount, unique_code, pay_amount, status, qris_payload, expires_at
-    ) VALUES (?, ?, ?, ?, 'pending', ?, ?)
-  `).run(agentId, unique.amount, unique.uniqueCode, unique.payAmount, qrisPayload, expiresAt);
+    const expiresAt = toSqlDateTime(new Date(Date.now() + AGENT_TOPUP_EXPIRE_HOURS * 60 * 60 * 1000));
+    const result = db.prepare(`
+      INSERT INTO agent_topup_orders (
+        agent_id, amount, unique_code, pay_amount, status, qris_payload, expires_at
+      ) VALUES (?, ?, ?, ?, 'pending', ?, ?)
+    `).run(agentId, unique.amount, unique.uniqueCode, unique.payAmount, qrisPayload, expiresAt);
 
-  return getAgentTopupOrder(agentId, result.lastInsertRowid);
+    return getAgentTopupOrder(agentId, result.lastInsertRowid);
+  })();
 }
 
 function getAgentTopupOrder(agentId, orderId) {
@@ -402,7 +391,8 @@ function getAgentTopupOrder(agentId, orderId) {
   const oId = Number(orderId || 0);
   if (!aId || !oId) return null;
   return db.prepare(`
-    SELECT o.*, a.name AS agent_name, a.username AS agent_username, a.balance AS agent_balance
+    SELECT o.*, a.name AS agent_name, a.username AS agent_username, a.balance AS agent_balance,
+           (SELECT t.amount_buy FROM agent_transactions t WHERE t.id=o.paid_tx_id AND t.agent_id=o.agent_id AND t.type='topup') AS credited_amount
     FROM agent_topup_orders o
     JOIN agents a ON a.id = o.agent_id
     WHERE o.id = ? AND o.agent_id = ?
@@ -411,10 +401,10 @@ function getAgentTopupOrder(agentId, orderId) {
 
 function listAgentTopupOrders(agentId, { limit = 20 } = {}) {
   return db.prepare(`
-    SELECT *
-    FROM agent_topup_orders
-    WHERE agent_id = ?
-    ORDER BY id DESC
+    SELECT o.*, (SELECT t.amount_buy FROM agent_transactions t WHERE t.id=o.paid_tx_id AND t.agent_id=o.agent_id AND t.type='topup') AS credited_amount
+    FROM agent_topup_orders o
+    WHERE o.agent_id = ?
+    ORDER BY o.id DESC
     LIMIT ?
   `).all(Number(agentId || 0), Math.max(1, Math.min(100, Number(limit) || 20)));
 }
@@ -446,6 +436,21 @@ function findPendingAgentTopupByPayAmounts(amounts = []) {
   return { amount: null, order: null, checked, ambiguous };
 }
 
+function listPendingAgentTopupsByPayAmount(amount) {
+  const exact = Math.max(0, Math.round(Number(amount || 0) || 0));
+  if (!exact) return [];
+  return db.prepare(`
+    SELECT o.*, a.name AS agent_name, a.username AS agent_username
+    FROM agent_topup_orders o
+    JOIN agents a ON a.id = o.agent_id
+    WHERE o.status = 'pending'
+      AND o.pay_amount = ?
+      AND (o.expires_at IS NULL OR datetime(o.expires_at) > datetime('now'))
+    ORDER BY o.id ASC
+    LIMIT 20
+  `).all(exact);
+}
+
 function completeAgentTopupOrder(orderId, notifId = null, sourceLabel = 'QRIS') {
   const oId = Number(orderId || 0);
   if (!oId) throw new Error('Order topup tidak valid');
@@ -460,13 +465,15 @@ function completeAgentTopupOrder(orderId, notifId = null, sourceLabel = 'QRIS') 
 
     const fresh = getAgentById(order.agent_id);
     if (!fresh || !fresh.is_active) throw new Error('Akun agent tidak aktif');
-    const amount = Number(order.amount || 0);
+    const amount = Number(order.pay_amount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Nominal pembayaran topup tidak valid');
     const before = Number(fresh.balance || 0);
     const after = before + amount;
     const note = [
       `Topup QRIS otomatis ${sourceLabel || ''}`.trim(),
       `Bayar Rp ${Number(order.pay_amount || 0).toLocaleString('id-ID')}`,
       `kode unik ${Number(order.unique_code || 0).toLocaleString('id-ID')}`,
+      'Kode unik masuk saldo',
       notifId ? `notif #${notifId}` : ''
     ].filter(Boolean).join(' - ');
 
@@ -488,7 +495,7 @@ function completeAgentTopupOrder(orderId, notifId = null, sourceLabel = 'QRIS') 
       WHERE id = ?
     `).run(notifId || null, Number(tx.lastInsertRowid || 0), order.id);
 
-    return { order: { ...order, status: 'paid' }, txId: Number(tx.lastInsertRowid || 0), before, after };
+    return { order: { ...order, status: 'paid', credited_amount: amount }, creditedAmount: amount, txId: Number(tx.lastInsertRowid || 0), before, after };
   });
 
   const result = run();
@@ -562,7 +569,7 @@ async function payInvoiceAsAgent(agentId, invoiceId, note = '') {
 
   const customer = customerSvc.getCustomerById(inv.customer_id);
   if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-    const prepaidCoverage = billingSvc.getPrepaidCoverage(inv.customer_id);
+    const prepaidCoverage = billingSvc.getPaymentCoverage(inv.customer_id);
     if (prepaidCoverage.covered) {
       await customerSvc.activateCustomer(inv.customer_id);
     }
@@ -628,19 +635,11 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
   const sellPrice = Math.max(0, Number(price.sell_price || 0) || 0);
   if (buyPrice <= 0) throw new Error('Harga beli belum valid');
 
-  const routerId = price.router_id ?? null;
-  const profileName = String(price.profile_name || '').trim();
-
-  let validity = String(price.validity || '').trim();
-  let profileMeta = null;
-  let profileOnLogin = '';
-  try {
-    const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
-    const prof = (profiles || []).find(p => p && p.name === profileName);
-    profileOnLogin = prof?.onLogin || prof?.['on-login'] || '';
-    profileMeta = parseMikhmonOnLogin(profileOnLogin);
-    if (profileMeta?.validity) validity = profileMeta.validity;
-  } catch (e) {}
+  const routerId = require('./nativeHotspotVoucherService').nativeRouterId() || price.router_id || null;
+  const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
+  const resolvedProfile = resolveVoucherProfile(profiles, price.profile_name, price.validity);
+  const profileName = resolvedProfile.profileName;
+  const validity = resolvedProfile.validity;
 
   const charset = opts.charset || 'numbers';
   const length = Math.max(4, Math.min(16, Number(opts.code_length) || 6));
@@ -658,25 +657,24 @@ async function sellVoucherAsAgent(agentId, priceId, opts = {}) {
     const code = reservation.code;
     const password = opts.mode === 'member' ? voucherCodeSvc.generateCode(length, charset) : code;
     const comment = `ag-${agent.username}-${code}-${profileName}`;
-    const userData = buildHotspotVoucherUser({
-      code,
-      password,
-      profile: profileName,
-      validity,
-      trackingComment: comment,
-      onLogin: profileOnLogin,
-      mikhmonManaged: Boolean(profileMeta)
-    });
-
     try {
-      await mikrotikSvc.addHotspotUser(userData, routerId);
+      const radiusResult = await networkIntegrationSvc.syncRadiusVoucher({
+        requestId: `agent-single:${agent.id}:${code}`,
+        username: code,
+        password,
+        profile: profileName,
+        validity,
+        origin: 'agent',
+        enabled: true
+      });
+      requireRadiusVoucherSync(radiusResult);
       created = { code, password, comment, reservation };
       break;
     } catch (e) {
       const msg = String(e?.message || e || '').toLowerCase();
       const isDup = msg.includes('already') || msg.includes('exist') || msg.includes('duplicate');
       if (isDup) {
-        voucherCodeSvc.finalizeReservation(reservation, { source: 'mikrotik-existing', routerId });
+        voucherCodeSvc.finalizeReservation(reservation, { source: 'radius-existing', routerId });
         continue;
       }
       voucherCodeSvc.releaseReservation(reservation);
@@ -764,18 +762,11 @@ async function createVoucherBatchAsAgent(agentId, options = {}) {
     throw new Error(`Saldo agent tidak cukup. Butuh Rp ${expectedCost.toLocaleString('id-ID')}`);
   }
 
-  const routerId = price.router_id ?? null;
-  const profileName = String(price.profile_name || '').trim();
-  let validity = String(price.validity || '').trim();
-  let profileMeta = null;
-  let profileOnLogin = '';
-  try {
-    const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
-    const prof = (profiles || []).find(p => p && p.name === profileName);
-    profileOnLogin = prof?.onLogin || prof?.['on-login'] || '';
-    profileMeta = parseMikhmonOnLogin(profileOnLogin);
-    if (profileMeta?.validity) validity = profileMeta.validity;
-  } catch (_error) {}
+  const routerId = require('./nativeHotspotVoucherService').nativeRouterId() || price.router_id || null;
+  const profiles = await mikrotikSvc.getHotspotUserProfiles(routerId);
+  const resolvedProfile = resolveVoucherProfile(profiles, price.profile_name, price.validity);
+  const profileName = resolvedProfile.profileName;
+  const validity = resolvedProfile.validity;
 
   const successful = [];
   let attempts = 0;
@@ -795,24 +786,23 @@ async function createVoucherBatchAsAgent(agentId, options = {}) {
       ? voucherCodeSvc.generateCode(Math.max(1, codeLength - prefix.length), charset)
       : code;
     const comment = `ag-${agent.username}-${code}-${profileName}`;
-    const userData = buildHotspotVoucherUser({
-      code,
-      password,
-      profile: profileName,
-      validity,
-      trackingComment: comment,
-      onLogin: profileOnLogin,
-      mikhmonManaged: Boolean(profileMeta)
-    });
-
     try {
-      await mikrotikSvc.addHotspotUser(userData, routerId);
+      const radiusResult = await networkIntegrationSvc.syncRadiusVoucher({
+        requestId: `agent-batch:${agent.id}:${code}`,
+        username: code,
+        password,
+        profile: profileName,
+        validity,
+        origin: 'agent',
+        enabled: true
+      });
+      requireRadiusVoucherSync(radiusResult);
       successful.push({ code, password, comment, reservation });
     } catch (e) {
       const msg = String(e?.message || e || '').toLowerCase();
       const isDup = msg.includes('already') || msg.includes('exist') || msg.includes('duplicate');
       if (isDup) {
-        voucherCodeSvc.finalizeReservation(reservation, { source: 'mikrotik-existing', routerId });
+        voucherCodeSvc.finalizeReservation(reservation, { source: 'radius-existing', routerId });
       } else {
         voucherCodeSvc.releaseReservation(reservation);
       }
@@ -875,14 +865,17 @@ async function createVoucherBatchAsAgent(agentId, options = {}) {
     const txRes = db.prepare(`
       INSERT INTO agent_transactions (
         agent_id, type, router_id, voucher_batch_id, profile_name,
+        voucher_code, voucher_password,
         amount_invoice, amount_buy, amount_sell, fee,
         balance_before, balance_after, note
-      ) VALUES (?, 'voucher_sale', ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, 'voucher_sale', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
     `).run(
       agentId,
       routerId,
       batchId,
       profileName,
+      successful.length === 1 ? successful[0].code : '',
+      successful.length === 1 ? successful[0].password : '',
       actualCost,
       actualSell,
       actualProfit,
@@ -1003,27 +996,17 @@ async function syncAgentVoucherBatch(agentId, batchId) {
         last_seen_at = CURRENT_TIMESTAMP
     WHERE id = ?
   `);
-  const markMissing = db.prepare(`
-    UPDATE vouchers
-    SET status = CASE
-          WHEN used_at IS NOT NULL THEN 'used'
-          WHEN printed_at IS NOT NULL THEN 'printed'
-          ELSE 'missing'
-        END,
-        last_seen_at = CURRENT_TIMESTAMP
-    WHERE id = ?
-  `);
-
   let usedNew = 0;
-  let missing = 0;
+  let radiusManaged = 0;
   let seen = 0;
 
   const run = db.transaction(() => {
     for (const v of list) {
       const u = byName.get(String(v.code));
       if (!u) {
-        markMissing.run(v.id);
-        missing += 1;
+        // Voucher baru disimpan terpusat di RADIUS dan memang tidak harus ada
+        // sebagai /ip hotspot user lokal pada router referensi.
+        radiusManaged += 1;
         continue;
       }
       seen += 1;
@@ -1038,6 +1021,7 @@ async function syncAgentVoucherBatch(agentId, batchId) {
       const storedComment = String(v.comment || '').trim();
       const lowerComment = comment.trim().toLowerCase();
       const commentChangedAfterLogin = comment.trim() &&
+        !comment.startsWith('snv1:0|') &&
         comment.trim() !== storedComment &&
         !lowerComment.startsWith('ag-') &&
         !lowerComment.startsWith('vc-') &&
@@ -1053,7 +1037,7 @@ async function syncAgentVoucherBatch(agentId, batchId) {
   });
   run();
 
-  return { success: true, usedNew, missing, seen, total: list.length };
+  return { success: true, usedNew, missing: 0, radiusManaged, seen, total: list.length };
 }
 
 function markAgentVoucherSold(agentId, voucherId) {
@@ -1138,6 +1122,7 @@ module.exports = {
   getAgentTopupOrder,
   listAgentTopupOrders,
   findPendingAgentTopupByPayAmounts,
+  listPendingAgentTopupsByPayAmount,
   completeAgentTopupOrder,
   payInvoiceAsAgent,
   sellVoucherAsAgent,

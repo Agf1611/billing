@@ -20,7 +20,7 @@
   }
 
   function ensureFormToken(form) {
-    if (!form || !isUnsafe(form.method)) return;
+    if (!form || !isUnsafe(form.getAttribute('method') || 'GET')) return;
     var input = form.querySelector('input[name="_csrf"]');
     if (!input) {
       input = document.createElement('input');
@@ -64,7 +64,7 @@
   if (nativeFormSubmit) {
     HTMLFormElement.prototype.submit = function csrfCompatibleSubmit() {
       var form = this;
-      if (!isUnsafe(form.method)) return nativeFormSubmit.call(form);
+      if (!isUnsafe(form.getAttribute('method') || 'GET')) return nativeFormSubmit.call(form);
       if (typeof form.requestSubmit === 'function') return form.requestSubmit();
 
       return refreshToken().catch(function () {
@@ -78,7 +78,7 @@
 
   document.addEventListener('submit', function (event) {
     var form = event.target;
-    if (!form || !isUnsafe(form.method)) return;
+    if (!form || !isUnsafe(form.getAttribute('method') || 'GET')) return;
     if (form.__csrfReadyToSubmit) {
       form.__csrfReadyToSubmit = false;
       ensureFormToken(form);

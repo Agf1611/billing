@@ -526,6 +526,13 @@
       "unpaid_suffix": "invoices",
       "paid_label": "Paid",
       "confirm_delete": "Delete this customer?",
+      "delete_dialog_title": "Verify Customer Deletion",
+      "delete_dialog_warning": "This permanently deletes the customer profile and its related billing and payment history.",
+      "delete_customer_label": "Customer to delete",
+      "delete_password_label": "Admin Password",
+      "delete_password_placeholder": "Enter the admin password",
+      "delete_password_hint": "The server verifies the password again before deleting data.",
+      "delete_confirm_button": "Delete Permanently",
       "actions": {
         "generate_invoice": "Generate Invoice",
         "pay_invoice": "Pay Invoice"

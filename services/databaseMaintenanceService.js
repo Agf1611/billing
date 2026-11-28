@@ -36,6 +36,48 @@ function deleteOlderThan(tableName, createdColumn, days) {
   return { table: tableName, skipped: false, days, changes: Number(result.changes || 0) };
 }
 
+function runNotificationJobRetention(options = {}) {
+  const globallyEnabled = options.force === true || getSetting('database_log_retention_enabled', true);
+  const enabled = globallyEnabled && getSetting('notification_job_retention_enabled', true);
+  if (!enabled) {
+    return {
+      table: 'notification_jobs',
+      scope: 'completed',
+      skipped: true,
+      reason: 'disabled',
+      changes: 0
+    };
+  }
+  if (!tableExists('notification_jobs')) {
+    return {
+      table: 'notification_jobs',
+      scope: 'completed',
+      skipped: true,
+      reason: 'table-missing',
+      changes: 0
+    };
+  }
+
+  const days = normalizeRetentionDays(
+    options.days ?? getSetting('retention_notification_jobs_sent_days', 60),
+    60
+  );
+  const result = db.prepare(`
+    DELETE FROM notification_jobs
+    WHERE status IN ('sent', 'discarded')
+      AND completed_at IS NOT NULL
+      AND datetime(completed_at) < datetime('now', ?)
+  `).run(`-${days} days`);
+
+  return {
+    table: 'notification_jobs',
+    scope: 'completed',
+    skipped: false,
+    days,
+    changes: Number(result.changes || 0)
+  };
+}
+
 function runDatabaseLogRetention(options = {}) {
   const enabled = options.force === true || getSetting('database_log_retention_enabled', true);
   if (!enabled) return { success: true, skipped: true, reason: 'disabled', results: [] };
@@ -49,7 +91,7 @@ function runDatabaseLogRetention(options = {}) {
     {
       table: 'usage_audit_logs',
       column: 'created_at',
-      days: normalizeRetentionDays(getSetting('retention_usage_audit_days', 90), 90)
+      days: normalizeRetentionDays(getSetting('retention_usage_audit_days', 14), 14)
     },
     {
       table: 'webhook_payment_notifs',
@@ -87,6 +129,18 @@ function runDatabaseLogRetention(options = {}) {
     }
   }
 
+  try {
+    results.push(runNotificationJobRetention(options));
+  } catch (error) {
+    results.push({
+      table: 'notification_jobs',
+      scope: 'completed',
+      skipped: true,
+      reason: error.message || String(error),
+      changes: 0
+    });
+  }
+
   const deleted = results.reduce((sum, item) => sum + Number(item.changes || 0), 0);
   if (deleted > 0 || options.logWhenEmpty === true) {
     logger.info(`[DB Maintenance] Retensi log selesai. Terhapus ${deleted} baris lama.`);
@@ -96,5 +150,6 @@ function runDatabaseLogRetention(options = {}) {
 }
 
 module.exports = {
-  runDatabaseLogRetention
+  runDatabaseLogRetention,
+  runNotificationJobRetention
 };

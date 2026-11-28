@@ -18,418 +18,76 @@
   };
   const taskStatusMap = {
     assigned: 'Ditugaskan',
+    en_route: 'Menuju Lokasi',
     in_progress: 'Dikerjakan',
+    waiting_customer: 'Menunggu Pelanggan',
     done: 'Selesai',
     cancelled: 'Dibatalkan'
   };
   const safeTasks = Array.isArray(tasks) ? tasks : [];
-  function buildRouteHref(value) {
-    const query = String(value || '').trim();
-    return query ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}` : '';
+  const jakartaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  function buildRouteHref(lat, lng, fallback) {
+    const latitude = Number(lat);
+    const longitude = Number(lng);
+    const hasCoordinates = lat != null && lng != null && String(lat).trim() !== '' && String(lng).trim() !== '' && Number.isFinite(latitude) && Number.isFinite(longitude)
+      && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+      && !(latitude === 0 && longitude === 0);
+    const destination = hasCoordinates ? `${latitude},${longitude}` : String(fallback || '').trim();
+    return destination
+      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=driving&dir_action=navigate`
+      : '';
   }
 %>
 
-<style>
-  .task-toolbar {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
-  }
 
-  .task-toolbar h5 {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 800;
-    letter-spacing:0;
-  }
-
-  .task-toolbar-note {
-    color: var(--tech-muted);
-    font-size: 12px;
-    line-height: 1.45;
-    margin-top: 4px;
-    max-width: 560px;
-  }
-
-  .task-summary-badge {
-    border-radius: 999px;
-    border: 1px solid rgba(111, 141, 255, .24);
-    background: rgba(111, 141, 255, .12);
-    color: var(--tech-primary);
-    padding: 7px 12px;
-    font-size: 11px;
-    font-weight: 800;
-    white-space: nowrap;
-  }
-
-  .task-filter-card {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.02));
-  }
-
-  .task-filter-label {
-    font-size: 11px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: .08em;
-    color: var(--tech-muted);
-    min-width: 62px;
-  }
-
-  .task-filter-card .tech-select {
-    min-height: 42px;
-    font-size: 13px;
-    border-radius: 14px !important;
-  }
-
-  .task-list {
-    display: grid;
-    gap: 10px;
-  }
-
-  .task-compact-card {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px;
-    align-items: center;
-    padding: 12px 13px;
-    background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.025));
-    border-radius: 22px;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
-  }
-
-  .task-main {
-    min-width: 0;
-  }
-
-  .task-topline {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 5px;
-  }
-
-  .task-title {
-    font-size: 14px;
-    font-weight: 800;
-    line-height: 1.25;
-    margin: 0;
-  }
-
-  .task-customer {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--tech-text);
-    margin-bottom: 4px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .task-meta-line {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-    color: var(--tech-muted);
-    font-size: 11px;
-    line-height: 1.5;
-  }
-
-  .task-meta-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 8px;
-    border-radius: 999px;
-    border: 1px solid var(--tech-border);
-    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02));
-    max-width: 100%;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
-  }
-
-  .task-meta-pill strong {
-    color: var(--tech-text);
-    font-weight: 700;
-  }
-
-  .task-address {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--tech-muted);
-    font-size: 11px;
-    margin-top: 6px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .task-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-  }
-
-  .task-icon-btn {
-    width: 38px;
-    height: 38px;
-    border-radius: 14px;
-    border: 1px solid var(--tech-border);
-    background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
-    color: var(--tech-text);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    text-decoration: none;
-    font-size: 16px;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
-  }
-
-  .task-cta-btn {
-    border-radius: 14px;
-    padding: 8px 12px;
-    font-size: 12px;
-    font-weight: 800;
-    min-height: 38px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
-  }
-
-  .task-detail-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 14px;
-  }
-
-  .task-detail-cell {
-    border: 1px solid var(--tech-border);
-    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.025));
-    border-radius: 16px;
-    padding: 10px 11px;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
-  }
-
-  .task-detail-label {
-    display: block;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: .08em;
-    color: var(--tech-muted);
-    margin-bottom: 5px;
-    font-weight: 800;
-  }
-
-  .task-detail-value {
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--tech-text);
-    word-break: break-word;
-  }
-
-  .task-detail-block {
-    border: 1px solid var(--tech-border);
-    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.025));
-    border-radius: 16px;
-    padding: 11px 12px;
-    margin-bottom: 10px;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
-  }
-
-  .task-detail-block-title {
-    font-size: 11px;
-    font-weight: 800;
-    color: var(--tech-primary);
-    margin-bottom: 6px;
-    text-transform: uppercase;
-    letter-spacing: .06em;
-  }
-
-  .task-action-mini {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    line-height: 1;
-  }
-
-  .task-action-mini i {
-    font-size: 14px;
-  }
-
-  .task-action-mini small {
-    font-size: 9px;
-    font-weight: 800;
-    letter-spacing: .02em;
-  }
-
-  .task-checklist {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 8px;
-  }
-
-  .task-check-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 8px;
-    border-radius: 999px;
-    font-size: 10px;
-    font-weight: 800;
-    background: rgba(148,163,184,.12);
-    border: 1px solid rgba(148,163,184,.18);
-    color: var(--tech-text);
-  }
-
-  .task-check-pill.done {
-    background: rgba(34,197,94,.14);
-    border-color: rgba(34,197,94,.18);
-    color: var(--tech-success);
-  }
-
-  .task-empty {
-    text-align: center;
-    padding: 42px 18px;
-  }
-
-  .task-empty i {
-    font-size: 36px;
-    color: var(--tech-primary);
-  }
-
-  .task-empty p {
-    margin: 10px 0 0;
-    color: var(--tech-muted);
-    font-size: 13px;
-    line-height: 1.6;
-  }
-
-  @media (max-width: 768px) {
-    .task-compact-card {
-      grid-template-columns: 1fr;
-      align-items: stretch;
-    }
-
-    .task-actions {
-      justify-content: stretch;
-    }
-
-    .task-actions form,
-    .task-actions a,
-    .task-actions button {
-      flex: 1 1 auto;
-    }
-
-    .task-icon-btn {
-      flex: 0 0 42px !important;
-    }
-  }
-
-  @media (max-width: 576px) {
-    .task-toolbar {
-      align-items: stretch;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .task-toolbar h5 {
-      font-size: 17px;
-    }
-
-    .task-toolbar-note {
-      font-size: 11px;
-    }
-
-    .task-summary-badge {
-      align-self: flex-start;
-      padding: 6px 10px;
-    }
-
-    .task-filter-card {
-      flex-direction: column;
-      align-items: stretch;
-    }
-
-    .task-filter-label {
-      min-width: 0;
-    }
-
-    .task-compact-card {
-      padding: 11px;
-      gap: 10px;
-    }
-
-    .task-title {
-      font-size: 13px;
-    }
-
-    .task-customer {
-      font-size: 12px;
-    }
-
-    .task-meta-line,
-    .task-address {
-      font-size: 10.5px;
-    }
-
-    .task-detail-grid {
-      grid-template-columns: 1fr;
-      gap: 8px;
-    }
-  }
-</style>
 
 <div class="task-toolbar">
   <div>
-    <h5>Job Lapangan</h5>
-    <div class="task-toolbar-note">Daftar tugas dibuat lebih ringkas supaya status pengerjaan tetap terlihat jelas, sementara detail lengkap dibuka saat diperlukan.</div>
+    <h2>Tugas lapangan</h2>
+    <div class="task-toolbar-note">Terima tugas, berangkat, mulai bekerja, lalu kirim hasil ke admin.</div>
   </div>
-  <span class="task-summary-badge"><%= safeTasks.length %> tugas</span>
+  <a href="/tech/assistant" class="btn btn-outline-secondary btn-sm">Asisten</a><span class="task-summary-badge"><%= safeTasks.length %> tugas</span>
 </div>
 
 <div class="stat-grid">
-  <div class="stat-box" style="border-left:3px solid #0b55f4;">
+  <div class="stat-box stat-box--assigned">
     <div class="lbl">Ditugaskan</div>
     <div class="val text-primary"><%= stats.taskAssigned || 0 %></div>
   </div>
-  <div class="stat-box" style="border-left:3px solid #f59e0b;">
+  <div class="stat-box stat-box--progress">
     <div class="lbl">Dikerjakan</div>
     <div class="val text-warning"><%= stats.taskInProgress || 0 %></div>
   </div>
-  <div class="stat-box" style="border-left:3px solid #ef4444;">
+  <div class="stat-box stat-box--due">
     <div class="lbl">Deadline Hari Ini</div>
     <div class="val text-danger"><%= stats.taskDueToday || 0 %></div>
   </div>
-  <div class="stat-box" style="border-left:3px solid #10b981;">
+  <div class="stat-box stat-box--done">
     <div class="lbl">Selesai</div>
     <div class="val text-success"><%= stats.taskDone || 0 %></div>
   </div>
 </div>
 
 <div class="t-card task-filter-card">
-  <div class="task-filter-label">Status</div>
+  <label class="task-filter-label" for="task-status">Status</label>
   <form method="GET" action="/tech/tasks" class="flex-fill">
-    <select class="form-select tech-select" name="status" onchange="this.form.submit()">
+    <select id="task-status" class="form-select tech-select" name="status" onchange="this.form.submit()">
       <option value="all" <%= filterStatus === 'all' ? 'selected' : '' %>>Semua Job</option>
+      <option value="active" <%= filterStatus === 'active' ? 'selected' : '' %>>Tugas aktif</option>
       <option value="assigned" <%= filterStatus === 'assigned' ? 'selected' : '' %>>Ditugaskan</option>
+      <option value="en_route" <%= filterStatus === 'en_route' ? 'selected' : '' %>>Menuju Lokasi</option>
       <option value="in_progress" <%= filterStatus === 'in_progress' ? 'selected' : '' %>>Dikerjakan</option>
+      <option value="waiting_customer" <%= filterStatus === 'waiting_customer' ? 'selected' : '' %>>Menunggu Pelanggan</option>
       <option value="done" <%= filterStatus === 'done' ? 'selected' : '' %>>Selesai</option>
       <option value="cancelled" <%= filterStatus === 'cancelled' ? 'selected' : '' %>>Dibatalkan</option>
     </select>
   </form>
+</div>
+
+<div class="tech-task-search">
+  <label for="tech-task-search">Cari di daftar ini</label>
+  <input id="tech-task-search" type="search" class="form-control" data-tech-task-search placeholder="Nama pelanggan, alamat, atau pekerjaan" aria-controls="tech-task-results" autocomplete="off">
+  <p class="text-secondary" role="status" data-tech-search-count></p>
 </div>
 
 <% if (safeTasks.length === 0) { %>
@@ -438,31 +96,36 @@
     <p>Belum ada job untuk filter ini.</p>
   </div>
 <% } else { %>
-  <div class="task-list">
+  <div class="task-list" id="tech-task-results">
     <% safeTasks.forEach((task) => { %>
-      <% const taskStatusKey = task.status === 'done' ? 'resolved' : task.status === 'in_progress' ? 'in_progress' : 'open'; %>
+      <% const existingEvidenceCount = Number(task.evidence_count || 0); %>
+      <% const taskIsOverdue = ['assigned','en_route','in_progress','waiting_customer'].includes(task.status) && task.due_date && String(task.due_date).slice(0, 10) < jakartaToday; %>
+      <% const taskStatusKey = task.status === 'done' ? 'resolved' : task.status === 'waiting_customer' ? 'in_progress' : ['en_route','in_progress'].includes(task.status) ? task.status : 'open'; %>
       <% const customerName = task.customer_name || task.linked_customer_name || 'Pelanggan umum'; %>
       <% const customerPhone = task.customer_phone || task.linked_customer_phone || ''; %>
       <% const shortLocation = task.customer_address || task.location_note || 'Lokasi menyusul'; %>
-      <% const routeHref = buildRouteHref(task.customer_address || task.location_note || customerName); %>
+      <% const routeHref = buildRouteHref(task.customer_lat, task.customer_lng, task.customer_address || task.location_note || ''); %>
       <% const taskChecklist = task.task_type === 'install' ? [
         { label: 'Lokasi', done: Boolean(task.location_note || task.customer_address) },
         { label: 'Akun', done: Boolean(task.pppoe_username) },
         { label: 'Profil', done: Boolean(task.normal_pppoe_profile) },
         { label: 'Catatan', done: Boolean(task.description) }
       ] : [] ; %>
-      <div class="t-card task-compact-card">
+      <div class="t-card task-compact-card" data-tech-search-row data-search-text="<%= [task.title, customerName, shortLocation, taskTypeMap[task.task_type], taskStatusMap[task.status]].join(' ') %>">
         <div class="task-main">
           <div class="task-topline">
             <span class="badge-status badge-<%= taskStatusKey %>"><%= taskStatusMap[task.status] || task.status %></span>
             <span class="task-meta-pill"><i class="bi bi-tags"></i><strong><%= taskTypeMap[task.task_type] || task.task_type %></strong></span>
             <span class="task-meta-pill"><i class="bi bi-flag"></i><%= taskPriorityMap[task.priority] || task.priority %></span>
+            <% if (taskIsOverdue) { %><span class="task-meta-pill" style="color:var(--danger)"><i class="bi bi-exclamation-triangle"></i><strong>Terlambat</strong></span><% } %>
+            <% if (Number(task.schedule_conflict_count || 0) > 0) { %><span class="task-meta-pill" style="color:var(--danger)"><i class="bi bi-calendar-x"></i><strong>Jadwal bentrok</strong></span><% } %>
           </div>
           <div class="task-title"><%= task.title %></div>
           <div class="task-customer"><%= customerName %></div>
           <div class="task-meta-line">
             <span class="task-meta-pill"><i class="bi bi-calendar-event"></i> Deadline <strong><%= task.due_date || '-' %></strong></span>
             <span class="task-meta-pill"><i class="bi bi-clock-history"></i> Jadwal <strong><%= task.scheduled_date || '-' %></strong></span>
+            <% if (task.scheduled_start_at) { %><span class="task-meta-pill"><i class="bi bi-clock"></i> <strong><%= String(task.scheduled_start_at).slice(11,16) %>–<%= String(task.scheduled_end_at || '').slice(11,16) %></strong></span><% } %>
           </div>
           <div class="task-address"><i class="bi bi-geo-alt"></i><span><%= shortLocation %></span></div>
           <% if (taskChecklist.length) { %>
@@ -478,45 +141,57 @@
         </div>
 
         <div class="task-actions">
+          <% if(task.networkContext){ %><a class="task-icon-btn" href="/tech/map?task_id=<%= Number(task.id) %>"><i class="bi bi-diagram-3" aria-hidden="true"></i><span>Jalur jaringan</span></a><% } %>
+          <% if(task.customer_id && ['assigned','en_route','in_progress','waiting_customer'].includes(String(task.status))){ %><a class="task-icon-btn" href="/tech/assistant?customerId=<%= Number(task.customer_id) %>"><i class="bi bi-chat-square-text"></i><span>Asisten</span></a><% } %>
           <button type="button" class="task-icon-btn" data-bs-toggle="modal" data-bs-target="#taskDetailModal<%= task.id %>" title="Lihat detail">
-            <i class="bi bi-eye"></i>
+            <i class="bi bi-eye" aria-hidden="true"></i><span>Detail</span>
           </button>
 
           <% if (customerPhone) { %>
             <a href="<%= buildWhatsAppLink(customerPhone) %>" class="task-icon-btn" title="Chat WhatsApp">
-              <i class="bi bi-whatsapp"></i>
+              <i class="bi bi-whatsapp" aria-hidden="true"></i><span>WhatsApp</span>
             </a>
           <% } %>
 
           <% if (routeHref) { %>
             <a href="<%= routeHref %>" target="_blank" rel="noopener" class="task-icon-btn" title="Buka rute">
-              <i class="bi bi-sign-turn-right"></i>
+              <i class="bi bi-sign-turn-right" aria-hidden="true"></i><span>Rute</span>
             </a>
           <% } %>
 
-          <% if (task.status === 'assigned') { %>
+          <% if (task.status === 'assigned' && !task.acknowledged_at) { %>
+            <form method="POST" action="/tech/tasks/<%= task.id %>/acknowledge">
+              <button type="submit" class="btn btn-primary task-cta-btn"><i class="bi bi-hand-thumbs-up"></i> Terima Tugas</button>
+            </form>
+          <% } else if (task.status === 'assigned') { %>
+            <form method="POST" action="/tech/tasks/<%= task.id %>/depart">
+              <button type="submit" class="btn btn-primary task-cta-btn"><i class="bi bi-sign-turn-right"></i> Menuju Lokasi</button>
+            </form>
+          <% } else if (task.status === 'en_route') { %>
             <form method="POST" action="/tech/tasks/<%= task.id %>/start">
-              <button type="submit" class="btn btn-primary task-cta-btn"><i class="bi bi-play-circle"></i> Mulai</button>
+              <button type="submit" class="btn btn-primary task-cta-btn"><i class="bi bi-tools"></i> Mulai bekerja</button>
             </form>
           <% } else if (task.status === 'in_progress') { %>
             <button type="button" class="btn btn-success task-cta-btn" data-bs-toggle="modal" data-bs-target="#completeTaskModal<%= task.id %>">
-              <i class="bi bi-check-circle"></i> Selesai
+              <i class="bi bi-check-circle"></i> Kirim hasil
             </button>
+          <% } else if (task.status === 'waiting_customer') { %>
+            <span class="task-meta-pill"><i class="bi bi-hourglass-split"></i>Menunggu konfirmasi</span>
           <% } else { %>
             <span class="task-meta-pill"><i class="bi bi-check2-circle"></i><%= task.status === 'cancelled' ? 'Ditutup' : 'Selesai' %></span>
           <% } %>
         </div>
       </div>
 
-      <div class="modal fade" id="taskDetailModal<%= task.id %>" tabindex="-1" aria-hidden="true">
+      <div class="modal fade tech-modal-card" id="taskDetailModal<%= task.id %>" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-          <div class="modal-content tech-modal-card">
+          <div class="modal-content">
             <div class="modal-header">
               <div>
                 <div class="small text-secondary mb-1"><%= taskTypeMap[task.task_type] || task.task_type %> &bull; <%= taskStatusMap[task.status] || task.status %></div>
                 <h6 class="modal-title mb-0"><%= task.title %></h6>
               </div>
-              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup detail"></button>
             </div>
             <div class="modal-body">
               <div class="task-detail-grid">
@@ -550,7 +225,7 @@
                 <div class="task-detail-block-title">Alamat / Lokasi</div>
                 <div class="task-detail-value"><%= task.customer_address || '-' %></div>
                 <% if (task.location_note) { %>
-                  <div class="task-detail-value" style="margin-top:8px;color:var(--tech-muted)"><strong style="color:var(--tech-text)">Patokan:</strong> <%= task.location_note %></div>
+                  <div class="task-detail-value task-detail-note"><strong>Patokan:</strong> <%= task.location_note %></div>
                 <% } %>
               </div>
 
@@ -562,7 +237,7 @@
               <% if (task.task_type === 'install' && (Number(task.create_pppoe_secret || 0) || task.pppoe_username || task.normal_pppoe_profile)) { %>
                 <div class="task-detail-block">
                   <div class="task-detail-block-title">Akun Internet</div>
-                  <div class="task-detail-grid" style="margin-bottom:0">
+                  <div class="task-detail-grid task-detail-grid--flush">
                     <div class="task-detail-cell">
                       <span class="task-detail-label">Mode Secret Baru</span>
                       <div class="task-detail-value"><%= Number(task.create_pppoe_secret || 0) ? 'Ya' : 'Tidak' %></div>
@@ -584,9 +259,31 @@
               <% } %>
 
               <% if (task.completion_note) { %>
-                <div class="task-detail-block" style="margin-bottom:0">
-                  <div class="task-detail-block-title" style="color:var(--tech-success)">Catatan Selesai</div>
+                <div class="task-detail-block task-detail-block--flush">
+                  <div class="task-detail-block-title task-detail-block-title--success">Catatan Selesai</div>
                   <div class="task-detail-value"><%= task.completion_note %></div>
+                </div>
+              <% } %>
+
+              <% if (Array.isArray(task.materials) && task.materials.length) { %>
+                <div class="task-detail-block">
+                  <div class="task-detail-block-title">Material / Perangkat</div>
+                  <div style="display:grid;gap:10px">
+                    <% task.materials.forEach((material) => { %>
+                      <div style="border:1px solid var(--border);border-radius:12px;padding:10px">
+                        <strong><%= material.item_name %><%= material.serial_number ? ` · SN ${material.serial_number}` : '' %></strong>
+                        <div class="small text-secondary"><%= material.quantity %> <%= material.unit %><%= material.note ? ` · ${material.note}` : '' %></div>
+                        <% if (material.status === 'reserved' && ['assigned','en_route','in_progress'].includes(task.status)) { %>
+                          <div class="d-flex gap-2 mt-2">
+                            <form method="POST" action="/tech/tasks/<%= task.id %>/materials/<%= material.id %>/use"><button class="btn btn-success btn-sm" type="submit"><i class="bi bi-check2"></i> Dipakai</button></form>
+                            <form method="POST" action="/tech/tasks/<%= task.id %>/materials/<%= material.id %>/return"><button class="btn btn-outline-secondary btn-sm" type="submit"><i class="bi bi-arrow-return-left"></i> Kembalikan</button></form>
+                          </div>
+                        <% } else { %>
+                          <span class="badge-status badge-<%= material.status === 'used' ? 'resolved' : 'open' %> mt-2"><%= material.status === 'used' ? 'Terpakai' : 'Dikembalikan' %></span>
+                        <% } %>
+                      </div>
+                    <% }) %>
+                  </div>
                 </div>
               <% } %>
             </div>
@@ -604,21 +301,26 @@
       </div>
 
       <% if (task.status === 'in_progress') { %>
-        <div class="modal fade" id="completeTaskModal<%= task.id %>" tabindex="-1" aria-hidden="true">
+        <% const taskEvidenceRequired = ['install', 'repair', 'maintenance', 'relocation'].includes(String(task.task_type || '')); %>
+        <div class="modal fade tech-modal-card" id="completeTaskModal<%= task.id %>" tabindex="-1" aria-hidden="true">
           <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content tech-modal-card">
+            <div class="modal-content">
               <div class="modal-header">
                 <h6 class="modal-title mb-0">Selesaikan Job</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup form"></button>
               </div>
-              <form method="POST" action="/tech/tasks/<%= task.id %>/complete">
+              <form method="POST" action="/tech/tasks/<%= task.id %>/complete" enctype="multipart/form-data">
                 <div class="modal-body">
-                  <label class="form-label text-secondary small">Catatan Penyelesaian</label>
-                  <textarea class="form-control tech-textarea" name="completion_note" rows="3" placeholder="Contoh: pemasangan selesai, ONU normal, pelanggan sudah online"></textarea>
+                  <label class="form-label text-secondary small" for="task-completion-note-<%= task.id %>">Catatan Penyelesaian</label>
+                  <textarea id="task-completion-note-<%= task.id %>" class="form-control tech-textarea" name="completion_note" rows="3" required placeholder="Contoh: pemasangan selesai, ONU normal, pelanggan sudah online"></textarea>
+                  <label class="form-label text-secondary small mt-3" for="task-evidence-<%= task.id %>">Foto Bukti <span class="fw-normal">(<%= taskEvidenceRequired ? 'Wajib' : 'Opsional' %>)</span></label>
+                  <input id="task-evidence-<%= task.id %>" class="form-control tech-field" type="file" name="evidence" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple data-tech-evidence-input data-tech-evidence-status="#task-evidence-status-<%= task.id %>" data-tech-evidence-upload-url="/tech/tasks/<%= task.id %>/evidence" data-max-files="5">
+                  <div id="task-evidence-status-<%= task.id %>" class="tech-evidence-status" aria-live="polite"><i class="bi bi-camera"></i><span><%= existingEvidenceCount > 0 ? `${existingEvidenceCount} foto sudah tersimpan. Anda boleh menambah foto.` : (taskEvidenceRequired ? 'Unggah minimal satu foto sebelum mengirim hasil pekerjaan.' : 'Foto opsional untuk jenis pekerjaan ini.') %></span></div>
+                  <div class="field-hint">Maksimal 5 foto JPG, PNG, atau WebP. Foto kamera sampai 12 MB diterima dan disimpan maksimal 500 KB.</div>
                 </div>
                 <div class="modal-footer">
                   <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
-                  <button type="submit" class="btn btn-success btn-sm">Simpan Selesai</button>
+                  <button type="submit" class="btn btn-success btn-sm"><%= task.ticket_id ? 'Kirim Hasil' : 'Simpan Selesai' %></button>
                 </div>
               </form>
             </div>

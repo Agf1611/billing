@@ -16,13 +16,35 @@
     });
   })();
 
+  function agentFormatVoucherValidity(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (!raw) return '-';
+    const units = { w: ['minggu', 604800], d: ['hari', 86400], h: ['jam', 3600], m: ['menit', 60], s: ['detik', 1] };
+    let seconds = 0;
+    let consumed = '';
+    for (const match of raw.matchAll(/(\d+)(w|d|h|m|s)/g)) {
+      seconds += Number(match[1]) * units[match[2]][1];
+      consumed += match[0];
+    }
+    if (!seconds || consumed !== raw) return String(value || '').trim() || '-';
+    const output = [];
+    for (const unit of ['w', 'd', 'h', 'm', 's']) {
+      const amount = Math.floor(seconds / units[unit][1]);
+      if (!amount) continue;
+      output.push(amount + ' ' + units[unit][0]);
+      seconds -= amount * units[unit][1];
+      if (output.length >= 2) break;
+    }
+    return output.join(' ');
+  }
+
   function agentBuildVoucherText(data) {
     const lines = [
       'Voucher WiFi',
       data.profile ? `Paket: ${data.profile}` : '',
       `Kode Voucher: ${data.code || '-'}`,
       data.password && data.password !== data.code ? `Password: ${data.password}` : '',
-      `Masa Aktif: ${data.validity || '-'}`,
+      `Masa Aktif: ${agentFormatVoucherValidity(data.validity)}`,
       `Harga: ${data.price || '-'}`,
       'Silakan simpan voucher ini.'
     ].filter(Boolean);
@@ -132,7 +154,7 @@
     if (meta) {
       meta.textContent = [
         data.profile || 'Voucher',
-        data.validity ? 'Masa aktif ' + data.validity : '',
+        data.validity ? 'Masa aktif ' + agentFormatVoucherValidity(data.validity) : '',
         data.price || ''
       ].filter(Boolean).join(' - ');
     }
@@ -150,7 +172,7 @@
     share.className = options && options.primaryShare ? 'btn-action' : 'btn-mini';
     share.setAttribute('data-agent-voucher-image', '');
     share.setAttribute('data-voucher-id', data.voucherId || '');
-    agentCopyDataset(data, share, ['company', 'logo', 'profile', 'code', 'password', 'validity', 'price', 'accent', 'brand', 'soft', 'wash', 'mark']);
+    agentCopyDataset(data, share, ['company', 'logo', 'provider', 'profile', 'code', 'password', 'validity', 'price', 'accent', 'brand', 'soft', 'wash', 'mark']);
     share.innerHTML = '<i class="bi bi-share"></i> Bagikan Gambar';
 
     const copy = document.createElement('button');
@@ -227,13 +249,14 @@
     canvas.width = 1200;
     canvas.height = 760;
     const ctx = canvas.getContext('2d');
-    const company = String(data.company || 'PT Media Solusi Sukses').trim();
+    const company = String(data.company || 'SICKAS').trim();
+    const provider = String(data.provider || '').trim();
     const profile = String(data.profile || '-').trim();
     const code = String(data.code || '-').trim();
     const password = String(data.password || '').trim();
-    const validity = String(data.validity || '-').trim();
+    const validity = agentFormatVoucherValidity(data.validity);
     const price = String(data.price || '-').trim();
-    const logo = await agentLoadImage(data.logo || '/img/mss-logo.png');
+    const logo = await agentLoadImage(data.logo || '/img/sickas-logo.png');
     const numericPrice = Number(price.replace(/[^\d]/g, '')) || 0;
     const palettes = [
       { accent:'#073dcc', brand:'#073dcc', soft:'#fdf4ff', wash:'#fff7ff', mark:'rgba(8,145,178,.08)' },
@@ -305,12 +328,18 @@
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.fillStyle = mark;
-    ctx.font = '900 150px Arial, sans-serif';
+    ctx.font = '900 104px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.translate(845, 420);
     ctx.rotate(-0.18);
-    ctx.fillText('MSS', 0, 0);
+    ctx.fillText('SICKAS', 0, 0);
     ctx.restore();
+
+    if (provider) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '800 17px Arial, sans-serif';
+      agentDrawFitText(ctx, `Penyelenggara: ${provider}`, 232, 181, 600, 17, '800', '#64748b');
+    }
 
     ctx.fillStyle = accent;
     ctx.font = '900 40px Arial, sans-serif';

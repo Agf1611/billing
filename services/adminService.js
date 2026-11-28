@@ -237,6 +237,10 @@ function updateManagedAccount(currentRole, id, data) {
     return updateCollector(id, data);
   }
 
+  if (hasManagedAccountFinancialHistory(current.key, id)) {
+    throw new Error('Role akun dengan riwayat keuangan tidak dapat dipindahkan. Nonaktifkan akun lama lalu buat akun baru.');
+  }
+
   const existing = getUserById(current.table, id);
   if (!existing) throw new Error('Akun tidak ditemukan');
 
@@ -271,8 +275,26 @@ function updateManagedAccount(currentRole, id, data) {
   return run();
 }
 
-function deleteManagedAccount(role, id) {
+function hasManagedAccountFinancialHistory(role, id) {
   const { key } = resolveManagedAccountTable(role);
+  const entityId = Number(id || 0);
+  if (!entityId) return false;
+  const row = db.prepare(`
+    SELECT
+      EXISTS(SELECT 1 FROM bookkeeping_entries WHERE LOWER(COALESCE(holder_role, '')) = ? AND holder_entity_id = ? LIMIT 1)
+      OR EXISTS(SELECT 1 FROM cash_settlements WHERE LOWER(COALESCE(from_role, '')) = ? AND from_entity_id = ? LIMIT 1)
+      OR EXISTS(SELECT 1 FROM cash_settlement_requests WHERE LOWER(COALESCE(from_role, '')) = ? AND from_entity_id = ? LIMIT 1)
+      AS has_history
+  `).get(key, entityId, key, entityId, key, entityId);
+  return Number(row?.has_history || 0) === 1;
+}
+
+function deleteManagedAccount(role, id) {
+  const { key, table } = resolveManagedAccountTable(role);
+  if (hasManagedAccountFinancialHistory(key, id)) {
+    db.prepare(`UPDATE ${table} SET is_active = 0 WHERE id = ?`).run(Number(id));
+    return { deactivated: true };
+  }
   if (key === 'technician') return deleteTechnician(id);
   if (key === 'cashier') return deleteCashier(id);
   return deleteCollector(id);
@@ -298,5 +320,6 @@ module.exports = {
   listManagedAccounts,
   createManagedAccount,
   updateManagedAccount,
-  deleteManagedAccount
+  deleteManagedAccount,
+  hasManagedAccountFinancialHistory
 };

@@ -1,14 +1,27 @@
-﻿<%
+<%
   const safeUnpaidInvoices = Array.isArray(unpaidInvoices) ? unpaidInvoices : [];
   const safePaidInvoices = Array.isArray(paidInvoices) ? paidInvoices : [];
   const safeMonthNames = Array.isArray(monthNames)
     ? monthNames
     : [null, 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-  const safeUpstreamProviderName = typeof upstreamProviderName !== 'undefined' ? upstreamProviderName : '';
   const safePaymentChannels = Array.isArray(paymentChannels) ? paymentChannels : [];
+  const automaticPaymentChannels = safePaymentChannels.filter((channel) => channel?.active && String(channel?.code || '').trim());
+  const activePaymentAttempt = (typeof latestPaymentAttempt !== 'undefined' && latestPaymentAttempt) ? latestPaymentAttempt : null;
+  const billingDefaultTab = safeUnpaidInvoices.length ? 'unpaid' : 'history';
+  const oldestDueInvoice = safeUnpaidInvoices[0] || null;
+  const oldestDueAt = oldestDueInvoice ? invoiceDueDate(oldestDueInvoice) : null;
+  const safeOverdueInvoices = Array.isArray(overdueInvoices) ? overdueInvoices : [];
+  const billingTone = safeOverdueInvoices.length ? 'danger' : safeUnpaidInvoices.length ? 'warning' : 'safe';
+  const billingPeriodLabels = safeUnpaidInvoices.map((inv) => `${safeMonthNames[Number(inv.period_month)] || inv.period_month} ${inv.period_year}`);
+  const billingPeriodRange = billingPeriodLabels.length > 1
+    ? `${billingPeriodLabels[0]} - ${billingPeriodLabels[billingPeriodLabels.length - 1]}`
+    : (billingPeriodLabels[0] || '-');
+  const historyYears = [...new Set(safePaidInvoices.map((inv) => Number(inv.period_year || 0)).filter(Boolean))]
+    .sort((a, b) => b - a);
+
   function publicPaidByName(value) {
     const raw = String(value || '').trim();
-    if (!raw) return 'Customer';
+    if (!raw) return 'Pelanggan';
     const cashierMatch = raw.match(/^Kasir(?:\s+(.+?))?(?:\s+\(@[^)]*\))?(\s*-\s*.+)?$/i);
     if (!cashierMatch) return raw;
     const name = String(cashierMatch[1] || '').trim();
@@ -16,210 +29,247 @@
     return `Admin${name ? ` ${name}` : ''}${suffix ? ` ${suffix}` : ''}`.trim();
   }
 %>
-<section class="app-screen" data-tab="billing">
-  <div class="billing-card">
-    <div class="billing-card-head">
-      <div>
-        <h4>Tagihan Aktif</h4>
-        <div class="soft-muted"><%= safeUnpaidInvoices.length %> tagihan belum dibayar</div>
+<style>
+  .portal-payment-state{margin:0 0 14px;padding:15px;border:1px solid var(--line,rgba(29,78,216,.18));border-left:4px solid #0b4bd8;border-radius:8px;background:var(--surface,#fff);color:var(--text-main,#17233d)}
+  .portal-payment-state[data-state="paid"]{border-left-color:#10a56b}.portal-payment-state[data-state="failed"],.portal-payment-state[data-state="expired"]{border-left-color:#e15668}.portal-payment-state[data-state="unknown"]{border-left-color:#e59a16}
+  .portal-payment-state-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:11px;align-items:center}.portal-payment-state-icon{width:38px;height:38px;display:grid;place-items:center;border-radius:8px;background:#eaf1ff;color:#073dcc}.portal-payment-state-copy{min-width:0}.portal-payment-state-copy strong,.portal-payment-state-copy small{display:block}.portal-payment-state-copy strong{font-size:14px}.portal-payment-state-copy small{margin-top:3px;color:var(--text-soft,#6b7c98);font-size:11px}.portal-payment-state-amount{text-align:right}.portal-payment-state-amount span,.portal-payment-state-amount strong{display:block}.portal-payment-state-amount span{color:var(--text-soft,#6b7c98);font-size:10px}.portal-payment-state-amount strong{font-size:16px;white-space:nowrap}
+  .portal-payment-state-message{margin:11px 0 0;color:var(--text-soft,#6b7c98);font-size:12px;line-height:1.55}.portal-payment-manual{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:11px;padding:11px;border:1px dashed rgba(7,61,204,.28);border-radius:8px;background:rgba(7,61,204,.04)}.portal-payment-manual span,.portal-payment-manual small,.portal-payment-manual strong{display:block}.portal-payment-manual span,.portal-payment-manual small{font-size:10px;color:var(--text-soft,#6b7c98)}.portal-payment-manual strong{margin:2px 0;font-size:15px;overflow-wrap:anywhere}
+  .portal-payment-state-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}.portal-payment-state-actions button,.portal-payment-state-actions a{min-height:38px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:8px;border:1px solid var(--line,rgba(29,78,216,.18));background:var(--surface-soft,#f4f7ff);color:var(--text-main,#17233d);font-size:11px;font-weight:800;text-decoration:none}.portal-payment-state-actions .is-primary{border-color:#073dcc;background:#073dcc;color:#fff}
+  html[data-theme="dark"] .portal-payment-state,body[data-theme="dark"] .portal-payment-state{background:#10203a;border-color:#31588a;color:#eef5ff}html[data-theme="dark"] .portal-payment-state-icon,body[data-theme="dark"] .portal-payment-state-icon{background:#193968;color:#dce8ff}html[data-theme="dark"] .portal-payment-manual,body[data-theme="dark"] .portal-payment-manual{background:#142947;border-color:#31588a}html[data-theme="dark"] .portal-payment-state-actions button,html[data-theme="dark"] .portal-payment-state-actions a,body[data-theme="dark"] .portal-payment-state-actions button,body[data-theme="dark"] .portal-payment-state-actions a{background:#172b49;border-color:#31588a;color:#eef5ff}
+  @media(max-width:560px){.portal-payment-state-head{grid-template-columns:auto 1fr}.portal-payment-state-amount{grid-column:2;text-align:left}.portal-payment-state-actions>*{flex:1 1 calc(50% - 4px)}.portal-payment-manual{align-items:flex-start;flex-direction:column}.portal-payment-manual button{align-self:stretch}}
+</style>
+<section class="app-screen premium-billing-screen" data-tab="billing" data-default-billing-tab="<%= billingDefaultTab %>">
+  <%- include('../customer_payment_progress', { progressEndpoint: '/customer/api/payments/progress' }) %>
+  <div class="premium-billing-summary is-<%= billingTone %>">
+    <div class="premium-billing-summary-main">
+      <div class="premium-billing-eyebrow"><i class="bi bi-wallet2"></i> Total tagihan</div>
+      <div class="premium-billing-total"><%= formatCurrency(totalUnpaidAmount) %></div>
+      <div class="premium-billing-summary-copy">
+        <%= safeUnpaidInvoices.length ? `${safeUnpaidInvoices.length} invoice belum dibayar` : 'Tidak ada pembayaran tertunda' %>
       </div>
-      <% if (safeUnpaidInvoices.length > 0) { %>
-        <button class="mini-button" type="button" onclick="openPaymentModal()">
-          <i class="bi bi-credit-card-2-front"></i> Bayar Online
+    </div>
+
+    <div class="premium-billing-summary-stats">
+      <div class="premium-billing-stat"><span>Invoice</span><strong><%= safeUnpaidInvoices.length %></strong></div>
+      <div class="premium-billing-stat"><span>Periode</span><strong title="<%= billingPeriodLabels.join(', ') %>"><%= billingPeriodRange %></strong></div>
+      <div class="premium-billing-stat"><span>Jatuh tempo</span><strong><%= oldestDueAt ? formatDate(oldestDueAt) : '-' %></strong></div>
+      <div class="premium-billing-stat <%= safeOverdueInvoices.length ? 'is-alert' : '' %>"><span>Terlambat</span><strong><%= safeOverdueInvoices.length %></strong></div>
+    </div>
+
+    <% if (safeUnpaidInvoices.length) { %>
+      <% if (safeUnpaidInvoices.length > 1 && automaticPaymentChannels.length) { %>
+        <button class="premium-billing-primary" type="button" onclick="openPaymentModal()">
+          <i class="bi bi-lightning-charge-fill"></i> Bayar Semua
         </button>
+      <% } else { %>
+        <a class="premium-billing-primary" href="/customer/payment/select/<%= safeUnpaidInvoices[0].id %>">
+          <i class="bi bi-credit-card-2-front"></i> Bayar Sekarang
+        </a>
       <% } %>
-    </div>
+    <% } %>
+  </div>
 
-    <% if (safeUnpaidInvoices.length === 0) { %>
-      <div class="empty-card">
-        <i class="bi bi-patch-check"></i>
-        <strong>Semua tagihan lunas</strong>
-        <div>Tagihan baru akan muncul otomatis pada periode billing berikutnya.</div>
+  <% if (activePaymentAttempt) { %>
+    <section class="portal-payment-state" id="portalPaymentState" data-attempt-id="<%= activePaymentAttempt.id %>" data-state="<%= activePaymentAttempt.state %>">
+      <div class="portal-payment-state-head">
+        <span class="portal-payment-state-icon"><i id="portalPaymentStateIcon" class="bi bi-hourglass-split"></i></span>
+        <div class="portal-payment-state-copy"><strong id="portalPaymentStateLabel"><%= activePaymentAttempt.label %></strong><small><%= activePaymentAttempt.method || activePaymentAttempt.gateway || 'Pembayaran' %><% if (activePaymentAttempt.invoiceIds?.length) { %> &middot; <%= activePaymentAttempt.invoiceIds.length %> invoice<% } %></small></div>
+        <div class="portal-payment-state-amount"><span>Nominal pembayaran</span><strong id="portalPaymentStateAmount"><%= formatCurrency(activePaymentAttempt.exactAmount || activePaymentAttempt.amount || 0) %></strong></div>
+      </div>
+      <p class="portal-payment-state-message" id="portalPaymentStateMessage"><%= activePaymentAttempt.message || 'Status pembayaran sedang dipantau.' %></p>
+      <% if (String(activePaymentAttempt.method || '').toUpperCase() === 'MANUAL_TRANSFER') { %>
+        <div class="portal-payment-manual"><div><span>Transfer tepat ke <%= manualPaymentBank || 'rekening tujuan' %></span><strong><%= manualPaymentAccountNumber || '-' %></strong><small><%= manualPaymentAccountName ? `a.n. ${manualPaymentAccountName}` : '' %></small></div><button type="button" class="premium-copy-button" data-copy-value="<%= manualPaymentAccountNumber || '' %>"><i class="bi bi-copy"></i> Salin rekening</button></div>
+      <% } %>
+      <div class="portal-payment-state-actions">
+        <% if (activePaymentAttempt.statusUrl) { %><a class="is-primary" href="<%= activePaymentAttempt.statusUrl %>">Lihat Status Pembayaran</a><% } else if (activePaymentAttempt.paymentUrl && activePaymentAttempt.state === 'pending') { %><a class="is-primary" href="<%= activePaymentAttempt.paymentUrl %>"><i class="bi bi-box-arrow-up-right"></i> Lanjutkan</a><% } %>
+        <button type="button" id="portalPaymentRefresh"><i class="bi bi-arrow-clockwise"></i> Cek Lagi</button>
+        <% if (String(activePaymentAttempt.method || '').toUpperCase() === 'MANUAL_TRANSFER' && ['pending','unknown'].includes(activePaymentAttempt.state)) { %><button type="button" id="portalPaymentVerify"><i class="bi bi-person-check"></i> Minta Admin Cek</button><% } %>
+        <a id="portalPaymentReceipt" href="#" target="_blank" hidden><i class="bi bi-receipt"></i> Buka Struk</a>
+      </div>
+    </section>
+  <% } %>
+
+  <div class="premium-billing-toolbar" role="tablist" aria-label="Daftar tagihan">
+    <button type="button" class="premium-billing-tab <%= billingDefaultTab === 'unpaid' ? 'is-active' : '' %>" data-billing-tab="unpaid" role="tab" aria-selected="<%= billingDefaultTab === 'unpaid' ? 'true' : 'false' %>">
+      Belum Bayar <% if (safeUnpaidInvoices.length) { %><span><%= safeUnpaidInvoices.length %></span><% } %>
+    </button>
+    <button type="button" class="premium-billing-tab <%= billingDefaultTab === 'history' ? 'is-active' : '' %>" data-billing-tab="history" role="tab" aria-selected="<%= billingDefaultTab === 'history' ? 'true' : 'false' %>">Riwayat</button>
+  </div>
+
+  <div class="premium-billing-panel <%= billingDefaultTab === 'unpaid' ? 'is-active' : '' %>" data-billing-panel="unpaid" role="tabpanel">
+    <% if (!safeUnpaidInvoices.length) { %>
+      <div class="premium-billing-empty">
+        <span><i class="bi bi-check2"></i></span><strong><%= safePaidInvoices.length ? 'Semua tagihan lunas' : 'Belum ada tagihan' %></strong><p><%= safePaidInvoices.length ? 'Bukti pembayaran tersedia pada tab Riwayat.' : 'Tagihan yang diterbitkan akan tampil di sini.' %></p>
       </div>
     <% } else { %>
-      <div class="billing-list">
-        <% safeUnpaidInvoices.forEach((inv) => { %>
-          <div class="billing-item">
-            <div class="item-text">
-              <div class="billing-topline">
-                <div>
-                  <div class="billing-code">INV-<%= inv.id %></div>
-                  <div class="billing-period"><%= safeMonthNames[Number(inv.period_month)] || inv.period_month %> <%= inv.period_year %></div>
-                </div>
-                <div class="billing-amount"><%= formatCurrency(inv.amount) %></div>
+      <div class="premium-invoice-list">
+        <% safeUnpaidInvoices.forEach((inv) => {
+          const dueAt = invoiceDueDate(inv);
+          const isOverdue = Boolean(dueAt && dueAt.getTime() < Date.now());
+        %>
+          <article class="premium-invoice-row <%= isOverdue ? 'is-overdue' : '' %>">
+            <div class="premium-invoice-period"><span><%= safeMonthNames[Number(inv.period_month)] || inv.period_month %></span><strong><%= inv.period_year %></strong></div>
+            <div class="premium-invoice-main">
+              <div class="premium-invoice-titleline">
+                <strong>INV-<%= inv.id %></strong>
+                <span class="premium-invoice-status <%= isOverdue ? 'is-overdue' : 'is-unpaid' %>"><i class="bi <%= isOverdue ? 'bi-exclamation-circle' : 'bi-clock' %>"></i> <%= isOverdue ? 'Terlambat' : 'Belum Bayar' %></span>
               </div>
-              <div class="billing-detail-line">
+              <div class="premium-invoice-meta">
                 <span><i class="bi bi-box-seam"></i> <%= inv.package_name || packageName %></span>
-                <span><i class="bi bi-calendar-event"></i> Tgl <%= Math.min(Number(inv.due_day_snapshot || profileData.isolate_day || 28), new Date(Number(inv.period_year), Number(inv.period_month), 0).getDate()) %></span>
-              </div>
-              <div class="billing-badges">
-                <span class="billing-badge status-unpaid"><i class="bi bi-clock-history"></i> Belum Lunas</span>
-                <% if (inv.payment_gateway) { %>
-                  <span class="billing-badge"><i class="bi bi-credit-card"></i> <%= String(inv.payment_gateway).toUpperCase() %></span>
-                <% } %>
+                <span><i class="bi bi-calendar-event"></i> <%= dueAt ? formatDate(dueAt) : '-' %></span>
               </div>
             </div>
-            <div class="item-meta">
-              <div class="billing-actions">
-                <a class="pay-action" href="/customer/payment/select/<%= inv.id %>">
-                  <i class="bi bi-credit-card-2-front"></i> Bayar Online
-                </a>
-                <a class="pay-action secondary" target="_blank" href="/customer/invoices/<%= inv.id %>/print?style=a4">
-                  <i class="bi bi-printer"></i> Invoice
-                </a>
-              </div>
+            <div class="premium-invoice-value"><span>Jumlah</span><strong><%= formatCurrency(inv.amount) %></strong></div>
+            <div class="premium-invoice-actions premium-invoice-actions-desktop">
+              <a class="premium-icon-button" target="_blank" href="/customer/invoices/<%= inv.id %>/print?style=a4" title="Lihat invoice" aria-label="Lihat invoice INV-<%= inv.id %>"><i class="bi bi-eye"></i></a>
+              <a class="premium-icon-button" href="/customer/invoices/<%= inv.id %>/download?format=pdf" title="Unduh PDF" aria-label="Unduh PDF invoice INV-<%= inv.id %>"><i class="bi bi-file-earmark-arrow-down"></i></a>
+              <a class="premium-pay-button" href="/customer/payment/select/<%= inv.id %>">Bayar <i class="bi bi-arrow-right"></i></a>
             </div>
-          </div>
+            <details class="premium-invoice-menu">
+              <summary aria-label="Buka aksi invoice INV-<%= inv.id %>"><i class="bi bi-three-dots-vertical"></i></summary>
+              <div>
+                <a target="_blank" href="/customer/invoices/<%= inv.id %>/print?style=a4"><i class="bi bi-eye"></i><span>Lihat invoice</span></a>
+                <a href="/customer/invoices/<%= inv.id %>/download?format=pdf"><i class="bi bi-file-earmark-arrow-down"></i><span>Unduh PDF</span></a>
+                <a class="is-primary" href="/customer/payment/select/<%= inv.id %>"><i class="bi bi-credit-card"></i><span>Bayar invoice</span></a>
+              </div>
+            </details>
+            <%- include('../invoice_amount_detail', {breakdownInvoice:inv,breakdownCustomer:typeof customerData !== 'undefined'?customerData:profileData}) %>
+          </article>
         <% }) %>
       </div>
     <% } %>
   </div>
 
-  <div class="billing-card" style="margin-top:16px;">
-    <div class="billing-card-head">
-      <div>
-        <h4>Riwayat Pembayaran</h4>
-        <div class="soft-muted">Transaksi yang sudah lunas</div>
-      </div>
-    </div>
-
-    <% if (safePaidInvoices.length === 0) { %>
-      <div class="empty-card">
-        <i class="bi bi-clock-history"></i>
-        <strong>Belum ada riwayat lunas</strong>
-        <div>Setelah pembayaran berhasil, histori akan muncul di sini.</div>
-      </div>
-    <% } else { %>
-      <div class="billing-list">
-        <% safePaidInvoices.slice(0, 10).forEach((inv) => { %>
-          <div class="billing-item">
-            <div class="item-text">
-              <div class="billing-topline">
-                <div>
-                  <div class="billing-code">INV-<%= inv.id %></div>
-                  <div class="billing-period"><%= safeMonthNames[Number(inv.period_month)] || inv.period_month %> <%= inv.period_year %></div>
-                </div>
-                <div class="billing-amount"><%= formatCurrency(inv.amount) %></div>
-              </div>
-              <div class="billing-detail-line">
-                <span><i class="bi bi-check2-circle"></i> <%= formatDateTime(inv.paid_at) %></span>
-                <span><i class="bi bi-person-check"></i> <%= publicPaidByName(inv.paid_by_name) %></span>
-              </div>
-              <div class="billing-badges">
-                <span class="billing-badge status-paid"><i class="bi bi-check-circle"></i> Lunas</span>
-              </div>
-            </div>
-            <div class="item-meta">
-              <div class="billing-actions">
-                <a class="pay-action secondary" target="_blank" href="/customer/invoices/<%= inv.id %>/print?style=receipt">
-                  <i class="bi bi-receipt-cutoff"></i> Struk
-                </a>
-              </div>
-            </div>
-          </div>
-        <% }) %>
-      </div>
-    <% } %>
-
-    <% if (safePaymentChannels.length > 0) { %>
-      <div class="payment-method-row">
-        <% safePaymentChannels.slice(0, 8).forEach((channel) => { %>
-          <% if (channel.active) { %>
-            <span class="payment-method-chip"><%= channel.name || channel.code %></span>
-          <% } %>
-        <% }) %>
-      </div>
-    <% } %>
-  </div>
-
-  <% const pageCompanyName = typeof companyName !== 'undefined'
-       ? companyName
-       : (settings?.company_header || 'Portal Pelanggan');
-     const pageCompanyLogoUrl = typeof companyLogoUrl !== 'undefined'
-       ? companyLogoUrl
-       : (settings?.company_logo_url || '/img/mss-logo.png'); %>
-  <% if (companyLegalName || companyAddressText || companyPhoneText || companyEmailText || hasManualPayment) { %>
-    <div class="business-card">
-      <div class="business-topline">
-        <h4 class="business-title">Informasi Perusahaan</h4>
-        <span class="business-chip"><i class="bi bi-building"></i> Resmi</span>
-      </div>
-
-      <div class="business-head">
-        <img src="<%= pageCompanyLogoUrl %>" alt="Logo Usaha" onerror="this.onerror=null;this.src='/img/mss-logo.png'">
-        <div>
-          <strong><%= pageCompanyName %></strong>
-          <span><%= companyLegalName || 'Identitas usaha dapat diatur dari menu admin.' %></span>
-          <%- include('../partner_brand_badge', { settings: (typeof settings !== 'undefined' ? settings : {}), variant: 'stack', showLegal: true }) %>
-        </div>
-      </div>
-
-      <div class="business-info-grid">
-        <% if (companyAddressText) { %>
-          <div class="business-info-card">
-            <i class="bi bi-geo-alt"></i>
-            <div>
-              <strong>Alamat Usaha</strong>
-              <span><%= companyAddressText %></span>
-            </div>
-          </div>
-        <% } %>
-        <% if (companyPhoneText) { %>
-          <div class="business-info-card">
-            <i class="bi bi-telephone"></i>
-            <div>
-              <strong>Kontak</strong>
-              <span><%= companyPhoneText %></span>
-            </div>
-          </div>
-        <% } %>
-        <% if (companyEmailText) { %>
-          <div class="business-info-card">
-            <i class="bi bi-envelope"></i>
-            <div>
-              <strong>Email</strong>
-              <span><%= companyEmailText %></span>
-            </div>
-          </div>
-        <% } %>
-        <% if (safeUpstreamProviderName) { %>
-          <div class="business-info-card">
-            <i class="bi bi-hdd-network"></i>
-            <div>
-              <strong>Sumber Internet</strong>
-              <span><%= safeUpstreamProviderName %></span>
-            </div>
-          </div>
-        <% } %>
-      </div>
-
-      <% if (hasManualPayment) { %>
-        <div class="manual-payment-box">
-          <h5>Transfer Manual <span style="font-size:11px;font-weight:700;color:#64748b">(opsional)</span></h5>
-          <div style="font-size:12px;line-height:1.5;color:#64748b;margin:-4px 0 10px">
-            Disarankan memakai Bayar Online agar tagihan otomatis terbaca lunas. Transfer manual dipakai jika kanal online sedang tidak memungkinkan.
-          </div>
-          <div class="manual-payment-bank"><%= manualPaymentBank %></div>
-          <div class="manual-payment-grid">
-            <div class="manual-payment-line">
-              <strong>No. Rek</strong>
-              <span><%= manualPaymentAccountNumber %></span>
-            </div>
-            <% if (manualPaymentAccountName) { %>
-              <div class="manual-payment-line">
-                <strong>Atas Nama</strong>
-                <span><%= manualPaymentAccountName %></span>
-              </div>
-            <% } %>
-            <% if (manualPaymentNotes) { %>
-              <div class="manual-payment-line full">
-                <strong>Catatan</strong>
-                <span><%= manualPaymentNotes %></span>
-              </div>
-            <% } %>
-          </div>
-        </div>
+  <div class="premium-billing-panel <%= billingDefaultTab === 'history' ? 'is-active' : '' %>" data-billing-panel="history" role="tabpanel">
+    <div class="premium-history-head">
+      <div><strong>Riwayat pembayaran</strong><span>Pembayaran terbaru ditampilkan paling atas</span></div>
+      <% if (historyYears.length > 1) { %>
+        <label class="premium-history-filter"><span class="visually-hidden">Filter tahun</span><select id="billingHistoryYear" aria-label="Filter riwayat berdasarkan tahun"><option value="all">Semua tahun</option><% historyYears.forEach((year) => { %><option value="<%= year %>"><%= year %></option><% }) %></select></label>
       <% } %>
     </div>
+
+    <% if (!safePaidInvoices.length) { %>
+      <div class="premium-billing-empty"><span><i class="bi bi-receipt"></i></span><strong>Belum ada riwayat</strong><p>Pembayaran yang berhasil akan tercatat di sini.</p></div>
+    <% } else { %>
+      <div class="premium-invoice-list" id="billingHistoryList">
+        <% safePaidInvoices.forEach((inv, index) => { %>
+          <article class="premium-invoice-row is-paid" data-history-year="<%= inv.period_year %>" <%= index >= 10 ? 'hidden' : '' %>>
+            <div class="premium-invoice-period"><span><%= safeMonthNames[Number(inv.period_month)] || inv.period_month %></span><strong><%= inv.period_year %></strong></div>
+            <div class="premium-invoice-main">
+              <div class="premium-invoice-titleline"><strong>INV-<%= inv.id %></strong><span class="premium-invoice-status is-paid"><i class="bi bi-check-circle"></i> Lunas</span></div>
+              <div class="premium-invoice-meta"><span><i class="bi bi-calendar-check"></i> <%= formatDateTime(inv.paid_at) %></span><span><i class="bi bi-person-check"></i> <%= publicPaidByName(inv.paid_by_name) %></span></div>
+            </div>
+            <div class="premium-invoice-value"><span>Dibayar</span><strong><%= formatCurrency(inv.amount) %></strong></div>
+            <div class="premium-invoice-actions premium-invoice-actions-desktop">
+              <a class="premium-icon-button" href="/customer/invoices/<%= inv.id %>/download?format=pdf" title="Unduh invoice PDF" aria-label="Unduh invoice PDF INV-<%= inv.id %>"><i class="bi bi-file-earmark-arrow-down"></i></a>
+              <a class="premium-pay-button is-secondary" target="_blank" href="/customer/invoices/<%= inv.id %>/print?style=receipt"><i class="bi bi-receipt-cutoff"></i> Struk</a>
+            </div>
+            <details class="premium-invoice-menu">
+              <summary aria-label="Buka dokumen invoice INV-<%= inv.id %>"><i class="bi bi-three-dots-vertical"></i></summary>
+              <div>
+                <a href="/customer/invoices/<%= inv.id %>/download?format=pdf"><i class="bi bi-file-earmark-arrow-down"></i><span>Unduh invoice</span></a>
+                <a target="_blank" href="/customer/invoices/<%= inv.id %>/print?style=receipt"><i class="bi bi-receipt-cutoff"></i><span>Lihat / simpan struk</span></a>
+              </div>
+            </details>
+          </article>
+        <% }) %>
+      </div>
+      <nav class="customer-history-pagination" id="billingHistoryPagination" aria-label="Halaman riwayat pembayaran">
+        <span id="billingHistoryCount" role="status" aria-live="polite">1–<%= Math.min(10, safePaidInvoices.length) %> dari <%= safePaidInvoices.length %> pembayaran</span>
+        <div><button type="button" id="billingHistoryPrev" aria-label="Riwayat sebelumnya" disabled><i class="bi bi-chevron-left"></i></button><button type="button" id="billingHistoryNext" aria-label="Riwayat berikutnya" <%= safePaidInvoices.length <= 10 ? 'disabled' : '' %>><i class="bi bi-chevron-right"></i></button></div>
+      </nav>
+      <div class="premium-billing-empty is-filtered" id="billingHistoryEmpty" hidden><strong>Tidak ada transaksi pada tahun ini</strong></div>
+    <% } %>
+  </div>
+
+  <% if (hasManualPayment || companyPhoneText) { %>
+    <details class="premium-payment-help">
+      <summary><span><i class="bi bi-life-preserver"></i> Bantuan Pembayaran</span><i class="bi bi-chevron-down"></i></summary>
+      <div class="premium-payment-help-body">
+        <% if (hasManualPayment) { %>
+          <div class="premium-manual-payment">
+            <div><span>Transfer manual</span><strong><%= manualPaymentBank %> <%= manualPaymentAccountNumber %></strong><% if (manualPaymentAccountName) { %><small>a.n. <%= manualPaymentAccountName %></small><% } %></div>
+            <button type="button" class="premium-copy-button" data-copy-value="<%= manualPaymentAccountNumber %>"><i class="bi bi-copy"></i> Salin</button>
+          </div>
+          <p>Transfer manual menunggu verifikasi admin sebelum tagihan dinyatakan lunas.</p>
+          <% if (manualPaymentNotes) { %><p><%= manualPaymentNotes %></p><% } %>
+        <% } %>
+        <a class="premium-support-button" href="<%= supportUrl %>" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> Konfirmasi ke Admin</a>
+      </div>
+    </details>
   <% } %>
 </section>
+<script>
+  (function () {
+    const card = document.getElementById('portalPaymentState');
+    if (!card) return;
+    const attemptId = String(card.dataset.attemptId || '');
+    const label = document.getElementById('portalPaymentStateLabel');
+    const message = document.getElementById('portalPaymentStateMessage');
+    const amount = document.getElementById('portalPaymentStateAmount');
+    const icon = document.getElementById('portalPaymentStateIcon');
+    const refreshButton = document.getElementById('portalPaymentRefresh');
+    const verifyButton = document.getElementById('portalPaymentVerify');
+    const receipt = document.getElementById('portalPaymentReceipt');
+    const labels = { pending:'Menunggu Pembayaran', verifying:'Sedang Diverifikasi', paid:'Berhasil', failed:'Gagal', expired:'Kedaluwarsa', unknown:'Tidak Dapat Dicek', unpaid:'Belum Dibayar' };
+    const icons = { pending:'bi-hourglass-split', verifying:'bi-person-check', paid:'bi-check-circle-fill', failed:'bi-x-circle-fill', expired:'bi-clock-history', unknown:'bi-exclamation-circle', unpaid:'bi-receipt' };
+    let busy = false;
+
+    function currency(value) { return `Rp ${Number(value || 0).toLocaleString('id-ID')}`; }
+    function apply(data) {
+      if (!data) return;
+      const state = String(data.state || data.attempt?.state || 'unknown');
+      const attempt = data.attempt || {};
+      card.dataset.state = state;
+      if (label) label.textContent = attempt.label || labels[state] || labels.unknown;
+      if (message) message.textContent = data.message || attempt.message || 'Status pembayaran sedang dipantau.';
+      if (amount && (attempt.exactAmount || attempt.amount)) amount.textContent = currency(attempt.exactAmount || attempt.amount);
+      if (icon) icon.className = `bi ${icons[state] || icons.unknown}`;
+      if (receipt) { receipt.hidden = !(state === 'paid' && data.receiptUrl); if (data.receiptUrl) receipt.href = data.receiptUrl; }
+      if (verifyButton && ['paid','failed','expired','verifying'].includes(state)) verifyButton.hidden = true;
+    }
+    async function parse(response) {
+      const data = await response.json().catch(function () { return { ok:false, state:'unknown', message:'Respons pembayaran tidak dapat dibaca.' }; });
+      apply(data);
+      return data;
+    }
+    async function update(force) {
+      if (busy) return;
+      busy = true;
+      if (force && refreshButton) { refreshButton.disabled = true; refreshButton.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Memeriksa'; }
+      try {
+        const response = force
+          ? await fetch(`/customer/api/payments/${encodeURIComponent(attemptId)}/refresh`, { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, body:'' })
+          : await fetch('/customer/api/payments/status');
+        await parse(response);
+      } catch (_) {
+        if (message) message.textContent = 'Koneksi terputus. Status lokal terakhir tetap ditampilkan.';
+      } finally {
+        busy = false;
+        if (refreshButton) { refreshButton.disabled = false; refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Cek Lagi'; }
+      }
+    }
+    refreshButton?.addEventListener('click', function () { update(true); });
+    verifyButton?.addEventListener('click', async function () {
+      if (busy) return;
+      busy = true;
+      this.disabled = true;
+      try {
+        const response = await fetch(`/customer/api/payments/${encodeURIComponent(attemptId)}/verify`, { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, body:'' });
+        const data = await parse(response);
+        if (response.ok) this.hidden = true;
+        if (message) message.textContent = data.message || message.textContent;
+      } catch (_) {
+        if (message) message.textContent = 'Permintaan belum dapat dikirim. Silakan coba lagi.';
+      } finally {
+        busy = false;
+        this.disabled = false;
+      }
+    });
+    <% if (activePaymentAttempt && activePaymentAttempt.state === 'pending' && !['manual','static'].includes(String(activePaymentAttempt.gateway || '').toLowerCase())) { %>update(true);<% } %>
+    window.setInterval(function () {
+      const billingScreen = document.querySelector('.premium-billing-screen');
+      if (!document.hidden && billingScreen?.classList.contains('is-active')) update(false);
+    }, 5000);
+  })();
+</script>

@@ -1,310 +1,57 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Voucher Hotspot | <%= settings.company_header || 'Portal ISP' %></title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="/css/style.css">
-  <link rel="icon" href="/img/mss-logo.png">
+  <title>Beli Voucher WiFi | <%= settings.company_header || 'SICKAS WiFi' %></title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="icon" href="<%= settings.pwa_logo_url || settings.company_logo_url || '/img/sickas-pwa-192.png' %>">
   <style>
-    body{
-      background: radial-gradient(1200px 600px at 10% 0%, rgba(99, 102, 241, 0.22) 0%, rgba(15, 23, 42, 0) 60%),
-        radial-gradient(900px 450px at 100% 0%, rgba(59, 130, 246, 0.18) 0%, rgba(15, 23, 42, 0) 55%),
-        #0f172a;
-      color:#e2e8f0;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:18px}
-    .cardx{background: rgba(30, 41, 59, 0.92);backdrop-filter: blur(10px);border: 1px solid #334155;border-radius: 20px;box-shadow: 0 25px 60px rgba(0, 0, 0, 0.5);overflow:hidden;max-width: 720px;width:100%}
-    .head{background: linear-gradient(135deg, rgba(99, 102, 241, 0.28) 0%, rgba(59, 130, 246, 0.2) 100%);padding:22px 20px;border-bottom:1px solid rgba(148,163,184,.18)}
-    .body{padding:22px 20px}
-    .form-control,.form-select{background: rgba(15, 23, 42, 0.6);border: 1px solid #334155;color:#e2e8f0;border-radius: 12px}
-    .form-control:focus,.form-select:focus{background: rgba(15, 23, 42, 0.75);border-color: rgba(99, 102, 241, 0.85);box-shadow: 0 0 0 0.2rem rgba(99, 102, 241, 0.25);color:#e2e8f0}
-    .muted{color: rgba(148, 163, 184, 0.9)}
-    .btnx{border-radius:12px;font-weight:700}
-    .btn-primary{background: linear-gradient(135deg, #073dcc 0%, #0b55f4 100%);border:none}
-    a{color:#a5b4fc}
-    .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid rgba(148,163,184,.18)}
-    .pill-u{background: rgba(248, 81, 73, .12);color:#fca5a5;border-color: rgba(248, 81, 73, .28)}
-    .pill-p{background: rgba(63, 185, 80, .12);color:#86efac;border-color: rgba(63, 185, 80, .28)}
-    .voucher-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-    .voucher-radio{position:absolute;opacity:0;pointer-events:none}
-    .voucher-card{border:1px solid rgba(148,163,184,.18);background: rgba(15, 23, 42, 0.28);border-radius:14px;padding:12px 12px;cursor:pointer;transition: all .18s ease}
-    .voucher-card:hover{transform: translateY(-1px);border-color: rgba(99, 102, 241, 0.6);box-shadow: 0 14px 28px rgba(0, 0, 0, 0.25)}
-    .voucher-radio:checked + .voucher-card{border-color: rgba(99, 102, 241, 0.95);box-shadow: 0 18px 34px rgba(99, 102, 241, 0.14)}
-    .voucher-title{font-weight:800;font-size:14px;margin:0 0 4px 0;display:flex;align-items:center;justify-content:space-between;gap:10px}
-    .voucher-meta{margin:0;color: rgba(148, 163, 184, 0.95);font-size:12px;line-height:1.35}
-    .voucher-price{font-weight:900}
-    .payment-methods-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-    @media (max-width: 390px){.payment-methods-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-    .pm-radio{position:absolute;opacity:0;pointer-events:none}
-    .pay-method-item{position:relative;overflow:hidden;display:flex;align-items:center;gap:15px;padding:14px 14px;background: rgba(15, 23, 42, 0.55);border: 1px solid rgba(148, 163, 184, 0.16);border-radius: 14px;cursor:pointer;transition: all .2s ease}
-    .pay-method-item:hover{background: rgba(15, 23, 42, 0.75);border-color: rgba(99, 102, 241, 0.7);transform: translateY(-1px);box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35)}
-    .pm-radio:checked + .pay-method-item,.pay-method-item.is-selected{background: rgba(99, 102, 241, 0.12);border-color: rgba(99, 102, 241, 0.85);box-shadow: 0 18px 34px rgba(99, 102, 241, 0.12)}
-    .pm-radio:checked + .pay-method-item::after,.pay-method-item.is-selected::after{content:"";position:absolute;inset:0;border-radius:14px;pointer-events:none;box-shadow:inset 0 0 0 2px rgba(99,102,241,.28)}
-    .p-icon{width:45px;height:45px;background: rgba(30, 41, 59, 0.9);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;color:#073dcc;box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);overflow:hidden;flex:0 0 auto}
-    .p-logo{width:100%;height:100%;object-fit:contain;padding:8px;background: rgba(255, 255, 255, 0.95)}
-    .p-badge{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;letter-spacing:.2px;text-transform:uppercase}
-    .pb-dana{background: linear-gradient(135deg, rgba(59,130,246,0.95), rgba(14,165,233,0.95));color:#0b1220}
-    .pb-ovo{background: linear-gradient(135deg, rgba(168,85,247,0.95), rgba(99,102,241,0.95));color:#0b1220}
-    .pb-shopeepay{background: linear-gradient(135deg, rgba(249,115,22,0.95), rgba(244,63,94,0.95));color:#0b1220}
-    .pb-linkaja{background: linear-gradient(135deg, rgba(239,68,68,0.95), rgba(244,63,94,0.95));color:#0b1220}
-    .pb-gopay{background: linear-gradient(135deg, rgba(34,197,94,0.95), rgba(16,185,129,0.95));color:#0b1220}
-    .pb-bank{background: linear-gradient(135deg, rgba(15,23,42,0.82), rgba(30,41,59,0.92));color:#e2e8f0}
-    .p-info{display:flex;flex-direction:column;min-width:0}
-    .p-name{font-size:15px;font-weight:700;color:#f8fafc}
-    .p-sub{font-size:12px;color: rgba(148, 163, 184, 0.9);display:flex;flex-wrap:wrap;gap:6px}
-    .p-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;border:1px solid rgba(148, 163, 184, 0.22);background: rgba(15, 23, 42, 0.35);color: rgba(226, 232, 240, 0.92);font-size:11px;font-weight:700;line-height:1.4;white-space:nowrap}
-    @media (max-width: 576px){
-      .pay-method-item{flex-direction:column;align-items:flex-start;gap:10px;padding:12px}
-      .p-sub{display:none}
-      .p-name{font-size:13px}
-      .p-icon{width:42px;height:42px;font-size:20px}
-    }
-    @media (max-width: 576px){.wrap{padding:10px}.cardx{border-radius:15px}.body{padding:18px 14px}}
+    :root{--blue:#1463ed;--blue-dark:#0e4fca;--ink:#071838;--muted:#63718a;--line:#dce4ef;--soft:#f5f8fc}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;color:var(--ink);background:var(--soft);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input{font:inherit}a{color:inherit}.shell{width:min(1160px,calc(100% - 32px));margin:auto}.topbar{background:#fff;border-bottom:1px solid var(--line)}.topbar-inner{min-height:82px;display:flex;align-items:center;justify-content:space-between;gap:24px}.brand{display:flex;align-items:center;gap:12px;text-decoration:none}.brand img{width:54px;height:54px;border:1px solid var(--line);border-radius:12px;background:#fff;padding:5px;object-fit:contain}.brand strong,.brand span{display:block}.brand strong{font-size:18px}.brand span{margin-top:4px;color:var(--muted);font-size:13px}.nav{display:flex;align-items:center;gap:8px}.service{display:inline-flex;align-items:center;gap:8px;margin-right:20px;padding:9px 13px;border:1px solid #ccebdc;border-radius:999px;color:#187949;background:#f0fbf5;font-size:13px;font-weight:800}.service:before{content:"";width:9px;height:9px;border-radius:50%;background:#24be78;box-shadow:0 0 0 5px #dff8ec}.nav a{padding:13px 14px;border-radius:12px;text-decoration:none;color:#445169;font-size:14px;font-weight:750}.nav a.active{color:var(--blue);background:#edf4ff}.nav a.primary{padding:14px 18px;color:#fff;background:var(--blue)}
+    .main{padding:30px 0 56px}.intro{display:flex;align-items:center;justify-content:space-between;gap:20px}.intro h1{margin:0;font-size:32px;letter-spacing:-.035em}.intro p{margin:7px 0 0;color:var(--muted)}.status-shortcut{display:inline-flex;align-items:center;gap:8px;padding:11px 14px;border:1px solid var(--line);border-radius:13px;background:#fff;text-decoration:none;font-size:13px;font-weight:750}.section-title{display:flex;align-items:end;justify-content:space-between;margin:26px 0 12px}.section-title h2{margin:0;font-size:17px}.section-title span{color:#8a96aa;font-size:12px}.notice{margin:18px 0 0;padding:12px 15px;border-radius:12px;font-size:13px}.notice.error{color:#a51d35;background:#fff0f3;border:1px solid #ffc9d3}.notice.info{color:#1551a5;background:#edf5ff;border:1px solid #c9ddff}
+    .packages{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.package{position:relative;min-height:98px;padding:18px 16px;border:1px solid var(--line);border-radius:16px;text-align:left;color:var(--ink);background:#fff;cursor:pointer;transition:.18s}.package:hover{transform:translateY(-2px);border-color:#a7c5f8;box-shadow:0 12px 24px rgba(20,99,237,.08)}.package.is-selected{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}.package strong,.package b{display:block}.package strong{font-size:14px}.package b{margin-top:6px;color:var(--blue);font-size:23px}.package i{position:absolute;right:14px;bottom:16px;color:#9aa6b8}.package em{position:absolute;right:10px;top:10px;padding:3px 7px;border-radius:999px;color:#177448;background:#eaf9f1;font-size:9px;font-style:normal;font-weight:800}.package:nth-child(4) em{color:#a75b06;background:#fff4df}
+    .checkout{margin-top:18px;border:1px solid var(--line);border-radius:18px;background:#fff;box-shadow:0 12px 32px rgba(31,57,94,.07);overflow:hidden}.checkout[hidden]{display:none}.selected-bar{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:14px;padding:15px 18px;border-bottom:1px solid var(--line);background:#fbfcfe}.selected-bar span,.selected-bar strong{display:block}.selected-bar span{color:#8a96aa;font-size:11px}.selected-bar strong{margin-top:4px;font-size:15px}.selected-price{color:var(--blue);font-size:21px}.change-button,.copy-button{border:1px solid #cfd9e7;border-radius:11px;color:#30405d;background:#fff;cursor:pointer}.change-button{padding:9px 13px}.order-form{padding:18px}.code-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px;border:1px solid #cfe0fa;border-radius:14px;background:#f5f9ff}.code-row span,.code-row strong,.code-row small{display:block}.code-row span{font-size:11px}.code-row strong{margin-top:5px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:20px;letter-spacing:.04em}.code-row small{margin-top:4px;color:var(--muted);font-size:10px}.copy-button{display:inline-flex;align-items:center;gap:7px;padding:10px 13px;color:var(--blue)}.form-head{display:flex;align-items:center;justify-content:space-between;margin:18px 0 10px}.form-head h2{margin:0;font-size:17px}.form-head span{color:#8a96aa;font-size:11px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field label{display:block;margin-bottom:6px;font-size:11px;font-weight:750}.input{position:relative}.input i{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#8190a5}.input input{width:100%;height:54px;padding:0 14px 0 45px;border:1px solid #ced9e9;border-radius:13px;outline:none;background:#f6f9ff}.input input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(20,99,237,.1)}.methods{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.method-input{position:absolute;opacity:0}.method-card{display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--line);border-radius:11px;background:#fff;cursor:pointer;font-size:11px;font-weight:750}.method-input:checked+.method-card{border-color:var(--blue);color:var(--blue);background:#f2f7ff}.terms{display:flex;align-items:flex-start;gap:8px;margin:14px 0 12px;color:var(--muted);font-size:11px}.terms input{accent-color:var(--blue)}.terms a{color:var(--blue);font-weight:750}.pay-button{width:100%;height:56px;border:0;border-radius:13px;color:#fff;background:var(--blue);font-weight:850;cursor:pointer}.pay-button:hover{background:var(--blue-dark)}.pay-button:disabled{opacity:.5;cursor:not-allowed}.form-alert{display:none;margin-top:10px;padding:10px;border-radius:10px;color:#9a4e00;background:#fff4df;font-size:11px}.form-alert.show{display:block}.form-links{display:flex;justify-content:center;gap:20px;margin-top:13px;font-size:11px}.form-links a{text-decoration:none;color:#40506b;font-weight:700}
+    .order-card,.history{margin-top:22px;padding:20px;border:1px solid var(--line);border-radius:18px;background:#fff;box-shadow:0 12px 32px rgba(31,57,94,.06)}.order-head{display:flex;align-items:start;justify-content:space-between;gap:18px}.order-head h2{margin:0;font-size:20px}.order-head p{margin:5px 0 0;color:var(--muted);font-size:12px}.status{padding:7px 10px;border-radius:999px;color:#9b5708;background:#fff2dc;font-size:11px;font-weight:800}.status.done{color:#087044;background:#e8f8ef}.status.expired,.status.failed{color:#a51d35;background:#fff0f3}.order-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:15px}.order-detail{padding:12px;border:1px solid var(--line);border-radius:12px;background:#fbfcfe}.order-detail span,.order-detail strong{display:block}.order-detail span{color:var(--muted);font-size:10px}.order-detail strong{margin-top:4px}.voucher-actions{display:flex;gap:9px;margin-top:14px}.pay-link,.voucher-copy{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px 16px;border-radius:12px;font-weight:800}.pay-link{flex:1;color:#fff;background:var(--blue);text-decoration:none}.voucher-copy{border:1px solid #cfd9e7;color:var(--blue);background:#fff;cursor:pointer}.voucher-actions [hidden]{display:none}.history{scroll-margin-top:18px}.history-head h2{margin:0;font-size:20px}.history-head span{display:block;margin-top:5px;color:var(--muted);font-size:12px}.lookup{display:flex;gap:8px;margin-top:14px}.lookup input{flex:1;height:46px;padding:0 13px;border:1px solid var(--line);border-radius:11px;outline:none}.lookup button{padding:0 17px;border:0;border-radius:11px;color:#fff;background:var(--blue);font-weight:750;cursor:pointer}.history-list{display:grid;gap:9px;margin-top:15px}.history-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;text-decoration:none}.history-item strong,.history-item span{display:block}.history-item span{margin-top:3px;color:var(--muted);font-size:11px}.history-side{text-align:right}.history-side b{color:var(--blue)}.empty{margin-top:15px;padding:24px;border:1px dashed #cad5e5;border-radius:13px;text-align:center;color:var(--muted);font-size:13px}.footer{padding:24px 0;text-align:center;color:#8b97aa;font-size:11px}
+    .qris-payment{margin-top:16px;padding:18px;border:1px solid var(--line);border-radius:14px;text-align:center;background:#fff}.qris-payment[hidden]{display:none}.qris-payment img{display:block;width:240px;max-width:100%;height:auto;margin:12px auto}.qris-payment strong{display:block;font-size:26px;color:var(--blue);margin:6px}.qris-payment p{font-size:12px;color:var(--muted);line-height:1.6}.qris-payment a{display:inline-block;padding:10px 14px;border:1px solid var(--line);border-radius:10px;text-decoration:none;font-size:12px;font-weight:700}
+    @media(max-width:780px){.shell{width:min(100% - 24px,620px)}.topbar-inner{min-height:68px}.brand img{width:44px;height:44px}.brand span,.service,.nav a:not(.primary){display:none}.nav a.primary{padding:11px 13px}.main{padding-top:22px}.intro h1{font-size:27px}.status-shortcut{padding:10px;font-size:0}.status-shortcut i{font-size:16px}.packages{grid-template-columns:1fr 1fr}.fields,.order-grid{grid-template-columns:1fr}.selected-bar{grid-template-columns:1fr auto}.change-button{grid-column:1/-1}.lookup{width:100%}}
+    @media(max-width:430px){.packages{gap:8px}.package{min-height:90px;padding:15px 13px}.package b{font-size:19px}.checkout,.order-card,.history{border-radius:14px}.order-form{padding:14px}.code-row{align-items:flex-start}.copy-button span{display:none}.history-item{align-items:flex-start}.history-side{min-width:82px}}
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="cardx">
-      <div class="head">
-        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-          <div>
-            <div class="fw-bold" style="font-size:18px">Voucher Hotspot</div>
-            <div class="muted small"><%= settings.company_header || 'Portal ISP' %></div>
-          </div>
-          <a class="btn btn-outline-light btn-sm btnx" href="/customer/login">
-            <i class="bi bi-box-arrow-in-right me-1"></i> Login
-          </a>
-        </div>
-      </div>
-      <div class="body">
-        <% if (error) { %>
-          <div class="alert alert-danger">
-            <i class="bi bi-exclamation-triangle me-2"></i><%= error %>
-          </div>
-        <% } %>
-        <% if (info) { %>
-          <div class="alert alert-success">
-            <i class="bi bi-check-circle me-2"></i><%= info %>
-          </div>
-        <% } %>
-
-        <% if (order) { %>
-          <div class="mb-3">
-            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-              <div>
-                <div class="fw-bold">Status Pesanan</div>
-                <div class="muted small">Order #<%= order.id %> â€¢ WA: <%= order.buyer_phone %></div>
-              </div>
-              <div>
-                <% const st = String(order.status || 'pending'); %>
-                <% if (st === 'fulfilled') { %>
-                  <span class="pill pill-p"><i class="bi bi-check-circle"></i> Selesai</span>
-                <% } else if (st === 'paid') { %>
-                  <span class="pill pill-u"><i class="bi bi-hourglass-split"></i> Diproses</span>
-                <% } else { %>
-                  <span class="pill pill-u"><i class="bi bi-clock"></i> Menunggu</span>
-                <% } %>
-              </div>
-            </div>
-            <div class="mt-2">
-              <div class="muted small">Paket: <span class="text-white"><%= order.profile_name %></span> â€¢ Durasi: <span class="text-white"><%= order.validity || '-' %></span> â€¢ Harga: <span class="text-white">Rp <%= Number(order.price || 0).toLocaleString('id-ID') %></span></div>
-              <% if (String(order.status) === 'fulfilled' && order.voucher_code) { %>
-                <div class="alert alert-success mt-3 mb-0">
-                  <div class="fw-bold mb-1"><i class="bi bi-ticket-perforated me-2"></i>Voucher Siap</div>
-                  <div>User: <b><%= order.voucher_code %></b></div>
-                  <div>Pass: <b><%= order.voucher_password %></b></div>
-                  <% if (Number(order.wa_sent || 0) === 1) { %>
-                    <div class="muted small mt-1">Voucher berhasil dikirim ke WhatsApp pembeli.</div>
-                  <% } else if (order.wa_error) { %>
-                    <div class="text-warning small mt-1">WhatsApp gagal terkirim: <%= order.wa_error %></div>
-                    <div class="muted small">Cadangan: simpan kode voucher yang tampil di halaman ini.</div>
-                  <% } else { %>
-                    <div class="muted small mt-1">Jika WhatsApp gagal terkirim, kode voucher tetap tampil di halaman ini.</div>
-                  <% } %>
-                </div>
-              <% } else if (String(order.status) === 'paid') { %>
-                <div class="alert alert-info mt-3 mb-0">
-                  <div class="fw-bold mb-1"><i class="bi bi-hourglass-split me-2"></i>Pembayaran Berhasil</div>
-                  <div class="muted small">Voucher sedang dibuat di MikroTik. Halaman ini akan diperbarui otomatis.</div>
-                </div>
-              <% } else if (String(order.status) === 'pending' && order.payment_link) { %>
-                <a class="btn btn-primary btnx mt-3 w-100" href="<%= order.payment_link %>">
-                  <i class="bi bi-credit-card me-1"></i> Lanjutkan Pembayaran
-                </a>
-              <% } %>
-            </div>
-          </div>
-          <hr style="border-color: rgba(148,163,184,.18)">
-        <% } %>
-
-        <form method="POST" action="/customer/public/voucher/create-payment" class="d-grid gap-2">
-          <div>
-            <label class="muted small mb-1">Nomor WhatsApp Pembeli</label>
-            <input class="form-control" name="buyer_phone" placeholder="Contoh: 08xxxxxxxxxx" required>
-            <div class="muted small mt-1">Kode voucher akan dikirim ke nomor ini.</div>
-          </div>
-
-          <div class="row g-2">
-            <div class="col-12 col-md-7">
-              <label class="muted small mb-1">Paket Voucher</label>
-              <% if (!profiles || profiles.length === 0) { %>
-                <div class="muted small mt-1">Belum ada profile voucher (metadata Mikhmon) di MikroTik.</div>
-              <% } else { %>
-                <div class="voucher-grid mt-1">
-                  <% (profiles || []).forEach((p, idx) => { %>
-                    <input
-                      class="voucher-radio"
-                      type="radio"
-                      name="profile_name"
-                      id="vprofile_<%= idx %>"
-                      value="<%= p.name %>"
-                      <%= idx === 0 ? 'required' : '' %>
-                    >
-                    <label class="voucher-card" for="vprofile_<%= idx %>">
-                      <div class="voucher-title">
-                        <span><%= p.name %></span>
-                        <span class="voucher-price">Rp <%= Number(p.price||0).toLocaleString('id-ID') %></span>
-                      </div>
-                      <p class="voucher-meta">
-                        <i class="bi bi-hourglass-split me-1"></i><%= p.validity %>
-                      </p>
-                    </label>
-                  <% }) %>
-                </div>
-              <% } %>
-            </div>
-
-            <div class="col-12 col-md-5">
-              <label class="muted small mb-1">Metode Pembayaran</label>
-              <% if (paymentChannels && paymentChannels.length > 0) { %>
-                <div class="payment-methods-grid mt-1">
-                  <%
-                    const sortedChannels = [...paymentChannels].sort((a, b) => {
-                      const rank = (channel) => {
-                        const code = String(channel.code || '').toUpperCase();
-                        const source = String(channel.source || '').toLowerCase();
-                        const group = String(channel.group || '');
-                        if (source === 'tripay' && code.startsWith('QRIS')) return 1;
-                        if (code.startsWith('QRIS')) return 2;
-                        if (group === 'E-Wallet') return 10;
-                        if (group === 'Virtual Account') return 20;
-                        if (group === 'Convenience Store') return 30;
-                        if (code === 'STATICQRIS') return 90;
-                        return 80;
-                      };
-                      const prioA = rank(a);
-                      const prioB = rank(b);
-                      return prioA - prioB;
-                    });
-                    const activeChannels = sortedChannels.filter(c => c.active);
-                    activeChannels.forEach((channel, idx) => {
-                      const code = String(channel.code || '').toUpperCase();
-                      const iconUrl = channel.icon_url || channel.iconUrl || '';
-                      const brandMap = {
-                        DANA: { label: 'DANA', cls: 'pb-dana' },
-                        OVO: { label: 'OVO', cls: 'pb-ovo' },
-                        SHOPEEPAY: { label: 'SP', cls: 'pb-shopeepay' },
-                        LINKAJA: { label: 'LA', cls: 'pb-linkaja' },
-                        GOPAY: { label: 'GoPay', cls: 'pb-gopay' }
-                      };
-                      let brand = null;
-                      for (const k of Object.keys(brandMap)) { if (code.includes(k)) { brand = brandMap[k]; break; } }
-                      const bankMap = { BCAVA: 'BCA', BNIVA: 'BNI', BRIVA: 'BRI', MANDIRIVA: 'Mandiri', PERMATAVA: 'Permata', CIMBVA: 'CIMB', DANAMONVA: 'Danamon' };
-                      if (!brand && bankMap[code]) brand = { label: bankMap[code], cls: 'pb-bank' };
-                      const nameMap = { BCAVA: 'BCA VA', BNIVA: 'BNI VA', BRIVA: 'BRI VA', MANDIRIVA: 'Mandiri VA', PERMATAVA: 'Permata VA', CIMBVA: 'CIMB VA', DANAMONVA: 'Danamon VA', QRIS: 'QRIS Tripay', QRIS2: 'QRIS Tripay' };
-                      let shortName = nameMap[code] || String(channel.name || '').trim();
-                      shortName = shortName.replace(/virtual account/ig, 'VA').replace(/^bank\s+/ig, '').replace(/\s+/g, ' ').trim();
-                      if (!nameMap[code] && code.includes('QRIS') && brand) shortName = `QRIS ${brand.label}`;
-                      const group = String(channel.group || '');
-                      const isQrisTripay = code.startsWith('QRIS');
-                      const groupIcon = isQrisTripay ? 'bi-qr-code-scan' : group === 'Virtual Account' ? 'bi-bank2' : group === 'E-Wallet' ? 'bi-wallet2' : group === 'Convenience Store' ? 'bi-shop' : 'bi-qr-code-scan';
-                      const shortGroup = isQrisTripay ? 'QRIS' : group === 'Virtual Account' ? 'VA' : group === 'E-Wallet' ? 'E-Wallet' : group === 'Convenience Store' ? 'CS' : group === 'QRIS' ? 'QRIS' : group;
-                      const radioId = `pm_${idx}_${code}`;
-                  %>
-                    <input class="pm-radio" type="radio" id="<%= radioId %>" name="method" value="<%= channel.code %>" <%= idx === 0 ? 'checked required' : '' %>>
-                    <label class="pay-method-item" for="<%= radioId %>">
-                      <div class="p-icon">
-                        <% if (iconUrl) { %>
-                          <img class="p-logo" src="<%= iconUrl %>" alt="<%= channel.name %>" loading="lazy" referrerpolicy="no-referrer">
-                        <% } else if (brand) { %>
-                          <span class="p-badge <%= brand.cls %>"><%= brand.label %></span>
-                        <% } else { %>
-                          <i class="bi <%= groupIcon %>"></i>
-                        <% } %>
-                      </div>
-                      <div class="p-info">
-                        <span class="p-name"><%= shortName %></span>
-                        <span class="p-sub"><%= shortGroup %></span>
-                      </div>
-                    </label>
-                  <% }) %>
-                </div>
-              <% } else { %>
-                <input type="hidden" name="method" value="QRIS">
-                <div class="payment-methods-grid mt-1">
-                  <div class="pay-method-item" style="cursor: default">
-                    <div class="p-icon"><i class="bi bi-qr-code-scan"></i></div>
-                    <div class="p-info">
-                      <span class="p-name">QRIS / E-Wallet</span>
-                      <span class="p-sub">
-                        <span class="p-chip">DANA</span>
-                        <span class="p-chip">OVO</span>
-                        <span class="p-chip">ShopeePay</span>
-                        <span class="p-chip">LinkAja</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              <% } %>
-            </div>
-          </div>
-
-          <div class="form-check mt-1">
-            <input class="form-check-input" type="checkbox" value="1" id="tos_voucher" name="tos" required>
-            <label class="form-check-label muted" for="tos_voucher">
-              Saya setuju dengan <a href="/customer/tos" target="_blank" rel="noopener">Syarat & Ketentuan (TOS)</a>
-            </label>
-          </div>
-
-          <button class="btn btn-primary btnx mt-2" type="submit" <%= (!profiles || profiles.length === 0) ? 'disabled' : '' %>>
-            <i class="bi bi-credit-card me-1"></i> Bayar & Buat Voucher
-          </button>
-        </form>
-
-        <div class="muted small mt-4">
-          &copy; <%= new Date().getFullYear() %> <%= settings.company_header || '' %>
-        </div>
-      </div>
-    </div>
-  </div>
-  <% if (order && (String(order.status) === 'paid' || String(order.status) === 'pending') && !order.voucher_code) { %>
+  <% const logo = settings.partner_logo_url || settings.company_logo_url || settings.pwa_logo_url || '/img/sickas-logo.png'; %>
+  <header class="topbar"><div class="shell topbar-inner"><a class="brand" href="/customer/voucher"><img src="<%= logo %>" alt="Logo SICKAS"><span><strong>SICKAS WiFi</strong><span>Voucher internet online</span></span></a><nav class="nav"><span class="service">Layanan aktif</span><a class="active" href="/customer/voucher">Beli Voucher</a><a href="#riwayat">Cek Status</a><a href="<%= settings.company_whatsapp_url || settings.whatsapp_link || '#riwayat' %>">Bantuan</a><a class="primary" href="http://sickasid.net/login">Gunakan Voucher</a></nav></div></header>
+  <main class="shell main">
+    <section class="intro"><div><h1>Beli Voucher WiFi</h1><p>Pilih durasi voucher, lalu isi data pembeli.</p></div><a class="status-shortcut" href="#riwayat"><i class="bi bi-receipt"></i> Cek status</a></section>
+    <% if (error) { %><div class="notice error"><%= error %></div><% } %><% if (info) { %><div class="notice info"><%= info %></div><% } %>
+    <div class="section-title"><h2>Pilih voucher</h2><span>Tap salah satu paket</span></div>
+    <section class="packages" aria-label="Pilihan paket voucher"><% profiles.forEach((profile) => { %><button class="package" type="button" data-profile="<%= profile.name %>" data-label="<%= profile.label %>" data-price="<%= Number(profile.price || 0) %>" data-code="<%= previewCodes?.[profile.name] || '' %>" data-token="<%= previewTokens?.[profile.name] || '' %>" aria-pressed="false"><strong><%= profile.label %></strong><b>Rp<%= Number(profile.price || 0).toLocaleString('id-ID') %></b><% if (profile.badge) { %><em><%= profile.badge %></em><% } %><i class="bi bi-arrow-right"></i></button><% }) %></section>
+    <section class="checkout" id="checkout" hidden>
+      <div class="selected-bar"><div><span>Voucher dipilih</span><strong id="selectedLabel">-</strong></div><b class="selected-price" id="selectedPrice">-</b><button class="change-button" id="changePackage" type="button">Ganti</button></div>
+      <form class="order-form" id="orderForm" action="/customer/public/voucher/create-payment" method="post" novalidate>
+        <input type="hidden" name="profile_name" id="profileName"><input type="hidden" id="voucherCode"><input type="hidden" name="voucher_token" id="voucherToken">
+        <div class="code-row"><div><span>Kode voucher</span><strong id="codePreview">-</strong><small>Belum aktif. Aktif otomatis setelah pembayaran berhasil.</small></div><button class="copy-button" id="copyCode" type="button"><i class="bi bi-copy"></i><span>Salin</span></button></div>
+        <div class="form-head"><h2>Data pembeli</h2><span>Untuk identifikasi transaksi</span></div>
+        <div class="fields"><div class="field"><label for="buyerName">Nama</label><div class="input"><i class="bi bi-person"></i><input id="buyerName" name="buyer_name" maxlength="80" autocomplete="name" placeholder="Nama pembeli" required></div></div><div class="field"><label for="buyerPhone">Nomor WhatsApp</label><div class="input"><i class="bi bi-telephone"></i><input id="buyerPhone" name="buyer_phone" inputmode="numeric" autocomplete="tel" placeholder="08xxxxxxxxxx" required></div></div></div>
+        <% if (paymentChannels?.length) { %><div class="methods"><% paymentChannels.forEach((channel, index) => { const code = String(channel.code || '').toUpperCase(); %><div><input class="method-input" type="radio" name="method" id="method<%= index %>" value="<%= code %>" <%= index === 0 ? 'checked' : '' %>><label class="method-card" for="method<%= index %>"><i class="bi bi-qr-code-scan"></i><span><%= code === 'STATICQRIS' ? 'QRIS SICKAS (cadangan)' : (code.startsWith('QRIS') ? 'QRIS Tripay' : channel.name) %></span></label></div><% }) %></div><% } %>
+        <label class="terms"><input type="checkbox" name="tos" value="1" id="tos"><span>Saya setuju dengan <a href="/customer/tos" target="_blank" rel="noopener">Syarat & Ketentuan</a>.</span></label>
+        <button class="pay-button" id="payButton" type="submit" disabled>Bayar via QRIS <i class="bi bi-arrow-right"></i></button><div class="form-alert" id="formAlert">Isi nama, nomor WhatsApp, dan setujui syarat untuk melanjutkan.</div><div class="form-links"><a href="#riwayat"><i class="bi bi-receipt"></i> Cek pembayaran</a><a href="<%= settings.company_whatsapp_url || settings.whatsapp_link || '#riwayat' %>"><i class="bi bi-question-circle"></i> Bantuan</a></div>
+      </form>
+    </section>
+    <% if (order) { const currentStatus = String(order.status || 'pending'); const isFulfilled = currentStatus === 'fulfilled'; const isExpired = currentStatus === 'expired'; const isFailed = currentStatus === 'failed'; const paymentUnavailable = currentStatus === 'pending' && !order.payment_link; const isStaticQris = order.payment_gateway === 'static'; %><section class="order-card" id="statusOrder" data-status-url="/customer/public/voucher/status?order=<%= order.id %>&amp;t=<%= encodeURIComponent(orderStatusToken || '') %>" data-status="<%= currentStatus %>"><div class="order-head"><div><h2>Status voucher</h2><p><%= order.payment_order_id || `Order #${order.id}` %> &bull; <%= order.buyer_name || 'Pembeli' %></p></div><span class="status <%= isFulfilled ? 'done' : (isExpired ? 'expired' : (isFailed ? 'failed' : '')) %>" id="voucherStatusBadge"><%= isFulfilled ? 'Voucher aktif' : (currentStatus === 'paid' ? 'Menyiapkan voucher' : (isExpired ? 'Kedaluwarsa' : (isFailed ? 'Pembayaran gagal' : (isStaticQris ? 'Menunggu pembayaran QRIS' : (paymentUnavailable ? 'Pembayaran belum tersedia' : 'Belum dibayar'))))) %></span></div><div class="order-grid"><div class="order-detail"><span>Paket</span><strong><%= order.profile_name %> &bull; Rp<%= Number(order.price || 0).toLocaleString('id-ID') %></strong></div><div class="order-detail"><span>Kode voucher</span><strong id="activeVoucherCode"><%= order.voucher_code || 'Disiapkan sistem' %></strong></div></div><div class="notice <%= isExpired || isFailed ? 'error' : 'info' %>" id="voucherStatusMessage" aria-live="polite"><%= isFulfilled ? 'Voucher siap digunakan. Hubungkan ke WiFi SICKAS, lalu masukkan kode atau pilih Gunakan voucher sekarang.' : (currentStatus === 'paid' ? 'Pembayaran diterima. Voucher sedang disiapkan otomatis. Tidak perlu membayar lagi.' : (isExpired ? 'Waktu pembayaran sudah berakhir. Silakan buat pesanan baru.' : (isFailed ? 'Pembayaran gagal diproses. Silakan buat pesanan baru.' : (isStaticQris ? 'QRIS statis voucher dinonaktifkan. Jika sudah membayar, hubungi admin dengan nomor pesanan; jangan membayar ulang.' : (paymentUnavailable ? 'Tautan pembayaran belum berhasil dibuat. Jika saldo sudah terpotong, jangan membayar lagi; hubungi admin dengan nomor pesanan dan referensi pembayaran.' : 'Menunggu pembayaran terverifikasi. Status diperbarui otomatis tanpa memuat ulang halaman.'))))) %></div><% if (isStaticQris && currentStatus === "pending" && voucherQrisDataUrl) { %><div class="qris-payment" id="voucherQrisPayment"><span>Total pembayaran QRIS</span><strong>Rp<%= Number(order.qris_pay_amount || 0).toLocaleString("id-ID") %></strong><p>Harga paket Rp<%= Number(order.price || 0).toLocaleString("id-ID") %> + kode unik <%= order.qris_unique_code %>.<br>Bayar tepat sesuai total agar dapat diverifikasi.</p><img src="<%= voucherQrisDataUrl %>" alt="QRIS pembayaran voucher pesanan <%= order.id %>" width="240" height="240"><a href="<%= voucherQrisDataUrl %>" download="qris-voucher-<%= order.id %>.png">Unduh QRIS</a><p>Berlaku sampai <%= new Date(order.payment_expires_at).toLocaleString("id-ID",{timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit",day:"numeric",month:"short"}) %> WIB.<br>Simpan halaman ini untuk melihat kode voucher setelah pembayaran.</p></div><% } %><div class="voucher-actions"><a class="pay-link" id="voucherPaymentAction" href="<%= order.payment_link || '#' %>" <%= currentStatus !== 'pending' || !order.payment_link || isStaticQris ? 'hidden' : '' %>><i class="bi bi-credit-card"></i> Lanjutkan pembayaran</a><a class="pay-link" id="voucherLoginAction" href="<%= orderLoginUrl || '#' %>" <%= !isFulfilled ? 'hidden' : '' %>><i class="bi bi-wifi"></i> Gunakan voucher sekarang</a><button class="voucher-copy" id="copyActiveVoucher" type="button" <%= !isFulfilled ? 'hidden' : '' %>><i class="bi bi-copy"></i><span>Salin kode</span></button></div></section><% } %>
+    <section class="history" id="riwayat"><div class="history-head"><h2>Histori voucher</h2><span>Masukkan nomor WhatsApp yang digunakan saat membeli.</span></div><form class="lookup" method="get" action="/customer/voucher"><input name="phone" inputmode="numeric" value="<%= phoneLookup || '' %>" placeholder="08xxxxxxxxxx" required><button type="submit">Lihat histori</button></form><% if (historyOrders?.length) { %><div class="history-list"><% historyOrders.forEach((item) => { const status = String(item.status || 'pending'); %><a class="history-item" href="/customer/voucher?order=<%= item.id %>&t=<%= encodeURIComponent(item.status_token || '') %><%= phoneLookup ? `&phone=${encodeURIComponent(phoneLookup)}` : '' %>#statusOrder"><span><strong>Voucher <%= item.profile_name %></strong><span><%= item.buyer_name || 'Pembeli' %> &bull; Kode: <%= item.voucher_code || '-' %> &bull; <%= new Date(item.created_at).toLocaleString('id-ID') %></span></span><span class="history-side"><b>Rp<%= Number(item.price || 0).toLocaleString('id-ID') %></b><span><%= status === 'fulfilled' ? 'Voucher aktif' : (status === 'paid' ? 'Diproses' : (status === 'expired' ? 'Kedaluwarsa' : (status === 'failed' ? 'Pembayaran gagal' : (item.payment_gateway === 'static' ? 'Menunggu pembayaran QRIS' : (!item.payment_link ? 'Pembayaran belum tersedia' : 'Belum dibayar'))))) %></span></span></a><% }) %></div><% } else { %><div class="empty">Belum ada histori voucher<%= phoneLookup ? ' untuk nomor tersebut' : ' di perangkat ini' %>.</div><% } %></section>
+    <footer class="footer">&copy; <%= new Date().getFullYear() %> <%= settings.company_header || 'SICKAS WiFi' %></footer>
+  </main>
   <script>
-    setTimeout(() => {
-      try { window.location.reload(); } catch (e) {}
-    }, 5000);
-  </script>
-  <% } %>
-  <script>
-    (function () {
-      const methodRadios = Array.from(document.querySelectorAll('.pm-radio[name="method"]'));
-      if (!methodRadios.length) return;
-      function syncSelectedPaymentMethod() {
-        methodRadios.forEach(input => {
-          const card = input.nextElementSibling;
-          if (!card || !card.classList || !card.classList.contains('pay-method-item')) return;
-          const checked = !!input.checked;
-          card.classList.toggle('is-selected', checked);
-          card.setAttribute('aria-pressed', checked ? 'true' : 'false');
-        });
-      }
-      methodRadios.forEach(input => input.addEventListener('change', syncSelectedPaymentMethod));
-      syncSelectedPaymentMethod();
-    })();
+    const checkout=document.getElementById('checkout'),form=document.getElementById('orderForm'),profileName=document.getElementById('profileName'),voucherCode=document.getElementById('voucherCode'),voucherToken=document.getElementById('voucherToken'),selectedLabel=document.getElementById('selectedLabel'),selectedPrice=document.getElementById('selectedPrice'),codePreview=document.getElementById('codePreview'),nameInput=document.getElementById('buyerName'),phoneInput=document.getElementById('buyerPhone'),tos=document.getElementById('tos'),payButton=document.getElementById('payButton'),formAlert=document.getElementById('formAlert');
+    const rupiah=value=>new Intl.NumberFormat('id-ID').format(Number(value||0)),normalizePhone=value=>String(value||'').replace(/\D/g,'').slice(0,15),validPhone=value=>/^08\d{8,13}$/.test(normalizePhone(value));
+    const syncForm=()=>{const ready=profileName.value&&nameInput.value.trim().length>=2&&validPhone(phoneInput.value)&&tos.checked;payButton.disabled=!ready;if(ready)formAlert.classList.remove('show')};
+    document.querySelectorAll('.package').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('.package').forEach(item=>{item.classList.toggle('is-selected',item===button);item.setAttribute('aria-pressed',item===button?'true':'false')});profileName.value=button.dataset.profile||'';voucherCode.value=button.dataset.code||'';voucherToken.value=button.dataset.token||'';selectedLabel.textContent=button.dataset.label||'-';selectedPrice.textContent=`Rp${rupiah(button.dataset.price)}`;codePreview.textContent=voucherCode.value||'-';payButton.innerHTML=`Bayar Rp${rupiah(button.dataset.price)} via QRIS <i class="bi bi-arrow-right"></i>`;checkout.hidden=false;syncForm();requestAnimationFrame(()=>checkout.scrollIntoView({behavior:'smooth',block:'start'}))}));
+    document.getElementById('changePackage').addEventListener('click',()=>document.querySelector('.packages').scrollIntoView({behavior:'smooth',block:'center'}));
+    document.getElementById('copyCode').addEventListener('click',async event=>{if(!voucherCode.value)return;const button=event.currentTarget;try{await navigator.clipboard.writeText(voucherCode.value);button.querySelector('span').textContent='Tersalin'}catch{button.querySelector('span').textContent='Gagal'}setTimeout(()=>{button.querySelector('span').textContent='Salin'},1200)});
+    nameInput.addEventListener('input',syncForm);phoneInput.addEventListener('input',()=>{phoneInput.value=normalizePhone(phoneInput.value);syncForm()});tos.addEventListener('change',syncForm);form.addEventListener('submit',event=>{syncForm();if(payButton.disabled){event.preventDefault();formAlert.classList.add('show');return}payButton.disabled=true;payButton.innerHTML='<i class="bi bi-arrow-repeat"></i> Menyiapkan pembayaran...'});
+    const statusCard=document.getElementById('statusOrder');
+    if(statusCard){const badge=document.getElementById('voucherStatusBadge'),message=document.getElementById('voucherStatusMessage'),activeCode=document.getElementById('activeVoucherCode'),paymentAction=document.getElementById('voucherPaymentAction'),loginAction=document.getElementById('voucherLoginAction'),copyActive=document.getElementById('copyActiveVoucher'),terminal=new Set(['fulfilled','expired','failed']);let currentStatus=statusCard.dataset.status||'pending';const renderStatus=data=>{currentStatus=data.status||currentStatus;statusCard.dataset.status=currentStatus;const qrBlock=document.getElementById('voucherQrisPayment');if(qrBlock)qrBlock.hidden=currentStatus!=='pending'||!data.staticQris;badge.textContent=data.statusLabel||'Menunggu pembaruan';badge.className=`status ${currentStatus==='fulfilled'?'done':(terminal.has(currentStatus)?currentStatus:'')}`;message.className=`notice ${['expired','failed'].includes(currentStatus)?'error':'info'}`;if(currentStatus==='fulfilled'){activeCode.textContent=data.voucherCode||activeCode.textContent;message.textContent='Voucher siap digunakan. Hubungkan ke WiFi SICKAS, lalu masukkan kode atau pilih Gunakan voucher sekarang.';loginAction.href=data.loginUrl||'#';loginAction.hidden=!data.loginUrl;copyActive.hidden=false;paymentAction.hidden=true}else if(currentStatus==='paid'){message.textContent='Pembayaran diterima. Voucher sedang disiapkan otomatis. Tidak perlu membayar lagi.';paymentAction.hidden=true;loginAction.hidden=true;copyActive.hidden=true}else if(currentStatus==='expired'){message.textContent='Waktu pembayaran sudah berakhir. Silakan buat pesanan baru.';paymentAction.hidden=true;loginAction.hidden=true;copyActive.hidden=true}else if(currentStatus==='failed'){message.textContent='Pembayaran gagal diproses. Silakan buat pesanan baru.';paymentAction.hidden=true;loginAction.hidden=true;copyActive.hidden=true}else{message.textContent=data.staticQris?'QRIS statis voucher dinonaktifkan. Jika sudah membayar, hubungi admin dengan nomor pesanan; jangan membayar ulang.':data.paymentUrl?'Menunggu pembayaran terverifikasi. Status diperbarui otomatis tanpa memuat ulang halaman.':'Tautan pembayaran belum berhasil dibuat. Jika saldo sudah terpotong, jangan membayar lagi; hubungi admin dengan nomor pesanan dan referensi pembayaran.';paymentAction.href=data.paymentUrl||paymentAction.href;paymentAction.hidden=!data.paymentUrl;loginAction.hidden=true;copyActive.hidden=true}};const pollStatus=async()=>{try{const response=await fetch(statusCard.dataset.statusUrl,{headers:{Accept:'application/json'},cache:'no-store'});const data=await response.json();if(response.ok&&data.success)renderStatus(data)}catch{}if(!terminal.has(currentStatus))setTimeout(pollStatus,4000)};copyActive.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(activeCode.textContent.trim());copyActive.querySelector('span').textContent='Tersalin'}catch{copyActive.querySelector('span').textContent='Gagal'}setTimeout(()=>{copyActive.querySelector('span').textContent='Salin kode'},1200)});if(!terminal.has(currentStatus))setTimeout(pollStatus,1500)}
   </script>
 </body>
 </html>

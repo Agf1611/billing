@@ -1,3 +1,13 @@
+const rateLimit = require('express-rate-limit');
+
+const publicBillingLookupLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => res.redirect('/customer/check-billing?err=' + encodeURIComponent('Terlalu banyak percobaan. Silakan tunggu beberapa menit lalu coba lagi.'))
+});
+
 function registerPublicPortalRoutes(router, deps) {
   const {
     getSettingsWithCache,
@@ -5,8 +15,21 @@ function registerPublicPortalRoutes(router, deps) {
     billingSvc,
     getCustomerPaymentChannels,
     signPublicToken,
-    verifyPublicToken
+    verifyPublicToken,
+    paymentAttemptSvc
   } = deps;
+
+  function maskName(value = '') {
+    const words = String(value || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return 'Pelanggan';
+    return words.map((word) => word.length <= 2 ? `${word[0] || ''}*` : `${word.slice(0, 2)}${'*'.repeat(Math.min(5, word.length - 2))}`).join(' ');
+  }
+
+  function maskPhone(value = '') {
+    const digits = String(value || '').replace(/\D/g, '');
+    if (digits.length < 7) return digits ? `${digits.slice(0, 2)}***` : '-';
+    return `${digits.slice(0, 4)}****${digits.slice(-3)}`;
+  }
 
   function resolveLoggedInCustomer(req) {
     const customerId = Number(req.session?.customerId || 0);
@@ -78,7 +101,9 @@ function registerPublicPortalRoutes(router, deps) {
   }
 
   function buildInvoicePaymentTokens(unpaidInvoices, customer, lookup, secret) {
-    const exp = Date.now() + 15 * 60 * 1000;
+    const settings = getSettingsWithCache();
+    const qrisExpiryMinutes = Math.max(5, Math.min(1440, Number.parseInt(settings.qris_dynamic_expiry_minutes, 10) || 30));
+    const exp = Date.now() + Math.max(15, qrisExpiryMinutes + 5) * 60 * 1000;
     const invoiceTokens = (Array.isArray(unpaidInvoices) ? unpaidInvoices : []).reduce((acc, inv) => {
       acc[String(inv.id)] = signPublicToken(
         { invoiceId: Number(inv.id), customerId: Number(inv.customer_id), lookup, exp },
@@ -139,6 +164,22 @@ function registerPublicPortalRoutes(router, deps) {
     res.render('login', { error: null, settings, form: { rememberMe: true } });
   });
 
+  router.post('/check-billing', publicBillingLookupLimiter, (req, res) => {
+    const settings = getSettingsWithCache();
+    const lookup = String(req.body.lookup || req.body.q || '').trim();
+    const customer = findCustomerForPublicBilling(lookup);
+    if (!customer) {
+      return res.redirect('/customer/check-billing?err=' + encodeURIComponent('Data tidak cocok. Periksa kembali ID pelanggan atau nomor HP.'));
+    }
+    const token = signPublicToken({
+      scope: 'billing_lookup',
+      customerId: Number(customer.id),
+      lookup: resolveCustomerLookup(customer, lookup),
+      exp: Date.now() + 15 * 60 * 1000
+    }, settings.session_secret || '');
+    return res.redirect(`/customer/check-billing?t=${encodeURIComponent(token)}`);
+  });
+
   router.get('/check-billing', async (req, res) => {
     const settings = getSettingsWithCache();
     const query = String(req.query.q || '').trim();
@@ -163,7 +204,7 @@ function registerPublicPortalRoutes(router, deps) {
       const invoiceIds = Array.isArray(payload?.invoiceIds)
         ? payload.invoiceIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
         : [];
-      if (payload && customerId > 0 && (invoiceId > 0 || invoiceIds.length > 0)) {
+      if (payload && customerId > 0 && (invoiceId > 0 || invoiceIds.length > 0 || payload.scope === 'billing_lookup')) {
         const tokenInvoiceIds = invoiceId > 0 ? [invoiceId] : invoiceIds;
         const tokenInvoices = tokenInvoiceIds
           .map((id) => billingSvc.getInvoiceById(id))
@@ -179,8 +220,26 @@ function registerPublicPortalRoutes(router, deps) {
                 invoices.unshift(invoice);
               }
             });
+            const rawUnpaidInvoices = invoices.filter(isUnpaidInvoice);
+            const recoveryTarget = typeof billingSvc.resolvePrepaidRecoveryPaymentTarget === 'function'
+              ? billingSvc.resolvePrepaidRecoveryPaymentTarget(
+                  customer.id,
+                  rawUnpaidInvoices.map((invoice) => invoice.id),
+                  new Date(),
+                  { actorName: 'Portal Cek Tagihan' }
+                )
+              : { applies: false, invoices: rawUnpaidInvoices };
+            if (recoveryTarget.applies && recoveryTarget.invoices.length) {
+              recoveryTarget.invoices.forEach((invoice) => {
+                if (!invoices.some((item) => Number(item?.id || 0) === Number(invoice.id))) {
+                  invoices.unshift(invoice);
+                }
+              });
+            }
             invoices = decorateInvoicesForPublic(invoices, customer);
-            unpaidInvoices = invoices.filter(isUnpaidInvoice);
+            unpaidInvoices = recoveryTarget.applies
+              ? decorateInvoicesForPublic(recoveryTarget.invoices, customer)
+              : invoices.filter(isUnpaidInvoice);
             const paymentTokens = buildInvoicePaymentTokens(unpaidInvoices, customer, lookup, secret);
             invoiceTokens = paymentTokens.invoiceTokens;
             bulkToken = paymentTokens.bulkToken;
@@ -197,40 +256,34 @@ function registerPublicPortalRoutes(router, deps) {
       customer = findCustomerForPublicBilling(query);
       if (customer) {
         const lookup = resolveCustomerLookup(customer, query);
-        invoices = decorateInvoicesForPublic(billingSvc.getInvoicesByAny(lookup) || [], customer);
-        unpaidInvoices = invoices.filter(isUnpaidInvoice);
-        const paymentTokens = buildInvoicePaymentTokens(unpaidInvoices, customer, lookup, secret);
-        invoiceTokens = paymentTokens.invoiceTokens;
-        bulkToken = paymentTokens.bulkToken;
+        const token = signPublicToken({
+          scope: 'billing_lookup',
+          customerId: Number(customer.id),
+          lookup,
+          exp: Date.now() + 15 * 60 * 1000
+        }, secret);
+        return res.redirect(`/customer/check-billing?t=${encodeURIComponent(token)}`);
       } else {
-        const numericOnly = query.replace(/\D/g, '');
-        const allowFuzzySearch = !numericOnly || /[a-z]/i.test(query);
-        const invs = allowFuzzySearch ? (billingSvc.getInvoicesByAny(query) || []) : [];
-        const unpaid = (Array.isArray(invs) ? invs : []).filter((item) => item && item.status === 'unpaid');
-        const map = new Map();
-        for (const inv of unpaid) {
-          const customerId = Number(inv.customer_id || 0);
-          if (!Number.isFinite(customerId) || customerId <= 0) continue;
-          const prev = map.get(customerId) || {
-            customer_id: customerId,
-            customer_code: inv.customer_code || '',
-            customer_name: inv.customer_name || '-',
-            customer_phone: inv.customer_phone || '',
-            unpaid_count: 0,
-            total_amount: 0
-          };
-          prev.unpaid_count += 1;
-          prev.total_amount += Number(inv.amount || 0) || 0;
-          map.set(customerId, prev);
-        }
-        matches = Array.from(map.values()).sort((a, b) => {
-          const au = Number(a.unpaid_count || 0);
-          const bu = Number(b.unpaid_count || 0);
-          if (au !== bu) return bu - au;
-          return String(a.customer_name || '').localeCompare(String(b.customer_name || ''), 'id');
-        });
+        matches = [];
       }
     }
+
+    const paidInvoices = invoices
+      .filter((invoice) => String(invoice?.status || '').toLowerCase() === 'paid')
+      .sort((a, b) => new Date(b.paid_at || 0).getTime() - new Date(a.paid_at || 0).getTime())
+      .slice(0, 6);
+    const paidReceiptTokens = paidInvoices.reduce((acc, invoice) => {
+      acc[String(invoice.id)] = signPublicToken({
+        invoiceId: Number(invoice.id),
+        customerId: Number(invoice.customer_id),
+        lookup: resolveCustomerLookup(customer || {}, ''),
+        exp: Date.now() + 15 * 60 * 1000
+      }, secret);
+      return acc;
+    }, {});
+    const latestAttempt = customer && paymentAttemptSvc
+      ? paymentAttemptSvc.getLatestAttemptForCustomer(customer.id)
+      : null;
 
     res.render('public_check_billing', {
       settings,
@@ -238,10 +291,22 @@ function registerPublicPortalRoutes(router, deps) {
       customer,
       invoices,
       unpaidInvoices,
+      paidInvoices,
+      paidReceiptTokens,
       invoiceTokens,
       bulkToken,
       matches,
       paymentChannels,
+      accessToken: publicToken,
+      latestAttempt: paymentAttemptSvc ? paymentAttemptSvc.getPublicState(latestAttempt) : null,
+      publicCustomer: customer ? {
+        id: Number(customer.id),
+        code: String(customer.customer_code || customer.id || ''),
+        name: maskName(customer.name),
+        phone: maskPhone(customer.phone),
+        packageName: String(customer.package_name || '-'),
+        status: String(customer.status || 'active').toLowerCase()
+      } : null,
       error: error || tokenError || null,
       info
     });

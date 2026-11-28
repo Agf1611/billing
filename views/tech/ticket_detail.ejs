@@ -1,0 +1,103 @@
+<%- include('partials/header') %>
+
+<%
+  const status = String(ticket.status || 'open');
+  const isAssigned = status === 'assigned';
+  const isEnRoute = status === 'en_route';
+  const isWorking = status === 'in_progress';
+  const isWaiting = status === 'waiting_customer';
+  const isClosed = ['resolved', 'cancelled'].includes(status);
+  const customerLatitude = Number(ticket.customer_lat);
+  const customerLongitude = Number(ticket.customer_lng);
+  const hasCustomerCoordinates = ticket.customer_lat != null && ticket.customer_lng != null && String(ticket.customer_lat).trim()!=='' && String(ticket.customer_lng).trim()!=='' && Number.isFinite(customerLatitude) && Number.isFinite(customerLongitude)
+    && customerLatitude >= -90 && customerLatitude <= 90
+    && customerLongitude >= -180 && customerLongitude <= 180
+    && !(customerLatitude === 0 && customerLongitude === 0);
+  const routeDestination = hasCustomerCoordinates
+    ? `${customerLatitude},${customerLongitude}`
+    : String(ticket.customer_address || '').trim();
+  const routeHref = routeDestination
+    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(routeDestination)}&travelmode=driving&dir_action=navigate`
+    : '';
+%>
+
+
+
+<div class="ticket-detail-toolbar">
+  <div><div class="text-secondary small">Tugas Gangguan</div><h5>Tiket #<%= ticket.id %></h5></div>
+  <a href="/tech" aria-label="Kembali"><i class="bi bi-arrow-left"></i></a>
+</div>
+
+<div class="t-card">
+  <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+    <div><div class="fw-bold"><%= ticket.subject %></div><div class="text-secondary small mt-1"><%= ticket.category_label %></div></div>
+    <span class="badge-status badge-<%= status %>"><%= ticket.status_label %></span>
+  </div>
+  <div class="ticket-facts">
+    <div class="ticket-fact"><span>Pelanggan</span><strong><%= ticket.customer_name %></strong></div>
+    <div class="ticket-fact"><span>Prioritas</span><strong><%= ticket.priority_label %></strong></div>
+    <div class="ticket-fact"><span>Telepon</span><strong><%= ticket.customer_phone || '-' %></strong></div>
+    <div class="ticket-fact"><span>Target selesai</span><strong><%= formatBillingDateTime(ticket.resolution_due_at) %></strong></div>
+    <div class="ticket-fact is-wide"><span>Alamat</span><strong><%= ticket.customer_address || '-' %></strong></div>
+  </div>
+  <% if (ticket.response_overdue || ticket.resolution_overdue) { %><div class="ticket-sla-alert"><i class="bi bi-exclamation-triangle me-1"></i>Tiket melewati target layanan dan perlu diprioritaskan.</div><% } %>
+  <div class="ticket-action-grid">
+    <% if(!isClosed){ %><a class="btn btn-outline-primary" href="/tech/assistant?customerId=<%= Number(ticket.customer_id) %>"><i class="bi bi-chat-square-text"></i>Asisten</a><% } %>
+    <% if (isAssigned) { %><form method="POST" action="/tech/tickets/<%= ticket.id %>/depart"><button class="btn btn-primary w-100" type="submit"><i class="bi bi-sign-turn-right"></i>Menuju Lokasi</button></form><% } %>
+    <% if (isEnRoute) { %><form method="POST" action="/tech/tickets/<%= ticket.id %>/start"><button class="btn btn-primary w-100" type="submit"><i class="bi bi-tools"></i>Mulai Perbaikan</button></form><% } %>
+    <% if (ticket.customer_phone) { %><a class="btn btn-outline-success" href="https://wa.me/<%= String(ticket.customer_phone).replace(/\D/g,'').replace(/^0/,'62') %>"><i class="bi bi-whatsapp"></i>WhatsApp</a><% } %>
+    <% if (routeHref) { %><a class="btn btn-outline-info" href="<%= routeHref %>" target="_blank" rel="noopener"><i class="bi bi-sign-turn-right"></i>Rute</a><% } %>
+  </div>
+</div>
+
+<div class="t-card">
+  <div class="fw-bold mb-3"><i class="bi bi-chat-dots me-1"></i>Percakapan</div>
+  <% if (isWaiting) { %>
+    <div class="alert alert-warning py-2 px-3 mb-3"><div class="d-flex align-items-center justify-content-between gap-2"><span><i class="bi bi-hourglass-split me-1"></i>Menunggu balasan pelanggan</span><strong data-wait-countdown data-due-at="<%= ticket.customer_wait_due_at || '' %>">--:--</strong></div><small><%= ticket.customer_wait_stage === 'closing' ? 'Pengingat sudah dikirim.' : ticket.customer_wait_stage === 'reminder' ? 'Pengingat otomatis sudah dijadwalkan.' : 'Tiket mengikuti aturan tunggu lama.' %></small><form method="POST" action="/tech/tickets/<%= ticket.id %>/update" class="mt-2"><input type="hidden" name="status" value="in_progress"><button class="btn btn-outline-warning btn-sm" type="submit"><i class="bi bi-play-circle me-1"></i>Batalkan Menunggu</button></form></div>
+  <% } %>
+  <div class="ticket-chat" data-ticket-chat>
+    <% (messages || []).forEach((item) => { const sender = String(item.sender_type || 'customer'); %>
+      <div class="ticket-message <%= sender === 'technician' ? 'mine' : sender === 'system' ? 'system' : '' %>">
+        <% if (item.message) { %><div><%= item.message %></div><% } %>
+        <% if (item.image_url) { %><a href="<%= item.image_url %>" target="_blank" rel="noopener"><img src="<%= item.image_url %>" alt="Lampiran tiket"></a><% } %>
+        <div class="ticket-message-meta"><span><%= item.sender_name || (sender === 'customer' ? 'Pelanggan' : sender === 'admin' ? 'Admin' : 'Sistem') %></span><span><%= formatBillingDateTime(item.created_at) %></span></div>
+      </div>
+    <% }) %>
+  </div>
+  <% if (!isClosed) { %>
+    <form class="ticket-reply" method="POST" action="/tech/tickets/<%= ticket.id %>/messages" enctype="multipart/form-data">
+      <label for="wa-file-<%= ticket.id %>" class="wa-attach" id="wa-label-<%= ticket.id %>"><i class="bi bi-paperclip"></i></label>
+      <input id="wa-file-<%= ticket.id %>" class="tech-hidden-file" type="file" name="image" accept="image/jpeg,image/png,image/webp" onchange="document.getElementById('wa-label-<%= ticket.id %>').classList.toggle('has-file', this.files.length > 0)">
+      <div class="wa-input-wrapper">
+        <textarea name="message" rows="1" placeholder="Ketik pesan..." class="tech-textarea-grow"></textarea>
+      </div>
+      <button type="submit" class="wa-send" name="wait_for_customer" value="0" aria-label="Kirim"><i class="bi bi-send-fill"></i></button>
+      <button type="submit" class="btn btn-outline-warning btn-sm" name="wait_for_customer" value="1" style="grid-column:1/-1;min-height:44px;border-radius:16px"><i class="bi bi-hourglass-split me-1"></i>Kirim &amp; Tunggu Pelanggan</button>
+    </form>
+  <% } %>
+</div>
+
+<% if (isWorking) { %>
+  <% const ticketEvidenceRequired = ['install', 'repair', 'maintenance', 'relocation'].includes(String(ticket.technician_task_type || 'repair')); %>
+  <div class="t-card">
+    <div class="fw-bold mb-1"><i class="bi bi-clipboard2-check me-1"></i>Hasil Pekerjaan</div>
+    <div class="text-secondary small mb-3">Catatan ini masuk ke histori pelanggan saat pekerjaan diselesaikan.</div>
+    <form class="ticket-complete" method="POST" action="/tech/tickets/<%= ticket.id %>/update" enctype="multipart/form-data">
+      <input type="hidden" name="status" value="resolved">
+      <textarea class="form-control tech-textarea tech-textarea-grow" name="completion_note" rows="4" required placeholder="Jelaskan pemeriksaan dan tindakan yang sudah dilakukan..."></textarea>
+      <label class="form-label text-secondary small mt-2" for="ticket-completion-image-<%= ticket.id %>">Foto Bukti <span class="fw-normal">(<%= ticketEvidenceRequired ? 'Wajib' : 'Opsional' %>)</span></label>
+      <input id="ticket-completion-image-<%= ticket.id %>" class="form-control tech-field ticket-upload" type="file" name="image" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" data-tech-evidence-input data-tech-evidence-status="#ticket-completion-image-status-<%= ticket.id %>" <% if (ticket.technician_task_id) { %>data-tech-evidence-upload-url="/tech/tasks/<%= ticket.technician_task_id %>/evidence"<% } %> data-max-files="1">
+      <div id="ticket-completion-image-status-<%= ticket.id %>" class="tech-evidence-status" aria-live="polite"><i class="bi bi-camera"></i><span><%= Number(ticket.technician_task_evidence_count || 0) > 0 ? `${Number(ticket.technician_task_evidence_count)} foto sudah tersimpan.` : (ticketEvidenceRequired ? 'Unggah minimal satu foto sebelum mengirim hasil pekerjaan.' : 'Foto opsional untuk jenis pekerjaan ini.') %></span></div>
+      <button class="btn btn-success btn-action" type="submit"><i class="bi bi-check2-circle me-1"></i>Kirim Hasil & Minta Konfirmasi</button>
+    </form>
+  </div>
+<% } %>
+
+<script>
+const ticketChat=document.querySelector('[data-ticket-chat]');if(ticketChat)ticketChat.scrollTop=ticketChat.scrollHeight;
+const waitCountdown=document.querySelector('[data-wait-countdown]');
+if(waitCountdown){const renderWait=()=>{const raw=waitCountdown.dataset.dueAt||'';const due=new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)?raw:raw.replace(' ','T')+'Z');if(Number.isNaN(due.getTime())){waitCountdown.textContent='Aturan lama';return;}const left=Math.max(0,Math.ceil((due.getTime()-Date.now())/1000));waitCountdown.textContent=left?`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`:'Segera diproses';};renderWait();setInterval(()=>{if(!document.hidden)renderWait();},1000);}
+</script>
+<%- include('partials/bottom_nav') %>
+
+

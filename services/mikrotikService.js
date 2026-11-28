@@ -1,11 +1,15 @@
 const dns = require('dns');
+const fs = require('fs');
 const net = require('net');
+const os = require('os');
+const path = require('path');
 const { URL } = require('url');
 const RosClient = require('ros-client');
 const { RouterOSClient } = require('routeros-client');
 const { getSettingsWithCache } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const db = require('../config/database');
+const networkIntegration = require('./networkIntegrationService');
 
 function envNumber(name, fallback, min = 0, max = Number.MAX_SAFE_INTEGER) {
   const value = Number(process.env[name]);
@@ -18,10 +22,24 @@ const MIKROTIK_QUEUE_WAIT_TIMEOUT_MS = envNumber('MIKROTIK_QUEUE_WAIT_TIMEOUT_MS
 const MIKROTIK_CONNECTION_HOLD_TIMEOUT_MS = envNumber('MIKROTIK_CONNECTION_HOLD_TIMEOUT_MS', 45000, 10000);
 const MIKROTIK_SUCCESS_LOG_TTL_MS = envNumber('MIKROTIK_SUCCESS_LOG_TTL_MS', 120000, 30000);
 const MIKROTIK_WRITE_COMMAND_TIMEOUT_MS = envNumber('MIKROTIK_WRITE_COMMAND_TIMEOUT_MS', 7000, 1500);
+const MIKROTIK_FAILURE_COOLDOWN_MS = envNumber('MIKROTIK_FAILURE_COOLDOWN_MS', 30000, 5000, 300000);
+const MIKROTIK_FAILURE_LOG_TTL_MS = envNumber('MIKROTIK_FAILURE_LOG_TTL_MS', 120000, 10000, 900000);
+const MIKROTIK_PROCESS_LOCK_STALE_MS = envNumber(
+  'MIKROTIK_PROCESS_LOCK_STALE_MS',
+  Math.max(90000, MIKROTIK_CONNECTION_HOLD_TIMEOUT_MS + 30000),
+  60000,
+  300000
+);
+const MIKROTIK_PROCESS_LOCK_ROOT = path.join(os.tmpdir(), 'sickas-mikrotik-locks');
+// Collector monitoring berjalan tiap 60 detik. Cache sedikit lebih panjang
+// membuat collector usage dan halaman admin memakai snapshot yang sama alih-alih
+// membuka sesi API kedua ke router yang sedang lambat.
+const MIKROTIK_PPPOE_ACTIVE_CACHE_TTL_MS = envNumber('MIKROTIK_PPPOE_ACTIVE_CACHE_TTL_MS', 75000, 5000, 120000);
 const connectionProbeCache = new Map();
 const connectionQueueByRouter = new Map();
 const connectionSuccessLogCache = new Map();
 const listCache = new Map();
+const listReadInFlight = new Map();
 const missingRouterNoticeCache = new Map();
 const throttledWarnCache = new Map();
 
@@ -47,6 +65,17 @@ function isRouterNotFoundError(error) {
   return Boolean(error) && (error.code === 'ROUTER_NOT_FOUND' || String(error.message || '').includes('Router with ID'));
 }
 
+function isTransientMikrotikReadError(error) {
+  const code = String(error?.code || '').toUpperCase();
+  const message = String(error?.message || error || '').toLowerCase();
+  return ['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ECONNABORTED'].includes(code)
+    || message.includes('timeout')
+    || message.includes('timed out')
+    || message.includes('socket closed')
+    || message.includes('connection closed')
+    || message.includes('connection reset');
+}
+
 function logMissingRouterNotice(context, routerId) {
   const normalizedRouterId = normalizeRouterId(routerId);
   if (!normalizedRouterId) return;
@@ -65,6 +94,17 @@ function logThrottledWarn(key, message, ttlMs = 120000) {
   if ((now - lastLoggedAt) < Math.max(1000, Number(ttlMs) || 0)) return;
   throttledWarnCache.set(cacheKey, now);
   logger.warn(message);
+}
+
+function logMikrotikFailure(context, routerId, error) {
+  const rid = normalizeRouterId(routerId) || 'default';
+  const code = String(error?.code || 'ERROR').trim();
+  const message = String(error?.message || error || 'Koneksi MikroTik gagal').trim();
+  logThrottledWarn(
+    `failure:${context}:${rid}:${code}:${message}`,
+    `[MikroTik] ${context} gagal untuk router ${rid}: ${message}`,
+    MIKROTIK_FAILURE_LOG_TTL_MS
+  );
 }
 
 function invalidateRouterCaches(routerId = null) {
@@ -88,6 +128,19 @@ function getCachedList(key, ttlMs) {
 
 function setCachedList(key, data) {
   listCache.set(key, { ts: Date.now(), data });
+}
+
+function runListReadSingleFlight(key, readFn) {
+  const existing = listReadInFlight.get(key);
+  if (existing) return existing;
+
+  const pending = Promise.resolve()
+    .then(readFn)
+    .finally(() => {
+      if (listReadInFlight.get(key) === pending) listReadInFlight.delete(key);
+    });
+  listReadInFlight.set(key, pending);
+  return pending;
 }
 
 function invalidateListCaches(routerId, names = []) {
@@ -118,6 +171,63 @@ function buildConnectionQueueKey(config = {}) {
   ].join(':');
 }
 
+function getProcessLockPath(key) {
+  const safeKey = String(key || 'default')
+    .replace(/[^a-zA-Z0-9_.-]+/g, '_')
+    .slice(0, 160) || 'default';
+  return path.join(MIKROTIK_PROCESS_LOCK_ROOT, `${safeKey}.lock`);
+}
+
+async function acquireMikrotikProcessLock(key) {
+  fs.mkdirSync(MIKROTIK_PROCESS_LOCK_ROOT, { recursive: true });
+  const lockPath = getProcessLockPath(key);
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const ownerPath = path.join(lockPath, 'owner');
+  const deadline = Date.now() + MIKROTIK_QUEUE_WAIT_TIMEOUT_MS;
+
+  while (Date.now() < deadline) {
+    try {
+      fs.mkdirSync(lockPath);
+      try {
+        fs.writeFileSync(ownerPath, token, { encoding: 'utf8', flag: 'wx' });
+      } catch (error) {
+        try { fs.rmSync(lockPath, { recursive: true, force: true }); } catch {}
+        throw error;
+      }
+      return () => {
+        try {
+          if (String(fs.readFileSync(ownerPath, 'utf8')).trim() !== token) return;
+          fs.rmSync(lockPath, { recursive: true, force: true });
+        } catch (error) {
+          if (error?.code !== 'ENOENT') {
+            logThrottledWarn(
+              `process-lock-release:${lockPath}`,
+              `[MikroTik] Kunci antarproses tidak dapat dilepas: ${error.message || error}`,
+              120000
+            );
+          }
+        }
+      };
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      try {
+        const ageMs = Date.now() - fs.statSync(lockPath).mtimeMs;
+        if (ageMs > MIKROTIK_PROCESS_LOCK_STALE_MS) {
+          const stalePath = `${lockPath}.stale-${process.pid}-${Date.now()}`;
+          fs.renameSync(lockPath, stalePath);
+          fs.rmSync(stalePath, { recursive: true, force: true });
+          continue;
+        }
+      } catch (staleError) {
+        if (!['ENOENT', 'EEXIST'].includes(String(staleError?.code || ''))) throw staleError;
+      }
+      await sleep(75);
+    }
+  }
+
+  throw new Error(`Timeout ${MIKROTIK_QUEUE_WAIT_TIMEOUT_MS}ms: MikroTik process lock ${key}`);
+}
+
 async function acquireConnectionQueueSlot(key) {
   const queueKey = String(key || 'default');
   const previous = connectionQueueByRouter.get(queueKey) || Promise.resolve();
@@ -128,30 +238,25 @@ async function acquireConnectionQueueSlot(key) {
   const current = previous.catch(() => {}).then(() => next);
   connectionQueueByRouter.set(queueKey, current);
 
+  let releaseProcessLock = () => {};
   let released = false;
   const release = () => {
     if (released) return;
     released = true;
-    if (holdTimer) clearTimeout(holdTimer);
+    releaseProcessLock();
     releaseNext();
     current.finally(() => {
       if (connectionQueueByRouter.get(queueKey) === current) connectionQueueByRouter.delete(queueKey);
     }).catch(() => {});
   };
 
-  let holdTimer = null;
   try {
     await withTimeout(previous.catch(() => {}), MIKROTIK_QUEUE_WAIT_TIMEOUT_MS, `MikroTik queue ${queueKey}`);
+    releaseProcessLock = await acquireMikrotikProcessLock(queueKey);
   } catch (error) {
     release();
     throw error;
   }
-
-  holdTimer = setTimeout(() => {
-    logger.warn(`[MikroTik] Queue slot ${queueKey} ditutup otomatis karena koneksi terlalu lama.`);
-    release();
-  }, MIKROTIK_CONNECTION_HOLD_TIMEOUT_MS);
-  if (typeof holdTimer.unref === 'function') holdTimer.unref();
 
   return release;
 }
@@ -174,7 +279,12 @@ function attachQueueRelease(connection, release) {
     ? connection.api.disconnect.bind(connection.api)
     : null;
 
+  let closed = false;
+  let holdTimer = null;
   connection.api.close = async () => {
+    if (closed) return undefined;
+    closed = true;
+    if (holdTimer) clearTimeout(holdTimer);
     try {
       if (originalClose) return await originalClose();
       if (originalDisconnect) return await originalDisconnect();
@@ -184,6 +294,17 @@ function attachQueueRelease(connection, release) {
     }
   };
   connection.api.disconnect = connection.api.close;
+  holdTimer = setTimeout(() => {
+    logger.warn('[MikroTik] Koneksi API ditutup otomatis karena dipakai terlalu lama.');
+    connection.api.close().catch((error) => {
+      logThrottledWarn(
+        'forced-close-timeout',
+        `[MikroTik] Koneksi API yang melewati batas waktu gagal ditutup: ${error?.message || error}`,
+        120000
+      );
+    });
+  }, MIKROTIK_CONNECTION_HOLD_TIMEOUT_MS);
+  if (typeof holdTimer.unref === 'function') holdTimer.unref();
   return connection;
 }
 
@@ -419,6 +540,36 @@ function resolveRouterConfig(routerId = null) {
   };
 }
 
+function protectRosClientPartialWords(api) {
+  // RouterOS uses prefix lengths, not the LEB128 encoding in ros-client 1.1.2.
+  // Long .proplist words otherwise produce malformed commands and timeouts.
+  api._writeLength = function (length) {
+    if (!Number.isInteger(length) || length < 0 || length > 0xffffffff) throw new Error('Invalid RouterOS word length');
+    if (length < 0x80) return Buffer.from([length]);
+    if (length < 0x4000) return Buffer.from([(length >>> 8) | 0x80, length & 0xff]);
+    if (length < 0x200000) return Buffer.from([(length >>> 16) | 0xc0, (length >>> 8) & 0xff, length & 0xff]);
+    if (length < 0x10000000) return Buffer.from([(length >>> 24) | 0xe0, (length >>> 16) & 0xff, (length >>> 8) & 0xff, length & 0xff]);
+    const result = Buffer.alloc(5);
+    result[0] = 0xf0;
+    result.writeUInt32BE(length, 1);
+    return result;
+  };
+  // ros-client consumes the length prefix before checking whether the complete
+  // word has arrived. Restore it when TCP splits a word across data events.
+  const readLength = api._readLength.bind(api);
+  api._readLength = function () {
+    const before = this.buffer;
+    const rawLength = readLength();
+    const length = rawLength === null ? null : rawLength >>> 0;
+    if (length !== null && length > 0 && this.buffer.length < length) {
+      this.buffer = before;
+      return null;
+    }
+    return length;
+  };
+  return api;
+}
+
 async function getRosClientConnection(config) {
   const api = new RosClient({
     host: config.host,
@@ -428,6 +579,7 @@ async function getRosClientConnection(config) {
     tls: Boolean(config.useTls),
     timeout: Math.max(MIKROTIK_CONNECT_TIMEOUT_MS, 5000)
   });
+  protectRosClientPartialWords(api);
   if (typeof api.on === 'function') {
     api.on('error', (err) => {
       logger.error(`[MikroTik] ros-client error (${config.host}:${config.port}): ${err?.message || err}`);
@@ -436,11 +588,26 @@ async function getRosClientConnection(config) {
   await withTimeout(api.connect(), Math.max(MIKROTIK_CONNECT_TIMEOUT_MS, 5000), `ros-client ${config.host}:${config.port}`);
   const originalClose = typeof api.close === 'function' ? api.close.bind(api) : null;
   const originalDisconnect = typeof api.disconnect === 'function' ? api.disconnect.bind(api) : null;
+  let closed = false;
   api.close = async () => {
+    if (closed) return undefined;
+    closed = true;
     try {
-      if (originalClose) return await originalClose();
-      if (originalDisconnect) return await originalDisconnect();
-    } catch {}
+      const gracefulClose = originalClose
+        ? originalClose()
+        : (originalDisconnect ? originalDisconnect() : Promise.resolve());
+      await Promise.race([
+        Promise.resolve(gracefulClose).catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, 750))
+      ]);
+    } finally {
+      // ros-client menunggu FIN dari router saat close(). Jika router hanya
+      // melakukan half-close, promise dapat menggantung dan sesi API tertinggal.
+      // destroy() memastikan sesi benar-benar dilepas setelah masa graceful.
+      try { api.socket?.destroy(); } catch {}
+      api.socket = null;
+      api.connected = false;
+    }
     return undefined;
   };
   if (typeof api.disconnect !== 'function') api.disconnect = api.close;
@@ -484,7 +651,8 @@ async function resolveConnectableConfig(baseConfig) {
 
   if (cached && cached.failUntil && now < cached.failUntil) {
     const e = new Error(cached.failMessage || `Tidak bisa konek ke MikroTik ${baseConfig.host}:${configuredPort}.`);
-    e.code = 'ECONNREFUSED';
+    e.code = 'MIKROTIK_CIRCUIT_OPEN';
+    e.retryAfterMs = Math.max(0, Number(cached.failUntil) - now);
     throw e;
   }
 
@@ -508,7 +676,7 @@ async function resolveConnectableConfig(baseConfig) {
     connectionProbeCache.set(probeKey, {
       port: 0,
       okUntil: 0,
-      failUntil: now + 5000,
+      failUntil: now + MIKROTIK_FAILURE_COOLDOWN_MS,
       failMessage
     });
     const e = new Error(failMessage);
@@ -543,10 +711,11 @@ async function getConnection(routerId = null) {
     attempts.push(['ros-client', () => getRosClientConnection(config)]);
   } else if (config.routerOsMode === 'routeros_v7') {
     attempts.push(['ros-client', () => getRosClientConnection(config)]);
-    attempts.push(['routeros-client', () => getRouterOsClientConnection(config)]);
   } else {
+    // ros-client safely handles current RouterOS responses. The legacy
+    // routeros-client can throw an uncaught UNKNOWNREPLY on RouterOS v7
+    // (`!empty`), so only use it when the router is explicitly marked v6.
     attempts.push(['ros-client', () => getRosClientConnection(config)]);
-    attempts.push(['routeros-client', () => getRouterOsClientConnection(config)]);
   }
 
   let lastError = null;
@@ -565,15 +734,15 @@ async function getConnection(routerId = null) {
           connectionProbeCache.set(probeKey, {
             port: 0,
             okUntil: 0,
-            failUntil: Date.now() + 15000,
+            failUntil: Date.now() + MIKROTIK_FAILURE_COOLDOWN_MS,
             failMessage: `Tidak bisa konek ke MikroTik ${config.host}:${config.port}. ${msg}`
           });
         }
-        logger.warn(`[MikroTik] Connection attempt via ${driverName} failed for ${config.host}:${config.port}: ${err.message}`);
+        logMikrotikFailure(`koneksi ${driverName}`, routerId, err);
       }
     }
 
-    logger.error(`Failed to connect to MikroTik (${config.host}:${config.port}) after compatibility fallback`, lastError);
+    logMikrotikFailure('semua driver koneksi', routerId, lastError);
     throw lastError || new Error('Gagal terhubung ke MikroTik');
   } finally {
     if (releaseOnFailure) releaseQueueSlot();
@@ -596,7 +765,16 @@ async function getForcedRosConnection(routerId = null) {
 
 async function getWriteConnection(routerId = null) {
   const config = await resolveConnectableConfig(resolveRouterConfig(routerId));
-  return await getRosClientConnection(config);
+  const queueKey = buildConnectionQueueKey(config);
+  const releaseQueueSlot = await acquireConnectionQueueSlot(queueKey);
+  try {
+    const connection = await getRosClientConnection(config);
+    logConnectionSuccess(config, 'ros-client-write');
+    return attachQueueRelease(connection, releaseQueueSlot);
+  } catch (error) {
+    releaseQueueSlot();
+    throw error;
+  }
 }
 
 async function getMenuRowsViaRouterOsClient(routerId = null, menuPath, proplist = []) {
@@ -650,7 +828,24 @@ async function getMenuRowsFromOpenConnection(conn, menuPath, proplist = [], opti
   const options = Array.isArray(proplist) && proplist.length
     ? { proplist: proplist.map((item) => String(item || '').trim()).filter(Boolean) }
     : {};
-  const request = conn.client.menu(menuPath).get(options);
+  if (optionsOverride?.printParams && typeof optionsOverride.printParams === 'object') {
+    const params = { ...optionsOverride.printParams };
+    if (options.proplist?.length) params['.proplist'] = options.proplist.join(',');
+    const request = conn.client.menu(menuPath).exec('print', params);
+    const timeoutMs = Number(optionsOverride?.timeoutMs || 0) || 0;
+    const results = timeoutMs > 0
+      ? await withTimeout(request, timeoutMs, optionsOverride?.label || menuPath)
+      : await request;
+    return Array.isArray(results) ? results.map(augmentRow) : [];
+  }
+  let menu = conn.client.menu(menuPath);
+  for (const filter of Array.isArray(optionsOverride?.where) ? optionsOverride.where : []) {
+    if (!Array.isArray(filter) || filter.length < 2) continue;
+    const field = String(filter[0] || '').trim();
+    if (!field) continue;
+    menu = menu.where(field, String(filter[1] ?? ''));
+  }
+  const request = menu.get(options);
   const timeoutMs = Number(optionsOverride?.timeoutMs || 0) || 0;
   const results = timeoutMs > 0
     ? await withTimeout(request, timeoutMs, optionsOverride?.label || menuPath)
@@ -669,7 +864,7 @@ async function checkConnection(routerId = null) {
     if (msg.includes('not found')) throw e;
     return false;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -698,7 +893,7 @@ async function getPppoeProfiles(routerId = null) {
       logMissingRouterNotice('getPppoeProfiles', routerId);
       return [];
     }
-    logger.error('Error getting PPPoE profiles:', e);
+    logMikrotikFailure('membaca profil PPPoE', routerId, e);
     return [];
   }
 }
@@ -725,10 +920,10 @@ async function getPppoeUsers(routerId = null) {
       logMissingRouterNotice('getPppoeUsers', routerId);
       return [];
     }
-    logger.error('Error getting PPPoE users:', e);
+    logMikrotikFailure('membaca pengguna PPPoE', routerId, e);
     return [];
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -755,20 +950,31 @@ async function setPppoeProfile(username, profileName, routerId = null, options =
       throw new Error(`PPPoE secret ID not found for user ${username}`);
     }
     const currentProfile = secret.profile;
+      const comment = typeof options.comment === 'string' ? require('./customerService').preservePppoeCommentNotes(options.comment, secret.comment) : secret.comment;
+      const changes = comment !== secret.comment ? { comment } : {};
+    let normalProfileExists = false;
+    if (options.capturePreviousProfile && options.normalProfile) {
+      const profiles = await withTimeout(
+        conn.client.menu('/ppp/profile').where('name', options.normalProfile).get(),
+        MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
+        `validate normal PPPoE profile ${options.normalProfile}`
+      );
+      normalProfileExists = Boolean(profiles?.length);
+    }
 
     // Hanya update dan kick jika profil berubah
     if (currentProfile !== profileName) {
       logger.info(`[MikroTik] Changing profile for ${username}: ${currentProfile} -> ${profileName}`);
-      await withTimeout(
-        secretMenu.set({ profile: profileName }, secretId),
-        MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
-        `set PPPoE profile ${username}`
-      );
+        changes.profile = profileName;
       shouldKick = true;
     } else {
       shouldKick = Boolean(options && options.forceKick);
       logger.info(`[MikroTik] Profile for ${username} is already ${profileName}.${shouldKick ? ' Reconnect tetap dijalankan.' : ' Skipping update and kick.'}`);
     }
+
+      if (Object.keys(changes).length) {
+        await withTimeout(secretMenu.set(changes, secretId), MIKROTIK_WRITE_COMMAND_TIMEOUT_MS, `set PPPoE profile/comment ${username}`);
+      }
 
     if (conn && conn.api) {
       await conn.api.close();
@@ -779,25 +985,28 @@ async function setPppoeProfile(username, profileName, routerId = null, options =
     if (shouldKick) {
       try {
         await withTimeout(
-          kickPppoeUser(username, routerId),
+          kickPppoeUser(username, routerId, { throwOnError: true }),
           MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
           `kick PPPoE ${username}`
         );
       } catch (kickError) {
         logger.warn(`[MikroTik] Profile ${username} sudah diset ke ${profileName}, tetapi gagal kick sesi aktif: ${kickError.message || String(kickError)}`);
+        if (options.forceKick) throw kickError;
       }
     }
 
-    return true;
+    return options.capturePreviousProfile
+      ? { previousProfile: currentProfile, profile: profileName, normalProfileExists }
+      : true;
   } catch (e) {
     logger.error(`Error setting PPPoE profile for ${username}:`, e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
-async function kickPppoeUser(username, routerId = null) {
+async function kickPppoeUser(username, routerId = null, options = {}) {
   const normalizedUsername = String(username || '').trim();
   if (!normalizedUsername) {
     logger.warn('[MikroTik] kickPppoeUser called without username. Skipping.');
@@ -817,6 +1026,7 @@ async function kickPppoeUser(username, routerId = null) {
       for (const s of sessions) {
         const sessionId = s['.id'] || s.id;
         if (!sessionId) {
+          if (options.throwOnError) throw new Error(`PPPoE active ID missing: ${normalizedUsername}`);
           logger.warn(`[MikroTik] Skipping PPPoE active remove because session id missing for user: ${normalizedUsername}`);
           continue;
         }
@@ -833,9 +1043,10 @@ async function kickPppoeUser(username, routerId = null) {
     return false;
   } catch (e) {
     logger.error(`Error kicking PPPoE user ${normalizedUsername}:`, e);
+    if (options.throwOnError) throw e;
     return false;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -864,7 +1075,7 @@ async function kickHotspotUser(username, routerId = null) {
     logger.warn(`Could not kick active hotspot connection for ${normalizedUsername}: ${e.message}`);
     return false;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -875,15 +1086,19 @@ async function getPppoeSecrets(routerId = null, options = {}) {
   const cached = bypassCache ? null : getCachedList(ck, 8000);
   if (cached) return cached;
   try {
-    const rows = await getMenuRowsViaStableConnection(routerId, '/ppp/secret');
-    setCachedList(ck, rows);
-    return rows;
+    return await runListReadSingleFlight(ck, async () => {
+      const refreshed = bypassCache ? null : getCachedList(ck, 8000);
+      if (refreshed) return refreshed;
+      const rows = await getMenuRowsViaStableConnection(routerId, '/ppp/secret');
+      setCachedList(ck, rows);
+      return rows;
+    });
   } catch (e) {
     if (isRouterNotFoundError(e)) {
       logMissingRouterNotice('getPppoeSecrets', routerId);
       return [];
     }
-    logger.error('Error getting PPPoE secrets:', e);
+    logMikrotikFailure('membaca secret PPPoE', routerId, e);
     if (strict) throw e;
     return [];
   }
@@ -897,7 +1112,7 @@ async function addPppoeSecret(data, routerId = null) {
     invalidateListCaches(routerId, ['pppoeSecrets', 'pppoeActive']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -909,7 +1124,7 @@ async function updatePppoeSecret(id, data, routerId = null) {
     invalidateListCaches(routerId, ['pppoeSecrets', 'pppoeActive']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -921,30 +1136,45 @@ async function deletePppoeSecret(id, routerId = null) {
     invalidateListCaches(routerId, ['pppoeSecrets', 'pppoeActive']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
 async function getPppoeActive(routerId = null, options = {}) {
   const bypassCache = Boolean(options && options.bypassCache);
   const strict = Boolean(options && options.strict);
+  const requireCounters = Boolean(options && options.requireCounters);
+  const validCounter = value => value !== undefined && value !== null && String(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0;
+  const missingCounters = row => ![row?.['bytes-in'], row?.bytesIn, row?.bytes_in].some(validCounter)
+    || ![row?.['bytes-out'], row?.bytesOut, row?.bytes_out].some(validCounter);
   const ck = cacheKey(routerId, 'pppoeActive');
-  const cached = bypassCache ? null : getCachedList(ck, 10000);
-  if (cached) return cached;
+  const cached = bypassCache ? null : getCachedList(ck, MIKROTIK_PPPOE_ACTIVE_CACHE_TTL_MS);
+  if (cached && (!requireCounters || !cached.some(missingCounters))) return cached;
   try {
-    const activeRows = await getMenuRowsViaStableConnection(
+    return await runListReadSingleFlight(ck, async () => {
+      const refreshed = bypassCache ? null : getCachedList(ck, MIKROTIK_PPPOE_ACTIVE_CACHE_TTL_MS);
+      if (refreshed && (!requireCounters || !refreshed.some(missingCounters))) return refreshed;
+    const readActiveRows = () => getMenuRowsViaStableConnection(
       routerId,
       '/ppp/active',
       ['.id', 'session-id', 'name', 'service', 'address', 'uptime', 'caller-id', 'interface', 'bytes-in', 'bytes-out'],
       { timeoutMs: 15000, label: 'getPppoeActive' }
     );
+    let activeRows;
+    try {
+      activeRows = refreshed || cached || await readActiveRows();
+    } catch (error) {
+      if (!isTransientMikrotikReadError(error)) throw error;
+      logThrottledWarn(
+        `pppoe-active-retry:${cacheKey(routerId, 'pppoeActive')}`,
+        `[MikroTik] Pembacaan sesi PPPoE router ${normalizeRouterId(routerId) || 'default'} timeout sesaat; mencoba sekali lagi.`,
+        120000
+      );
+      await sleep(250);
+      activeRows = await readActiveRows();
+    }
     const sessions = Array.isArray(activeRows) ? activeRows.map(augmentRow) : [];
-    const needsInterfaceStats = sessions.some((row) =>
-      (row?.['bytes-in'] === undefined || row?.['bytes-in'] === null || row?.['bytes-in'] === '') &&
-      (row?.bytesIn === undefined || row?.bytesIn === null || row?.bytesIn === '') &&
-      (row?.['bytes-out'] === undefined || row?.['bytes-out'] === null || row?.['bytes-out'] === '') &&
-      (row?.bytesOut === undefined || row?.bytesOut === null || row?.bytesOut === '')
-    );
+    const needsInterfaceStats = sessions.some(missingCounters);
 
     if (sessions.length) {
       if (needsInterfaceStats) {
@@ -953,7 +1183,14 @@ async function getPppoeActive(routerId = null, options = {}) {
             routerId,
             '/interface',
             ['.id', 'name', 'type', 'rx-byte', 'tx-byte', 'running', 'dynamic'],
-            { timeoutMs: 12000, label: 'getPppoeInterfaceStats' }
+            {
+              timeoutMs: 12000,
+              label: 'getPppoeInterfaceStats',
+              // Counter interface RouterOS hanya aman/cepat dibaca melalui
+              // `print stats`. Meminta rx-byte lewat print biasa dapat menunggu
+              // sampai timeout dan meninggalkan sesi API lama.
+              printParams: { stats: '' }
+            }
           );
           const interfaceMap = new Map();
           for (const rawRow of Array.isArray(interfaceRows) ? interfaceRows : []) {
@@ -969,12 +1206,10 @@ async function getPppoeActive(routerId = null, options = {}) {
           for (const row of sessions) {
             const iface = interfaceMap.get(String(row?.name || '').trim());
             if (!iface) continue;
-            const bytesIn = iface['rx-byte'] ?? iface.rxByte ?? '0';
-            const bytesOut = iface['tx-byte'] ?? iface.txByte ?? '0';
-            if (row['bytes-in'] === undefined || row['bytes-in'] === null || row['bytes-in'] === '') row['bytes-in'] = bytesIn;
-            if (row.bytesIn === undefined || row.bytesIn === null || row.bytesIn === '') row.bytesIn = row['bytes-in'];
-            if (row['bytes-out'] === undefined || row['bytes-out'] === null || row['bytes-out'] === '') row['bytes-out'] = bytesOut;
-            if (row.bytesOut === undefined || row.bytesOut === null || row.bytesOut === '') row.bytesOut = row['bytes-out'];
+            const bytesIn = iface['rx-byte'] ?? iface.rxByte;
+            const bytesOut = iface['tx-byte'] ?? iface.txByte;
+            if (![row['bytes-in'], row.bytesIn, row.bytes_in].some(validCounter) && validCounter(bytesIn)) row['bytes-in'] = row.bytesIn = bytesIn;
+            if (![row['bytes-out'], row.bytesOut, row.bytes_out].some(validCounter) && validCounter(bytesOut)) row['bytes-out'] = row.bytesOut = bytesOut;
             if (row.interface === undefined || row.interface === null || row.interface === '') row.interface = iface.name;
           }
         } catch (ifaceErr) {
@@ -995,7 +1230,7 @@ async function getPppoeActive(routerId = null, options = {}) {
         routerId,
         '/interface',
         ['.id', 'name', 'type', 'running', 'dynamic', 'rx-byte', 'tx-byte', 'uptime', 'last-link-up-time', 'last-link-down-time'],
-        { timeoutMs: 12000, label: 'getPppoeInterfaceFallback' }
+        { timeoutMs: 12000, label: 'getPppoeInterfaceFallback', printParams: { stats: '' } }
       );
     } catch (ifaceErr) {
       logThrottledWarn(
@@ -1013,8 +1248,8 @@ async function getPppoeActive(routerId = null, options = {}) {
       const match = interfaceName.match(/^<pppoe-(.+)>$/i);
       const username = String(match?.[1] || '').trim();
       if (!username) continue;
-      const bytesIn = row['rx-byte'] ?? row.rxByte ?? '0';
-      const bytesOut = row['tx-byte'] ?? row.txByte ?? '0';
+      const bytesIn = row['rx-byte'] ?? row.rxByte;
+      const bytesOut = row['tx-byte'] ?? row.txByte;
       fallbackSessions.push(augmentRow({
         '.id': row['.id'] || row.id || interfaceName,
         name: username,
@@ -1032,12 +1267,13 @@ async function getPppoeActive(routerId = null, options = {}) {
 
     setCachedList(ck, fallbackSessions);
     return fallbackSessions;
+    });
   } catch (e) {
     if (isRouterNotFoundError(e)) {
       logMissingRouterNotice('getPppoeActive', routerId);
       return [];
     }
-    logger.error('Error getting active PPPoE sessions:', e);
+    logMikrotikFailure('membaca sesi PPPoE aktif', routerId, e);
     if (strict) throw e;
     return [];
   }
@@ -1239,7 +1475,8 @@ async function getInterfaces(routerId = null, options = {}) {
     const rows = await getMenuRowsViaStableConnection(
       routerId,
       '/interface',
-      ['.id', 'name', 'type', 'running', 'disabled', 'dynamic', 'comment', 'mac-address', 'mtu', 'rx-byte', 'tx-byte', 'rx-packet', 'tx-packet']
+      ['.id', 'name', 'type', 'running', 'disabled', 'dynamic', 'comment', 'mac-address', 'mtu', 'rx-byte', 'tx-byte', 'rx-packet', 'tx-packet'],
+      { timeoutMs: 12000, label: 'getInterfaces', printParams: { stats: '' } }
     );
     const mapped = (Array.isArray(rows) ? rows : [])
       .map(normalizeInterfaceRow)
@@ -1262,7 +1499,8 @@ async function readInterfaceCounter(routerId = null, interfaceName = '') {
   const rows = await getMenuRowsViaStableConnection(
     routerId,
     '/interface',
-    ['.id', 'name', 'type', 'running', 'disabled', 'rx-byte', 'tx-byte', 'rx-packet', 'tx-packet']
+    ['.id', 'name', 'type', 'running', 'disabled', 'rx-byte', 'tx-byte', 'rx-packet', 'tx-packet'],
+    { timeoutMs: 12000, label: `readInterfaceCounter ${target}`, printParams: { stats: '' } }
   );
   const match = (Array.isArray(rows) ? rows : []).find((row) => String(row?.name || '').trim() === target);
   return match ? normalizeInterfaceRow(match) : null;
@@ -1302,10 +1540,23 @@ function normalizeTrafficMonitorRow(row = {}, iface = {}) {
 async function getInterfaceTraffic(routerId = null, interfaceName = '') {
   const target = String(interfaceName || '').trim();
   if (!target) throw new Error('Interface wajib dipilih');
+  const ck = cacheKey(routerId, `interfaceTraffic:${target}`);
+  const cached = getCachedList(ck, 5000);
+  if (cached) return cached[0];
+  return runListReadSingleFlight(ck, async () => {
+    const recent = getCachedList(ck, 5000);
+    if (recent) return recent[0];
+    const sample = await readInterfaceTrafficSample(routerId, target);
+    setCachedList(ck, [sample]);
+    return sample;
+  });
+}
+
+async function readInterfaceTrafficSample(routerId, target) {
   let conn = null;
   try {
-    const iface = await readInterfaceCounter(routerId, target);
-    if (!iface) throw new Error(`Interface ${target} tidak ditemukan`);
+    const iface = (getCachedList(cacheKey(routerId, 'interfaces'), 300000) || [])
+      .find((row) => row.name === target) || { name: target };
 
     try {
       conn = await getConnection(routerId);
@@ -1316,7 +1567,8 @@ async function getInterfaceTraffic(routerId = null, interfaceName = '') {
       );
       const row = Array.isArray(rows) && rows.length ? rows[0] : rows;
       const normalized = normalizeTrafficMonitorRow(row, iface);
-      if (normalized.rxBps > 0 || normalized.txBps > 0) return normalized;
+      if (row && ['rx-bits-per-second', 'rxBitsPerSecond', 'rx-bps', 'rxBps']
+          .some((key) => row[key] !== undefined)) return normalized;
     } catch (monitorErr) {
       logger.warn(`[MikroTik] monitor-traffic ${target} gagal, fallback counter delta: ${monitorErr.message}`);
     } finally {
@@ -1326,11 +1578,13 @@ async function getInterfaceTraffic(routerId = null, interfaceName = '') {
       conn = null;
     }
 
-    const before = iface;
+    const before = await readInterfaceCounter(routerId, target);
+    if (!before) throw new Error(`Interface ${target} tidak ditemukan`);
+    const beforeAt = Date.now();
     await sleep(1200);
     const after = await readInterfaceCounter(routerId, target);
     if (!after) throw new Error(`Interface ${target} tidak ditemukan`);
-    const elapsed = 1.2;
+    const elapsed = Math.max(0.001, (Date.now() - beforeAt) / 1000);
     const rxBps = Math.max(0, ((Number(after.rxByte || 0) - Number(before.rxByte || 0)) * 8) / elapsed);
     const txBps = Math.max(0, ((Number(after.txByte || 0) - Number(before.txByte || 0)) * 8) / elapsed);
     return {
@@ -1524,9 +1778,9 @@ async function getPppoeCustomerSnapshot(username, routerId = null, reuseConn = n
   } else if (config.routerOsMode === 'routeros_v6') {
     attempts.push('routeros-client', 'ros-client');
   } else if (config.routerOsMode === 'routeros_v7') {
-    attempts.push('ros-client', 'routeros-client');
+    attempts.push('ros-client');
   } else {
-    attempts.push('ros-client', 'routeros-client');
+    attempts.push('ros-client');
   }
 
   for (const driverName of attempts) {
@@ -1609,14 +1863,18 @@ async function getHotspotActive(routerId = null, options = {}) {
   const cached = bypassCache ? null : getCachedList(ck, 10000);
   if (cached) return cached;
   try {
-    const rows = await getMenuRowsViaStableConnection(
-      routerId,
-      '/ip/hotspot/active',
-      ['.id', 'user', 'address', 'mac-address', 'uptime', 'login-by', 'server'],
-      { timeoutMs: 8000, label: 'getHotspotActive' }
-    );
-    setCachedList(ck, rows);
-    return rows;
+    return await runListReadSingleFlight(ck, async () => {
+      const refreshed = bypassCache ? null : getCachedList(ck, 10000);
+      if (refreshed) return refreshed;
+      const rows = await getMenuRowsViaStableConnection(
+        routerId,
+        '/ip/hotspot/active',
+        ['.id', 'user', 'address', 'mac-address', 'uptime', 'login-by', 'server'],
+        { timeoutMs: 8000, label: 'getHotspotActive' }
+      );
+      setCachedList(ck, rows);
+      return rows;
+    });
   } catch (e) {
     if (isRouterNotFoundError(e)) {
       logMissingRouterNotice('getHotspotActive', routerId);
@@ -1634,6 +1892,8 @@ async function getHotspotActive(routerId = null, options = {}) {
 
 async function getMonitoringSnapshot(routerId = null, options = {}) {
   const strict = Boolean(options?.strict);
+  const liveOnly = Boolean(options?.liveOnly);
+  const reuseActiveCache = Boolean(options?.reuseActiveCache);
   let conn = null;
   try {
     conn = await getConnection(routerId);
@@ -1652,13 +1912,16 @@ async function getMonitoringSnapshot(routerId = null, options = {}) {
       }
     };
 
-    const secrets = await readSection(
+    const secrets = liveOnly ? [] : await readSection(
       'pppoeSecretsRaw',
       '/ppp/secret',
       ['.id', 'name', 'service', 'disabled', 'profile', 'local-address', 'remote-address', 'comment'],
       { timeoutMs: 15000, label: 'monitoringSnapshotSecrets' }
     );
-    const activeRows = await readSection(
+    const cachedPppoeActive = reuseActiveCache
+      ? getCachedList(cacheKey(routerId, 'pppoeActive'), MIKROTIK_PPPOE_ACTIVE_CACHE_TTL_MS)
+      : null;
+    const activeRows = cachedPppoeActive || await readSection(
       'pppoeActiveRaw',
       '/ppp/active',
       ['.id', 'session-id', 'name', 'service', 'address', 'uptime', 'caller-id', 'interface', 'bytes-in', 'bytes-out'],
@@ -1666,13 +1929,13 @@ async function getMonitoringSnapshot(routerId = null, options = {}) {
     );
     let activePppoe = Array.isArray(activeRows) ? activeRows.map(augmentRow) : [];
 
-    if (!activePppoe.length) {
+    if (!activePppoe.length && sectionErrors.pppoeActiveRaw) {
       try {
         const interfaceRows = await getMenuRowsFromOpenConnection(
           conn,
           '/interface',
           ['.id', 'name', 'type', 'running', 'dynamic', 'rx-byte', 'tx-byte', 'uptime', 'last-link-up-time', 'last-link-down-time'],
-          { timeoutMs: 12000, label: 'monitoringSnapshotPppoeInterfaceFallback' }
+          { timeoutMs: 12000, label: 'monitoringSnapshotPppoeInterfaceFallback', printParams: { stats: '' } }
         );
         const fallbackSessions = [];
         for (const rawRow of Array.isArray(interfaceRows) ? interfaceRows : []) {
@@ -1683,8 +1946,8 @@ async function getMonitoringSnapshot(routerId = null, options = {}) {
           const match = interfaceName.match(/^<pppoe-(.+)>$/i);
           const username = String(match?.[1] || '').trim();
           if (!username) continue;
-          const bytesIn = row['rx-byte'] ?? row.rxByte ?? '0';
-          const bytesOut = row['tx-byte'] ?? row.txByte ?? '0';
+          const bytesIn = row['rx-byte'] ?? row.rxByte;
+          const bytesOut = row['tx-byte'] ?? row.txByte;
           fallbackSessions.push(augmentRow({
             '.id': row['.id'] || row.id || interfaceName,
             name: username,
@@ -1700,7 +1963,7 @@ async function getMonitoringSnapshot(routerId = null, options = {}) {
           }));
         }
         activePppoe = fallbackSessions;
-        delete sectionErrors.pppoeActiveRaw;
+        if (fallbackSessions.length) delete sectionErrors.pppoeActiveRaw;
       } catch (ifaceErr) {
         logThrottledWarn(
           `monitoring-snapshot-pppoe-interface:${cacheKey(routerId, 'pppoeActive')}`,
@@ -1710,23 +1973,26 @@ async function getMonitoringSnapshot(routerId = null, options = {}) {
       }
     }
 
-    const hotspotUsers = await readSection(
+    const hotspotUsers = liveOnly ? [] : await readSection(
       'hotspotUsersRaw',
       '/ip/hotspot/user',
-      [],
+      ['.id', 'name', 'disabled', 'profile', 'server', 'address', 'mac-address', 'comment', 'uptime', 'limit-uptime', 'bytes-in', 'bytes-out', 'limit-bytes-in', 'limit-bytes-out', 'limit-bytes-total'],
       { timeoutMs: 15000, label: 'monitoringSnapshotHotspotUsers' }
     );
-    const hotspotActive = await readSection(
+    const cachedHotspotActive = reuseActiveCache
+      ? getCachedList(cacheKey(routerId, 'hotspotActive'), 15000)
+      : null;
+    const hotspotActive = cachedHotspotActive || await readSection(
       'hotspotActiveRaw',
       '/ip/hotspot/active',
       ['.id', 'user', 'address', 'mac-address', 'uptime', 'login-by', 'server'],
       { timeoutMs: 10000, label: 'monitoringSnapshotHotspotActive' }
     );
 
-    if (!sectionErrors.pppoeSecretsRaw) setCachedList(cacheKey(routerId, 'pppoeSecrets'), secrets);
-    if (!sectionErrors.pppoeActiveRaw) setCachedList(cacheKey(routerId, 'pppoeActive'), activePppoe);
-    if (!sectionErrors.hotspotUsersRaw) setCachedList(cacheKey(routerId, 'hotspotUsers'), hotspotUsers);
-    if (!sectionErrors.hotspotActiveRaw) setCachedList(cacheKey(routerId, 'hotspotActive'), hotspotActive);
+    if (!liveOnly && !sectionErrors.pppoeSecretsRaw) setCachedList(cacheKey(routerId, 'pppoeSecrets'), secrets);
+    if (!cachedPppoeActive && !sectionErrors.pppoeActiveRaw) setCachedList(cacheKey(routerId, 'pppoeActive'), activePppoe);
+    if (!liveOnly && !sectionErrors.hotspotUsersRaw) setCachedList(cacheKey(routerId, 'hotspotUsers'), hotspotUsers);
+    if (!cachedHotspotActive && !sectionErrors.hotspotActiveRaw) setCachedList(cacheKey(routerId, 'hotspotActive'), hotspotActive);
 
     return {
       secrets: Array.isArray(secrets) ? secrets : [],
@@ -1784,7 +2050,7 @@ async function addPppoeProfile(data, routerId = null) {
     logger.error('Error adding PPPoE profile:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -1799,7 +2065,7 @@ async function updatePppoeProfile(id, data, routerId = null) {
     logger.error('Error updating PPPoE profile:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -1814,7 +2080,7 @@ async function deletePppoeProfile(id, routerId = null) {
     logger.error('Error deleting PPPoE profile:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -1840,7 +2106,7 @@ async function getHotspotUserProfiles(routerId = null) {
     logger.error('Error getting Hotspot user profiles:', e);
     return [];
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -1855,7 +2121,7 @@ async function addHotspotUserProfile(data, routerId = null) {
     logger.error('Error adding Hotspot user profile:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -1870,7 +2136,7 @@ async function updateHotspotUserProfile(id, data, routerId = null) {
     logger.error('Error updating Hotspot user profile:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -1885,7 +2151,7 @@ async function deleteHotspotUserProfile(id, routerId = null) {
     logger.error('Error deleting Hotspot user profile:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -1896,9 +2162,13 @@ async function getHotspotUsers(routerId = null, options = {}) {
   const cached = bypassCache ? null : getCachedList(ck, 15000);
   if (cached) return cached;
   try {
-    const rows = await getMenuRowsViaStableConnection(routerId, '/ip/hotspot/user', [], { timeoutMs: 15000, label: 'getHotspotUsers' });
-    setCachedList(ck, rows);
-    return rows;
+    return await runListReadSingleFlight(ck, async () => {
+      const refreshed = bypassCache ? null : getCachedList(ck, 15000);
+      if (refreshed) return refreshed;
+      const rows = await getMenuRowsViaStableConnection(routerId, '/ip/hotspot/user', [], { timeoutMs: 15000, label: 'getHotspotUsers' });
+      setCachedList(ck, rows);
+      return rows;
+    });
   } catch (e) {
     if (isRouterNotFoundError(e)) {
       logMissingRouterNotice('getHotspotUsers', routerId);
@@ -1963,19 +2233,89 @@ async function getHotspotUsersByNames(names = [], routerId = null, options = {})
     if (strict) throw e;
     return [];
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
 async function addHotspotUser(data, routerId = null) {
+  if (data?.__radiusVoucher === true) {
+    const native = require('./nativeHotspotVoucherService');
+    const voucher = { requestId: `admin-native:${String(data.name || '').trim()}`, username: data.name,
+      password: data.password, profile: data.profile, validity: data['limit-uptime'],
+      enabled: !['yes', 'true', '1'].includes(String(data.disabled || '').toLowerCase()) };
+    if (native.shouldProvision(voucher)) {
+      const result = await native.provision(voucher);
+      invalidateListCaches(result.routerId, ['hotspotUsers', 'hotspotActive']);
+      return result;
+    }
+  }
   let conn = null;
+  const routerData = { ...(data || {}) };
+  const syncRadius = routerData.__radiusVoucher === true;
+  delete routerData.__radiusVoucher;
   try {
     conn = await getConnection(routerId);
-    const res = await conn.client.menu('/ip/hotspot/user').add(data);
+    const userMenu = conn.client.menu('/ip/hotspot/user');
+    if (syncRadius) {
+      const existing = await userMenu.where('name', String(routerData.name || '').trim()).get({
+        proplist: ['.id', 'name', 'password', 'profile', 'comment', 'limit-uptime', 'disabled']
+      });
+      if (Array.isArray(existing) && existing.length) {
+        const duplicateError = new Error(`Hotspot user ${routerData.name} already exists`);
+        duplicateError.code = 'HOTSPOT_USER_EXISTS';
+        duplicateError.existingUser = existing[0];
+        throw duplicateError;
+      }
+      await networkIntegration.syncRadiusVoucher({
+        username: routerData.name,
+        password: routerData.password,
+        profile: routerData.profile,
+        validity: routerData['limit-uptime'],
+        enabled: String(routerData.disabled || 'false') !== 'true'
+      });
+    }
+    let res;
+    try {
+      res = await userMenu.add(routerData);
+    } catch (error) {
+      let verificationCompleted = false;
+      let recoveredUser = null;
+      try {
+        const found = await userMenu.where('name', String(routerData.name || '').trim()).get({
+          proplist: ['.id', 'name', 'profile', 'comment', 'limit-uptime', 'disabled']
+        });
+        verificationCompleted = true;
+        recoveredUser = Array.isArray(found) && found.length ? found[0] : null;
+      } catch (verificationError) {
+        logger.warn(`[MikroTik] Status voucher ${routerData.name} belum dapat diverifikasi setelah add gagal: ${verificationError.message}`);
+      }
+
+      // RouterOS dapat berhasil menambah user tetapi respons API putus/timeout.
+      // Anggap sukses jika user sudah terbaca agar kode tidak menjadi orphan dan
+      // RADIUS yang baru disinkronkan tidak dihapus secara keliru.
+      if (recoveredUser) {
+        logger.warn(`[MikroTik] Voucher ${routerData.name} ditemukan setelah respons add gagal; hasil dipulihkan tanpa duplikasi.`);
+        res = recoveredUser;
+      } else if (verificationCompleted) {
+        if (syncRadius) {
+          await networkIntegration.syncRadiusVoucher({ username: routerData.name }, 'delete').catch((rollbackError) => {
+            logger.error(`[RADIUS] Gagal rollback voucher ${routerData.name}: ${rollbackError.message}`);
+          });
+        }
+        throw error;
+      } else {
+        // Jika router tidak dapat dihubungi untuk verifikasi, pertahankan data
+        // RADIUS. Retry/recovery batch akan memeriksa kode yang sama setelah
+        // koneksi pulih, sehingga akses valid tidak terhapus karena timeout.
+        const uncertainError = new Error(`Pembuatan voucher ${routerData.name} belum dapat dipastikan: ${error.message || error}`);
+        uncertainError.code = 'MIKROTIK_ADD_UNCERTAIN';
+        throw uncertainError;
+      }
+    }
     invalidateListCaches(routerId, ['hotspotUsers', 'hotspotActive']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -1987,7 +2327,7 @@ async function updateHotspotUser(id, data, routerId = null) {
     invalidateListCaches(routerId, ['hotspotUsers', 'hotspotActive']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -1999,7 +2339,7 @@ async function deleteHotspotUser(id, routerId = null) {
     invalidateListCaches(routerId, ['hotspotUsers', 'hotspotActive']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2050,7 +2390,7 @@ async function updateHotspotIpBinding(id, data, routerId = null) {
     invalidateListCaches(routerId, ['hotspotIpBindings', 'hotspotActive']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2109,6 +2449,79 @@ async function setHotspotBindingCustomerAccess(customer = {}, enabled = true) {
   return touched;
 }
 
+async function ensureHotspotBindingCustomer(customer = {}) {
+  const routerId = customer.router_id || null;
+  const targetMac = String(customer.mac_address || '').trim();
+  const targetIp = String(customer.static_ip || '').trim();
+  if (!targetMac) throw new Error('MAC address wajib untuk Hotspot IP Binding.');
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const menu = conn.client.menu('/ip/hotspot/ip-binding');
+    const rows = await menu.get();
+    const match = (Array.isArray(rows) ? rows : []).find((row) => {
+      const normalized = augmentRow(row);
+      return normalizeMacText(normalized.macAddress || normalized['mac-address']) === normalizeMacText(targetMac);
+    });
+    const payload = {
+      'mac-address': targetMac,
+      type: 'bypassed',
+      disabled: customer.status === 'active' ? 'false' : 'true',
+      comment: `Billing CUST-${customer.customer_code || customer.id} ${customer.name || ''}`.trim()
+    };
+    if (targetIp) payload.address = targetIp;
+    if (match) {
+      await menu.set(payload, match['.id'] || match.id);
+      return { created: false, id: match['.id'] || match.id };
+    }
+    const created = await menu.add(payload);
+    return { created: true, id: created?.['.id'] || created?.id || '' };
+  } finally {
+    if (conn && conn.api) await conn.api.close();
+  }
+}
+
+async function ensureDhcpLeaseCustomer(customer = {}) {
+  const routerId = customer.router_id || null;
+  const ip = String(customer.static_ip || '').trim();
+  const mac = String(customer.mac_address || '').trim();
+  if (!routerId) throw new Error('Router wajib untuk DHCP reservation.');
+  if (!ip) throw new Error('IP reservasi wajib untuk DHCP.');
+  if (!mac) throw new Error('MAC address wajib untuk DHCP.');
+  let conn = null;
+  try {
+    conn = await getConnection(routerId);
+    const menu = conn.client.menu('/ip/dhcp-server/lease');
+    const rows = await menu.get();
+    const match = (Array.isArray(rows) ? rows : []).find((row) => {
+      const normalized = augmentRow(row);
+      return normalizeMacText(normalized.macAddress || normalized['mac-address']) === normalizeMacText(mac)
+        || normalizeIpText(normalized.address) === ip;
+    });
+    const payload = {
+      address: ip,
+      'mac-address': mac,
+      disabled: 'false',
+      comment: `Billing CUST-${customer.customer_code || customer.id} ${customer.name || ''}`.trim()
+    };
+    if (String(customer.dhcp_server || '').trim()) payload.server = String(customer.dhcp_server).trim();
+    if (match) {
+      await menu.set(payload, match['.id'] || match.id);
+    } else {
+      await menu.add(payload);
+    }
+  } finally {
+    if (conn && conn.api) await conn.api.close();
+  }
+  await manageStaticIp({
+    ip,
+    name: customer.customer_code || customer.name || customer.id,
+    limit: customer.queue_limit || '5M/5M',
+    isolate: customer.status !== 'active'
+  }, routerId);
+  return true;
+}
+
 async function getBackup(routerId = null) {
   let conn = null;
   try {
@@ -2119,7 +2532,7 @@ async function getBackup(routerId = null) {
     logger.error('Error exporting MikroTik config:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2132,7 +2545,7 @@ async function getSystemScripts(routerId = null) {
     logger.error('Error getting MikroTik system scripts:', e);
     return [];
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2146,7 +2559,7 @@ async function getSystemResource(routerId = null) {
     logger.error('Error getting MikroTik system resource:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2168,7 +2581,7 @@ async function getHotspotProfiles(routerId = null) {
     logger.error('Error getting Hotspot profiles:', e);
     return [];
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2180,7 +2593,7 @@ async function addHotspotProfile(data, routerId = null) {
     invalidateListCaches(routerId, ['hotspotProfiles']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2192,7 +2605,7 @@ async function updateHotspotProfile(id, data, routerId = null) {
     invalidateListCaches(routerId, ['hotspotProfiles']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2204,7 +2617,7 @@ async function deleteHotspotProfile(id, routerId = null) {
     invalidateListCaches(routerId, ['hotspotProfiles']);
     return res;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2309,7 +2722,7 @@ function generateIsolirPortalScript() {
     '# Script halaman isolir / portal penagihan (generate Billing)',
     `# Sumber URL: ${normalized || '(atur app_url di Pengaturan)'}`,
     `# Host: ${hostname}  →  IP NAT: ${billingIp}`,
-    '# Address-list: LIST_ISOLIR — saat isolir, billing memasang on-up di profil PPPoE (nama = isolir_profile pelanggan).',
+    '# Address-list: LIST_ISOLIR — profil PPPoE isolir memakai properti address-list bawaan RouterOS.',
     '# Hapus rule lama dengan comment=BILLING_ISOLIR_* sebelum import ulang.',
     '# ============================================================',
     '',
@@ -2328,9 +2741,9 @@ function generateIsolirPortalScript() {
     '# --- Blokir sisa traffic forward dari pelanggan terisolir (opsional; sesuaikan urutan) ---',
     '/ip firewall filter add chain=forward src-address-list=LIST_ISOLIR action=drop comment="BILLING_ISOLIR_BLOCK_REST" disabled=yes',
     '',
-    '# --- PPPoE: contoh memasukkan IP ke LIST_ISOLIR saat login (nama profil = isolir) ---',
-    '# Jalankan sekali, atau salin ke on-up profil isolir di Winbox:',
-    '# /ppp profile set [find name=isolir] on-up="/ip firewall address-list add list=LIST_ISOLIR address=$remote-address comment=$user timeout=23h"',
+    '# --- PPPoE: masukkan IP ke LIST_ISOLIR melalui properti profil bawaan RouterOS ---',
+    '# Jalankan sekali untuk setiap profil isolir yang tidak memiliki address-list khusus:',
+    '# /ppp profile set [find name=isolir] address-list=LIST_ISOLIR',
     '',
   ];
 
@@ -2365,8 +2778,9 @@ function getDistinctIsolirProfilesForRouter(routerId) {
 }
 
 /**
- * Pasang on-up / on-down di profil PPPoE (mis. isolir) agar IP pelanggan masuk address-list LIST_ISOLIR
- * saat login — supaya NAT/firewall "halaman isolir" berlaku untuk trafik internet mereka.
+ * Pastikan profil PPPoE isolir memakai properti address-list bawaan RouterOS.
+ * Metode ini mengikuti siklus sesi PPP secara otomatis dan tidak berisiko
+ * menghapus seluruh LIST_ISOLIR saat satu pelanggan terputus.
  * @param {object|null} reuseConn - hasil getConnection() jika sudah terbuka (mis. dari setupIsolirFirewall).
  */
 async function ensurePppProfileIsolirAddressListHook(profileName, routerId = null, reuseConn = null) {
@@ -2379,7 +2793,11 @@ async function ensurePppProfileIsolirAddressListHook(profileName, routerId = nul
       ownConn = true;
     }
     const menu = conn.client.menu('/ppp/profile');
-    const rows = await menu.get();
+    const rows = await withTimeout(
+      menu.where('name', name).get(),
+      MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
+      `baca profil isolir ${name}`
+    );
     const list = Array.isArray(rows) ? rows : [];
     const prof = list.find((r) => String(r.name || '') === name);
     if (!prof) {
@@ -2396,30 +2814,298 @@ async function ensurePppProfileIsolirAddressListHook(profileName, routerId = nul
     let onDown = prof['on-down'] != null ? String(prof['on-down']) : (prof.onDown != null ? String(prof.onDown) : '');
     onUp = onUp.trim();
     onDown = onDown.trim();
+    const originalOnUp = onUp;
+    const originalOnDown = onDown;
 
-    const hookUp =
-      `/ip firewall address-list remove [find list=${ISOLIR_ADDR_LIST} address=$remote-address]; ` +
-      `/ip firewall address-list add list=${ISOLIR_ADDR_LIST} address=$remote-address comment=$user timeout=23h`;
-    const hookDown = `/ip firewall address-list remove [find list=${ISOLIR_ADDR_LIST} address=$remote-address]`;
-
-    const addSnip = `address-list add list=${ISOLIR_ADDR_LIST}`;
-    const remSnip = `remove [find list=${ISOLIR_ADDR_LIST}`;
-    if (!onUp.includes(addSnip)) {
-      onUp = onUp ? `${onUp}; ${hookUp}` : hookUp;
+    const stripLegacyHook = (script) => String(script || '')
+      .replace(/\/?ip firewall address-list remove \[find list=LIST_ISOLIR[^\]]*\]\s*;?/gi, '')
+      .replace(/\/?ip firewall address-list add list=LIST_ISOLIR[^;]*(?:;|$)/gi, '')
+      .replace(/^\s*;+|;+\s*$/g, '')
+      .trim();
+    onUp = stripLegacyHook(onUp);
+    onDown = stripLegacyHook(onDown);
+    const currentAddressList = String(prof['address-list'] || prof.addressList || '').trim();
+    // Pertahankan daftar khusus seperti BEATISOLIR. Profil tanpa daftar memakai
+    // LIST_ISOLIR yang dikelola billing.
+    const targetAddressList = currentAddressList || ISOLIR_ADDR_LIST;
+    const changed = onUp !== originalOnUp
+      || onDown !== originalOnDown
+      || currentAddressList !== targetAddressList;
+    if (changed) {
+      await withTimeout(
+        menu.set({ 'address-list': targetAddressList, 'on-up': onUp, 'on-down': onDown }, id),
+        MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
+        `simpan address-list profil isolir ${name}`
+      );
+      logger.info(`[MikroTik] Profil PPPoE "${name}": address-list diset ke ${targetAddressList}; hook lama dibersihkan.`);
     }
-    if (!onDown.includes(remSnip)) {
-      onDown = onDown ? `${onDown}; ${hookDown}` : hookDown;
-    }
-
-    await menu.set({ 'on-up': onUp, 'on-down': onDown }, id);
-    logger.info(`[MikroTik] Profil PPPoE "${name}": on-up/on-down diset untuk ${ISOLIR_ADDR_LIST} (isolir portal).`);
-    return { ok: true, profile: name, message: `Profil "${name}" memasukkan IP ke ${ISOLIR_ADDR_LIST} saat PPP login.` };
+    return {
+      ok: true,
+      changed,
+      profile: name,
+      addressList: targetAddressList,
+      message: `Profil "${name}" memakai address-list ${targetAddressList} selama sesi PPP aktif.`
+    };
   } catch (e) {
     logger.error(`[MikroTik] ensurePppProfileIsolirAddressListHook(${name}):`, e);
     return { ok: false, profile: name, message: e.message || String(e) };
   } finally {
-    if (ownConn && conn && conn.api) conn.api.close();
+    if (ownConn && conn && conn.api) await conn.api.close();
   }
+}
+
+/**
+ * Selaraskan pelanggan yang sudah berstatus suspended dengan kondisi nyata di
+ * MikroTik. Pembacaan dilakukan secara massal per router supaya cron tetap
+ * ringan walau jumlah pelanggan bertambah.
+ */
+async function reconcilePppoeIsolationCustomers(customers = []) {
+  const eligible = (Array.isArray(customers) ? customers : []).filter((customer) => (
+    String(customer?.status || '').toLowerCase() === 'suspended'
+    && String(customer?.connection_type || 'pppoe').toLowerCase() === 'pppoe'
+    && String(customer?.pppoe_username || '').trim()
+  ));
+  const groups = new Map();
+  for (const customer of eligible) {
+    const routerId = normalizeRouterId(customer.router_id);
+    const key = routerId == null ? 'default' : String(routerId);
+    if (!groups.has(key)) groups.set(key, { routerId, customers: [] });
+    groups.get(key).customers.push(customer);
+  }
+
+  const summary = {
+    checked: 0,
+    profileFixed: 0,
+    addressListFixed: 0,
+    hooksFixed: 0,
+    kicked: 0,
+    missingSecrets: [],
+    errors: []
+  };
+
+  for (const group of groups.values()) {
+    let conn = null;
+    const kickUsers = [];
+    try {
+      conn = await getWriteConnection(group.routerId);
+      const secretMenu = conn.client.menu('/ppp/secret');
+      const activeMenu = conn.client.menu('/ppp/active');
+      const addressMenu = conn.client.menu('/ip/firewall/address-list');
+      const activeRows = await withTimeout(
+        activeMenu.get(),
+        15000,
+        'baca sesi PPPoE untuk rekonsiliasi isolir'
+      );
+      const listIsolirRows = await withTimeout(
+        addressMenu.where('list', ISOLIR_ADDR_LIST).get(),
+        10000,
+        `baca ${ISOLIR_ADDR_LIST}`
+      );
+      const beatIsolirRows = await withTimeout(
+        addressMenu.where('list', 'BEATISOLIR').get(),
+        10000,
+        'baca BEATISOLIR'
+      );
+      const isolationRows = [...(listIsolirRows || []), ...(beatIsolirRows || [])];
+      const activeByName = new Map((activeRows || []).map((row) => [String(row.name || '').trim().toLowerCase(), row]));
+      const isolatedAddresses = new Set((isolationRows || [])
+        .filter((row) => ['LIST_ISOLIR', 'BEATISOLIR'].includes(String(row.list || '').trim()))
+        .map((row) => String(row.address || '').trim())
+        .filter(Boolean));
+
+      for (const customer of group.customers) {
+        summary.checked++;
+        const username = String(customer.pppoe_username || '').trim();
+        const key = username.toLowerCase();
+        const expectedProfile = String(customer.isolir_profile || 'BEATISOLIR').trim() || 'BEATISOLIR';
+        const secretRows = await withTimeout(
+          secretMenu.where('name', username).get(),
+          MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
+          `baca PPPoE secret ${username}`
+        );
+        const secret = (secretRows || [])[0];
+        if (!secret) {
+          summary.missingSecrets.push(username);
+          continue;
+        }
+
+        if (String(secret.profile || '').trim().toLowerCase() !== expectedProfile.toLowerCase()) {
+          const secretId = secret['.id'] || secret.id;
+          await withTimeout(
+            secretMenu.set({ profile: expectedProfile }, secretId),
+            MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
+            `perbaiki profil isolir ${username}`
+          );
+          summary.profileFixed++;
+          kickUsers.push(username);
+        }
+
+        const active = activeByName.get(key);
+        const activeAddress = String(active?.address || '').trim();
+        const activeListRows = (listIsolirRows || []).filter((row) => String(row.address || '').trim() === activeAddress);
+        const hasPersistentListEntry = activeListRows.some((row) => (
+          !String(row.timeout || '').trim()
+          && String(row.dynamic || 'false') !== 'true'
+        ));
+        const isBeatIsolated = (beatIsolirRows || []).some((row) => String(row.address || '').trim() === activeAddress);
+        if (activeAddress && !isBeatIsolated && !hasPersistentListEntry) {
+          for (const row of activeListRows) {
+            const rowId = row['.id'] || row.id;
+            if (rowId) {
+              await withTimeout(
+                addressMenu.remove(rowId),
+                MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
+                `hapus entri isolir sementara ${username}`
+              );
+            }
+          }
+          await withTimeout(
+            addressMenu.add({
+              list: ISOLIR_ADDR_LIST,
+              address: activeAddress,
+              comment: `Billing isolir - ${username}`
+            }),
+            MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
+            `tambahkan IP isolir ${username}`
+          );
+          isolatedAddresses.add(activeAddress);
+          summary.addressListFixed++;
+        }
+      }
+    } catch (error) {
+      summary.errors.push(`Router ${group.routerId || 'default'}: ${error.message || String(error)}`);
+    } finally {
+      try {
+        if (conn && conn.api) await conn.api.close();
+      } catch {}
+    }
+
+    for (const username of kickUsers) {
+      try {
+        if (await kickPppoeUser(username, group.routerId)) summary.kicked++;
+      } catch (error) {
+        summary.errors.push(`Reconnect ${username}: ${error.message || String(error)}`);
+      }
+    }
+
+    // Sesi dengan profil yang baru diperbaiki dapat memperoleh IP baru. Tunggu
+    // reconnect singkat lalu pastikan IP barunya langsung masuk daftar isolir.
+    if (kickUsers.length) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      let followUpConn = null;
+      try {
+        followUpConn = await getWriteConnection(group.routerId);
+        const activeMenu = followUpConn.client.menu('/ppp/active');
+        const addressMenu = followUpConn.client.menu('/ip/firewall/address-list');
+        const beatRows = await withTimeout(addressMenu.where('list', 'BEATISOLIR').get(), 10000, 'baca BEATISOLIR setelah reconnect');
+        const listRows = await withTimeout(addressMenu.where('list', ISOLIR_ADDR_LIST).get(), 10000, `baca ${ISOLIR_ADDR_LIST} setelah reconnect`);
+        const isolated = new Set([...beatRows, ...listRows].map((row) => String(row.address || '').trim()));
+        for (const username of kickUsers) {
+          const rows = await withTimeout(activeMenu.where('name', username).get(), 10000, `baca sesi baru ${username}`);
+          const address = String(rows?.[0]?.address || '').trim();
+          if (address && !isolated.has(address)) {
+            await withTimeout(
+              addressMenu.add({ list: ISOLIR_ADDR_LIST, address, comment: `Billing isolir - ${username}` }),
+              MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
+              `isolir IP baru ${username}`
+            );
+            isolated.add(address);
+            summary.addressListFixed++;
+          }
+        }
+      } catch (error) {
+        summary.errors.push(`Pemeriksaan setelah reconnect: ${error.message || String(error)}`);
+      } finally {
+        try { if (followUpConn && followUpConn.api) await followUpConn.api.close(); } catch {}
+      }
+    }
+  }
+
+  return summary;
+}
+
+/**
+ * Watchdog ringan untuk sesi suspended yang sedang online. Tidak membaca atau
+ * mengubah PPP secret; hanya memastikan setiap IP aktif masih berada pada
+ * address-list isolir. Aman dijalankan berkala tanpa memutus pelanggan.
+ */
+async function reconcileActivePppoeIsolationAddresses(customers = []) {
+  const eligible = (Array.isArray(customers) ? customers : []).filter((customer) => (
+    String(customer?.status || '').toLowerCase() === 'suspended'
+    && String(customer?.connection_type || 'pppoe').toLowerCase() === 'pppoe'
+    && String(customer?.pppoe_username || '').trim()
+  ));
+  const defaultRouterId = getAllRouters()
+    .filter((router) => Number(router?.is_active ?? 1) === 1)
+    .map((router) => normalizeRouterId(router?.id))
+    .find(Boolean) || null;
+  const groups = new Map();
+  for (const customer of eligible) {
+    // Konfigurasi "default" berasal dari router aktif utama. Gabungkan customer
+    // tanpa router_id ke ID tersebut supaya perangkat fisik yang sama tidak
+    // dibaca dua kali dalam satu siklus watchdog.
+    const routerId = normalizeRouterId(customer.router_id) || defaultRouterId;
+    const key = routerId == null ? 'default' : String(routerId);
+    if (!groups.has(key)) groups.set(key, { routerId, customers: [] });
+    groups.get(key).customers.push(customer);
+  }
+
+  const summary = { checkedSessions: 0, fixed: 0, errors: [] };
+  for (const group of groups.values()) {
+    let conn = null;
+    try {
+      // Collector monitoring memperbarui cache ini setiap menit. Memakainya di
+      // watchdog menghindari pembacaan /ppp/active kedua pada router yang sama,
+      // tetapi tetap melakukan pembacaan address-list dan perbaikan secara live.
+      const activeRows = await getPppoeActive(group.routerId, { bypassCache: false, strict: true });
+      conn = await getWriteConnection(group.routerId);
+      const addressMenu = conn.client.menu('/ip/firewall/address-list');
+      // Satu pembacaan ber-proplist lebih stabil daripada dua query `where`
+      // berurutan pada RouterOS yang sedang sibuk, dan payload tetap kecil.
+      const addressRows = await withTimeout(
+        addressMenu.get({ proplist: ['.id', 'list', 'address'] }),
+        12000,
+        'watchdog address-list isolir'
+      );
+      const allowedNames = new Set(group.customers.map((customer) => String(customer.pppoe_username || '').trim().toLowerCase()));
+      const protectedAddresses = new Set((addressRows || [])
+        .filter((row) => [ISOLIR_ADDR_LIST, 'BEATISOLIR'].includes(String(row.list || '').trim()))
+        .map((row) => String(row.address || '').trim())
+        .filter(Boolean));
+
+      for (const active of activeRows || []) {
+        const username = String(active.name || '').trim();
+        if (!allowedNames.has(username.toLowerCase())) continue;
+        const address = String(active.address || '').trim();
+        if (!address) continue;
+        summary.checkedSessions++;
+        if (protectedAddresses.has(address)) continue;
+        try {
+          await withTimeout(
+            addressMenu.add({ list: ISOLIR_ADDR_LIST, address, comment: `Billing isolir - ${username}` }),
+            MIKROTIK_WRITE_COMMAND_TIMEOUT_MS,
+            `watchdog tambah IP ${username}`
+          );
+        } catch (error) {
+          // Sesi dapat masuk ke address-list otomatis melalui profil tepat di
+          // antara pembacaan dan add. Kondisi race ini berarti target sudah
+          // benar, bukan kegagalan watchdog.
+          if (!/already\s+have\s+such\s+entry/i.test(String(error?.message || error || ''))) {
+            throw error;
+          }
+          protectedAddresses.add(address);
+          continue;
+        }
+        protectedAddresses.add(address);
+        summary.fixed++;
+      }
+    } catch (error) {
+      summary.errors.push(`Router ${group.routerId || 'default'}: ${error.message || String(error)}`);
+    } finally {
+      try { if (conn && conn.api) await conn.api.close(); } catch {}
+    }
+  }
+  return summary;
 }
 
 // --- FIREWALL & ISOLIR STATIC IP ---
@@ -2427,76 +3113,114 @@ async function setupIsolirFirewall(routerId = null) {
   let conn = null;
   try {
     conn = await getConnection(routerId);
-    const settings = getSettingsWithCache();
-
-    /** IP portal (app_url) untuk rule allow — pelanggan isolir tetap bisa DNS + ke server billing saja */
-    let billingIp = '';
-    try {
-      const raw = String(settings.app_url || '').trim();
-      const normalized = raw && /^https?:\/\//i.test(raw) ? raw : (raw ? `https://${raw}` : '');
-      const u = new URL(normalized || 'http://127.0.0.1');
-      let host = u.hostname;
-      if (host && !/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) {
-        host = dns.lookupSync(host, { family: 4 });
-      }
-      billingIp = host || '';
-    } catch (e) {
-      logger.warn('[setupIsolirFirewall] app_url tidak valid / tidak bisa di-resolve:', e.message);
-    }
-
-    // 1. NAT HTTP (legacy: billing di mesin yang sama port 3002; sesuaikan jika portal remote)
+    const redirectAddress = String(process.env.ISOLIR_REDIRECT_ADDRESS || '10.77.77.1').trim();
+    const redirectPort = String(process.env.ISOLIR_REDIRECT_PORT || '8090').trim();
+    const sourceLists = ['BEATISOLIR', ISOLIR_ADDR_LIST];
     const natMenu = conn.client.menu('/ip/firewall/nat');
-    const existingNat = await natMenu.where('comment', 'ISOLIR_REDIRECT').get();
-
-    if (existingNat.length === 0) {
-      await natMenu.add({
-        chain: 'dstnat',
-        'src-address-list': 'LIST_ISOLIR',
-        protocol: 'tcp',
-        'dst-port': '80',
-        action: 'redirect',
-        'to-ports': '3002',
-        comment: 'ISOLIR_REDIRECT'
-      });
-    }
-
     const filterMenu = conn.client.menu('/ip/firewall/filter');
-    let blockRows = await filterMenu.where('comment', 'BLOCK_ISOLIR').get();
-    let blockId = blockRows[0] ? (blockRows[0]['.id'] || blockRows[0].id) : null;
-
-    if (!blockId) {
-      await filterMenu.add({
-        chain: 'forward',
-        'src-address-list': 'LIST_ISOLIR',
-        action: 'drop',
-        comment: 'BLOCK_ISOLIR',
-      });
-      blockRows = await filterMenu.where('comment', 'BLOCK_ISOLIR').get();
-      blockId = blockRows[0] ? (blockRows[0]['.id'] || blockRows[0].id) : null;
-    }
-
-    const insertBeforeBlock = async (comment, fields) => {
-      if (!blockId) return;
-      const ex = await filterMenu.where('comment', comment).get();
-      if (ex && ex.length > 0) return;
-      await filterMenu.add({ ...fields, comment, 'place-before': blockId });
+    const addressMenu = conn.client.menu('/ip/firewall/address-list');
+    const idOf = (row) => String(row?.['.id'] || row?.id || '').trim();
+    const commentsFor = (sourceList) => {
+      const prefix = sourceList === 'BEATISOLIR' ? 'SICKAS ISOLIR' : 'SICKAS LIST_ISOLIR';
+      return {
+        dnsUdp: `${prefix} DNS UDP`, dnsTcp: `${prefix} DNS TCP`, portal: `${prefix} PORTAL`,
+        redirectAllow: `${prefix} REDIRECT`, redirectNat: `${prefix} REDIRECT HTTP`,
+        redirectSnat: `${prefix} REDIRECT SNAT`, block: `${prefix} BLOCK`,
+      };
+    };
+    const ensureRule = async (menu, comment, fields, placeBefore = '') => {
+      let rows = await withTimeout(menu.where('comment', comment).get(), 10000, `baca rule ${comment}`);
+      let row = rows[0] || null;
+      if (row) {
+        await withTimeout(menu.set({ ...fields, comment }, idOf(row)), 10000, `ubah rule ${comment}`);
+        for (const duplicate of rows.slice(1)) {
+          await withTimeout(menu.set({ disabled: 'yes' }, idOf(duplicate)), 10000, `nonaktifkan duplikat ${comment}`);
+        }
+      } else {
+        await withTimeout(menu.add({ ...fields, comment, ...(placeBefore ? { 'place-before': placeBefore } : {}) }), 10000, `buat rule ${comment}`);
+        rows = await withTimeout(menu.where('comment', comment).get(), 10000, `baca ulang rule ${comment}`);
+        row = rows[0] || null;
+      }
+      const ruleId = idOf(row);
+      if (!ruleId) throw new Error(`ID rule tidak ditemukan: ${comment}`);
+      if (placeBefore && ruleId !== placeBefore) {
+        await withTimeout(menu.exec('move', { numbers: ruleId, destination: placeBefore }), 10000, `urutkan rule ${comment}`);
+      }
+      return ruleId;
+    };
+    const disableByComment = async (menu, comment) => {
+      const rows = await withTimeout(menu.where('comment', comment).get(), 10000, `baca legacy ${comment}`);
+      for (const row of rows) {
+        await withTimeout(menu.set({ disabled: 'yes' }, idOf(row)), 10000, `nonaktifkan ${comment}`);
+      }
     };
 
-    await insertBeforeBlock('BILLING_API_ISOLIR_DNS', {
-      chain: 'forward',
-      'src-address-list': 'LIST_ISOLIR',
-      protocol: 'udp',
-      'dst-port': '53',
-      action: 'accept',
-    });
-    if (billingIp) {
-      await insertBeforeBlock('BILLING_API_ISOLIR_ALLOW', {
-        chain: 'forward',
-        'src-address-list': 'LIST_ISOLIR',
-        'dst-address': billingIp,
-        action: 'accept',
-      });
+    const portalAddresses = ['billing.sickas.web.id', 'pay.sickas.web.id', 'sickas.web.id', '43.157.203.218'];
+    const portalRows = await withTimeout(addressMenu.where('list', 'SICKAS-ISOLIR-PORTAL').get(), 10000, 'baca portal isolir');
+    const knownPortalAddresses = new Set(portalRows.map((row) => String(row.address || '').trim().toLowerCase()));
+    for (const address of portalAddresses) {
+      if (!knownPortalAddresses.has(address.toLowerCase())) {
+        await withTimeout(addressMenu.add({ list: 'SICKAS-ISOLIR-PORTAL', address, comment: 'Portal pembayaran SICKAS' }), 10000, `tambahkan portal ${address}`);
+      }
     }
+
+    const desiredNatComments = new Set(sourceLists.map((sourceList) => commentsFor(sourceList).redirectNat));
+    const allNatRows = await withTimeout(natMenu.get(), 10000, 'baca semua NAT isolir');
+    const firstHttpDstNat = allNatRows.find((row) => String(row.chain || '') === 'dstnat'
+      && String(row.protocol || '') === 'tcp'
+      && String(row['dst-port'] || '').split(',').map((value) => value.trim()).includes('80'));
+    const natAnchorId = idOf(firstHttpDstNat);
+    for (const row of allNatRows) {
+      const sourceList = String(row['src-address-list'] || '').trim();
+      const dstPorts = String(row['dst-port'] || '').split(',').map((value) => value.trim());
+      if (String(row.chain || '') === 'dstnat' && String(row.protocol || '') === 'tcp'
+        && sourceLists.includes(sourceList) && dstPorts.includes('80')
+        && !desiredNatComments.has(String(row.comment || '').trim())
+        && String(row.disabled || 'false') !== 'true') {
+        await withTimeout(natMenu.set({ disabled: 'yes' }, idOf(row)), 10000, `nonaktifkan NAT isolir lama ${idOf(row)}`);
+      }
+    }
+    let anchorBlockRows = await withTimeout(filterMenu.where('comment', 'BLOCK_ISOLIR').get(), 10000, 'baca block isolir lama');
+    if (!anchorBlockRows.length) {
+      anchorBlockRows = await withTimeout(filterMenu.where('comment', 'SICKAS ISOLIR BLOCK').get(), 10000, 'baca block isolir');
+    }
+    const oldBlockId = idOf(anchorBlockRows[0]);
+    const installedRules = [];
+    for (const sourceList of sourceLists) {
+      const comments = commentsFor(sourceList);
+      await ensureRule(filterMenu, comments.dnsUdp, {
+        chain: 'forward', action: 'accept', protocol: 'udp', 'src-address-list': sourceList, 'dst-port': '53', disabled: 'no',
+      }, oldBlockId);
+      await ensureRule(filterMenu, comments.dnsTcp, {
+        chain: 'forward', action: 'accept', protocol: 'tcp', 'src-address-list': sourceList, 'dst-port': '53', disabled: 'no',
+      }, oldBlockId);
+      await ensureRule(filterMenu, comments.redirectAllow, {
+        chain: 'forward', action: 'accept', protocol: 'tcp', 'src-address-list': sourceList,
+        'dst-address': redirectAddress, 'dst-port': redirectPort, disabled: 'no',
+      }, oldBlockId);
+      await ensureRule(filterMenu, comments.portal, {
+        chain: 'forward', action: 'accept', protocol: 'tcp', 'src-address-list': sourceList,
+        'dst-address-list': 'SICKAS-ISOLIR-PORTAL', 'dst-port': '80,443', disabled: 'no',
+      }, oldBlockId);
+      await ensureRule(natMenu, comments.redirectNat, {
+        chain: 'dstnat', action: 'dst-nat', protocol: 'tcp', 'src-address-list': sourceList,
+        'dst-port': '80', 'to-addresses': redirectAddress, 'to-ports': redirectPort, disabled: 'no',
+      }, natAnchorId);
+      await ensureRule(natMenu, comments.redirectSnat, {
+        chain: 'srcnat', action: 'masquerade', protocol: 'tcp', 'src-address-list': sourceList,
+        'dst-address': redirectAddress, 'dst-port': redirectPort, disabled: 'no',
+      });
+      await ensureRule(filterMenu, comments.block, {
+        chain: 'forward', action: 'drop', 'src-address-list': sourceList, disabled: 'no',
+      }, oldBlockId);
+      installedRules.push(comments);
+    }
+
+    await disableByComment(natMenu, 'ISOLIR_REDIRECT');
+    await disableByComment(natMenu, 'Isolir By betacom');
+    await disableByComment(filterMenu, 'BLOCK_ISOLIR');
+    await disableByComment(filterMenu, 'BILLING_API_ISOLIR_DNS');
+    await disableByComment(filterMenu, 'BILLING_API_ISOLIR_ALLOW');
 
     const hookResults = [];
     for (const pname of getDistinctIsolirProfilesForRouter(routerId)) {
@@ -2510,14 +3234,15 @@ async function setupIsolirFirewall(routerId = null) {
 
     return {
       success: true,
-      message: `Firewall isolir + NAT siap. Profil PPPoE di-hook ke ${ISOLIR_ADDR_LIST}: ${okNames || '-'}.${warn}`,
+      message: `Firewall isolir siap ke ${redirectAddress}:${redirectPort}. Profil PPPoE di-hook ke ${ISOLIR_ADDR_LIST}: ${okNames || '-'}.${warn}`,
       hooks: hookResults,
+      rules: installedRules,
     };
   } catch (e) {
     logger.error('Error setupIsolirFirewall:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2563,7 +3288,7 @@ async function manageStaticIp(data, routerId = null) {
     logger.error('Error manageStaticIp:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2587,11 +3312,15 @@ async function removeStaticIp(ip, routerId = null) {
     logger.error('Error removeStaticIp:', e);
     throw e;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
 module.exports = {
+  // Fixed, read-only path and server-side query: never accept a menu from chat/log text.
+  // RouterOS API equality on topics misses multi-topic rows. Read the bounded memory log;
+  // the watchdog filters account/management failures and stores only fingerprints.
+  getSecurityLoginLogs: (routerId) => getMenuRowsViaStableConnection(routerId, '/log', ['.id','time','topics','message'], { timeoutMs:7000, label:'security-login-logs' }),
   normalizeRouterId,
   isRouterNotFoundError,
   checkConnection,
@@ -2617,6 +3346,8 @@ module.exports = {
   getHotspotIpBindings,
   updateHotspotIpBinding,
   setHotspotBindingCustomerAccess,
+  ensureHotspotBindingCustomer,
+  ensureDhcpLeaseCustomer,
     getHotspotProfiles,
     getPppoeActive,
     getHotspotActive,
@@ -2641,6 +3372,8 @@ module.exports = {
   deleteRouter,
   setupIsolirFirewall,
   ensurePppProfileIsolirAddressListHook,
+  reconcilePppoeIsolationCustomers,
+  reconcileActivePppoeIsolationAddresses,
   generateIsolirPortalScript,
   manageStaticIp,
   removeStaticIp

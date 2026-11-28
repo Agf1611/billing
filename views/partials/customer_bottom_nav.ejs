@@ -13,7 +13,7 @@
 
   .customer-bottom-nav {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 3px;
     padding: 10px 8px;
     background: rgba(255, 255, 255, 0.98);
@@ -81,32 +81,18 @@
 
 <nav class="customer-bottom-shell">
   <div class="customer-bottom-nav">
-    <a href="/customer/dashboard#home-section" class="nav-item <%= activeNav === 'home' ? 'active' : '' %>">
-      <i class="bi bi-grid-1x2-fill"></i>
-      <span>Home</span>
-    </a>
-    <a href="/customer/dashboard#ticket-section" class="nav-item <%= activeNav === 'ticket' ? 'active' : '' %>">
-      <i class="bi bi-ticket-perforated"></i>
-      <span>Ticketing</span>
-    </a>
-    <a href="/customer/dashboard#profile-section" class="nav-item <%= activeNav === 'profile' ? 'active' : '' %>">
-      <i class="bi bi-person"></i>
-      <span>Profile</span>
-    </a>
-    <a href="/customer/dashboard#activity-section" class="nav-item <%= activeNav === 'activity' ? 'active' : '' %>">
-      <i class="bi bi-bell"></i>
-      <span>Aktivitas</span>
-    </a>
-    <a href="/customer/dashboard#settings-section" class="nav-item <%= activeNav === 'settings' ? 'active' : '' %>">
-      <i class="bi bi-gear"></i>
-      <span>Settings</span>
-    </a>
+    <a href="/customer/dashboard#home" class="nav-item"><i class="bi bi-house-door"></i><span>Beranda</span></a>
+    <a href="/customer/dashboard#billing" class="nav-item"><i class="bi bi-wallet2"></i><span>Tagihan</span></a>
+    <a href="/customer/dashboard#ticketing" class="nav-item <%= activeNav === 'ticket' ? 'active' : '' %>"><i class="bi bi-headset"></i><span>Bantuan</span></a>
+    <a href="/customer/dashboard#profile" class="nav-item <%= activeNav === 'profile' || activeNav === 'settings' ? 'active' : '' %>"><i class="bi bi-person"></i><span>Akun</span></a>
+
   </div>
 </nav>
 
 <script>
   function updateCustomerBottomNav() {
-    const hash = window.location.hash || '#home-section';
+    if (!/\/customer\/dashboard\/?$/.test(window.location.pathname)) return;
+    const hash = window.location.hash || '#home';
     const items = document.querySelectorAll('.customer-bottom-nav .nav-item');
     items.forEach((item) => item.classList.remove('active'));
 
@@ -116,7 +102,7 @@
       return;
     }
 
-    const homeItem = document.querySelector('.customer-bottom-nav .nav-item[href*="home-section"]');
+    const homeItem = document.querySelector('.customer-bottom-nav .nav-item[href*="#home"]');
     if (homeItem) homeItem.classList.add('active');
   }
 

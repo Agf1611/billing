@@ -4,15 +4,10 @@
     : (settings?.company_header || 'Portal Pelanggan');
   const pageCompanyLogoUrl = typeof companyLogoUrl !== 'undefined'
     ? companyLogoUrl
-    : (settings?.company_logo_url || '/img/mss-logo.png');
-  const pageSettings = (typeof settings !== 'undefined' && settings) ? settings : {};
-  const partnerEnabledValue = pageSettings.partner_brand_enabled;
-  const partnerEnabled = partnerEnabledValue === true || partnerEnabledValue === 'true' || partnerEnabledValue === 1 || partnerEnabledValue === '1' || partnerEnabledValue === 'on';
-  const partnerName = String(pageSettings.partner_brand_name || '').trim();
-  const partnerLogoUrl = String(pageSettings.partner_logo_url || '').trim();
-  const topbarBrandName = partnerEnabled && partnerName ? partnerName : pageCompanyName;
-  const topbarBrandLogoUrl = partnerEnabled && partnerLogoUrl ? partnerLogoUrl : pageCompanyLogoUrl;
-  const topbarBrandContext = partnerEnabled ? `Mitra resmi ${pageCompanyName}` : 'Portal Pelanggan';
+    : (settings?.company_logo_url || '/img/sickas-logo.png');
+  const topbarBrandName = pageCompanyName;
+  const topbarBrandLogoUrl = pageCompanyLogoUrl;
+  const topbarBrandContext = 'Portal Pelanggan';
   const unreadCount = typeof notificationUnread !== 'undefined'
     ? Number(notificationUnread) || 0
     : (typeof notificationUnreadCount !== 'undefined'
@@ -45,16 +40,6 @@
     (viewerCustomer.id ? `${resolvedCustomerPrefix}${viewerCustomer.id}` : '') ||
     '-'
   ).trim();
-  const resolvedRouterAccess = typeof hasRouterPortalAccess !== 'undefined'
-    ? Boolean(hasRouterPortalAccess)
-    : Boolean(
-      (viewerCustomer.ssid && viewerCustomer.ssid !== '-') ||
-      (viewerCustomer.serialNumber && viewerCustomer.serialNumber !== '-') ||
-      (viewerCustomer.rxPower && viewerCustomer.rxPower !== '-') ||
-      (viewerCustomer.model && viewerCustomer.model !== '-') ||
-      (viewerCustomer.productClass && viewerCustomer.productClass !== '-') ||
-      (Array.isArray(viewerCustomer.connectedUsers) && viewerCustomer.connectedUsers.length > 0)
-    );
 %>
 <header class="app-topbar">
   <div class="topbar-row">
@@ -82,6 +67,11 @@
         <% } %>
       </div>
       <div class="header-icon-wrap">
+        <button type="button" class="header-action portal-refresh-action" aria-label="Perbarui data portal" title="Perbarui data portal" onclick="refreshCustomerPortal(this)">
+          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="header-icon-wrap">
         <button type="button" class="header-action account-avatar" aria-label="Akun <%= resolvedCustomerName %>" aria-haspopup="menu" aria-expanded="false" onclick="toggleAccountMenu()">
           <span><%= customerInitials %></span>
           <i class="account-online-dot" aria-hidden="true"></i>
@@ -97,11 +87,9 @@
           <button type="button" onclick="openAppTab('profile'); closeAccountMenu();">
             <i class="bi bi-person-badge"></i><span>Profil pelanggan</span>
           </button>
-          <% if (resolvedRouterAccess) { %>
-            <button type="button" onclick="openAppTab('settings'); closeAccountMenu();">
-              <i class="bi bi-router"></i><span>Router & WiFi</span>
-            </button>
-          <% } %>
+          <button type="button" onclick="openAppTab('settings'); closeAccountMenu();">
+            <i class="bi bi-router"></i><span>Router & WiFi</span>
+          </button>
           <button type="button" id="portalThemeToggle" onclick="togglePortalTheme(); closeAccountMenu();">
             <i class="bi bi-moon-stars" id="portalThemeToggleIcon"></i><span id="portalThemeMenuLabel">Gunakan mode gelap</span>
           </button>
@@ -111,7 +99,7 @@
           <div class="account-provider-lockup">
             <img src="<%= pageCompanyLogoUrl %>" alt="Logo <%= pageCompanyName %>" onerror="this.remove()">
             <div>
-              <span><%= partnerEnabled ? 'Penyedia layanan' : 'Portal resmi' %></span>
+              <span>Portal resmi</span>
               <strong><%= pageCompanyName %></strong>
             </div>
           </div>
@@ -125,8 +113,8 @@
     </div>
   </div>
   <div class="page-title">
-    <small id="appHeaderEyebrow">Halaman Utama</small>
-    <h2 id="appHeaderTitle">Dashboard Pelanggan</h2>
+    <small id="appHeaderEyebrow"></small>
+    <h2 id="appHeaderTitle">Beranda</h2>
   </div>
 </header>
 
@@ -142,9 +130,10 @@
     </button>
   </div>
   <div class="app-menu-grid">
+    <a class="app-menu-tile" href="/customer/speed-boost" style="text-decoration:none"><i class="bi bi-lightning-charge"></i><div><strong>Speed Boost</strong><span>Tambahan kecepatan yang tersedia</span></div></a>
     <button type="button" class="app-menu-tile" onclick="openAppTab('home'); closeAppMenu();">
       <i class="bi bi-house-door"></i>
-      <div><strong>Home</strong><span>Ringkasan, kuota, dan aksi cepat</span></div>
+      <div><strong>Beranda</strong><span>Ringkasan, kuota, dan aksi cepat</span></div>
     </button>
     <button type="button" class="app-menu-tile" onclick="openAppTab('billing'); closeAppMenu();">
       <i class="bi bi-wallet2"></i>
@@ -152,7 +141,7 @@
     </button>
     <button type="button" class="app-menu-tile" onclick="openAppTab('traffic'); closeAppMenu();">
       <i class="bi bi-activity"></i>
-      <div><strong>Traffic</strong><span>Live speed dan statistik bandwidth</span></div>
+      <div><strong>Pemakaian</strong><span>Live speed dan statistik bandwidth</span></div>
     </button>
     <button type="button" class="app-menu-tile" onclick="openAppTab('packages'); closeAppMenu();">
       <i class="bi bi-box-seam"></i>
@@ -171,14 +160,12 @@
       <div><strong>Profil</strong><span>Nama, alamat, paket, dan identitas pelanggan</span></div>
     </button>
     <button type="button" class="app-menu-tile" onclick="openNotificationsPanel(); closeAppMenu();">
-      <i class="bi bi-bell"></i>
-      <div><strong>Notifikasi</strong><span>Tagihan dan update tiket terbaru</span></div>
+      <i class="bi bi-inbox"></i>
+      <div><strong>Notifikasi</strong><span>Pesan, tagihan, dan update tiket</span></div>
     </button>
-    <% if (hasRouterPortalAccess) { %>
-      <button type="button" class="app-menu-tile" onclick="openAppTab('settings'); closeAppMenu();">
-        <i class="bi bi-router"></i>
-        <div><strong>Router</strong><span>WiFi, password, status internet, dan perangkat</span></div>
-      </button>
-    <% } %>
+    <button type="button" class="app-menu-tile" onclick="openAppTab('settings'); closeAppMenu();">
+      <i class="bi bi-router"></i>
+      <div><strong>WiFi Saya</strong><span>WiFi, password, status internet, dan perangkat</span></div>
+    </button>
   </div>
 </aside>

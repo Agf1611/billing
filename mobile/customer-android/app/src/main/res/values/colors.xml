@@ -1,8 +1,0 @@
-<resources>
-    <color name="launcher_icon_background">#FFFFFF</color>
-    <color name="mss_blue">#073DCC</color>
-    <color name="mss_blue_dark">#062D98</color>
-    <color name="mss_green">#0E9F6E</color>
-    <color name="mss_surface">#F6F8FC</color>
-    <color name="mss_ink">#15223B</color>
-</resources>

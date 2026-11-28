@@ -1,8 +1,15 @@
-﻿const CACHE_NAME = 'billing-pwa-v8';
+const CACHE_NAME = 'billing-pwa-v8';
+const ACTIVE_CACHE_NAME = 'billing-pwa-v16-sales-redesign-2';
 const PRECACHE_URLS = [
   '/css/style.css',
   '/css/admin.css',
-  '/img/mss-logo.png',
+  '/css/sales.css?v=20260921-2',
+  '/js/sales.js?v=20260921-2',
+  '/css/tech.css?v=20260909-tech-v19',
+  '/js/tech.js?v=20260907-tech-v16',
+  '/img/sickas-logo.png',
+  '/img/sickas-pwa-192.png',
+  '/img/sickas-pwa-512.png',
   '/img/pwa-icon.svg',
   '/img/hero.png',
   '/pwa/customer.webmanifest',
@@ -15,7 +22,7 @@ const PRECACHE_URLS = [
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).catch(() => {})
+    caches.open(ACTIVE_CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).catch(() => {})
   );
 });
 
@@ -23,7 +30,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     Promise.all([
       caches.keys().then((keys) =>
-        Promise.all(keys.map((k) => (k === CACHE_NAME ? null : caches.delete(k))))
+        Promise.all(keys.map((k) => (k === ACTIVE_CACHE_NAME ? null : caches.delete(k))))
       ),
       self.clients.claim()
     ])
@@ -34,7 +41,7 @@ async function cacheFirst(request) {
   const cached = await caches.match(request);
   if (cached) return cached;
   const res = await fetch(request);
-  const cache = await caches.open(CACHE_NAME);
+  const cache = await caches.open(ACTIVE_CACHE_NAME);
   if (res && res.ok) cache.put(request, res.clone()).catch(() => {});
   return res;
 }
@@ -42,7 +49,7 @@ async function cacheFirst(request) {
 async function networkFirst(request, fallbackUrl) {
   try {
     const res = await fetch(request);
-    const cache = await caches.open(CACHE_NAME);
+    const cache = await caches.open(ACTIVE_CACHE_NAME);
     if (res && res.ok) cache.put(request, res.clone()).catch(() => {});
     return res;
   } catch (e) {
@@ -67,6 +74,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   const path = url.pathname;
+  if (path.startsWith('/sales/')) {
+    event.respondWith(fetch(req, { cache: 'no-store' }));
+    return;
+  }
 
   const isPortalNavigation =
     req.mode === 'navigate' &&
@@ -75,7 +86,8 @@ self.addEventListener('fetch', (event) => {
       path.startsWith('/customer') ||
       path.startsWith('/tech') ||
       path.startsWith('/agent') ||
-      path.startsWith('/collector')
+      path.startsWith('/collector') ||
+      path.startsWith('/sales')
     );
 
   if (isPortalNavigation) {
@@ -116,11 +128,11 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type !== 'SHOW_NOTIFICATION') return;
-  const title = String(data.title || 'PT Media Solusi Sukses');
+  const title = String(data.title || 'SICKAS');
   const options = {
     body: String(data.body || ''),
-    icon: data.icon || '/img/mss-logo.png',
-    badge: data.badge || '/img/mss-logo.png',
+    icon: data.icon || '/img/sickas-pwa-512.png',
+    badge: data.badge || '/img/sickas-pwa-192.png',
     tag: data.tag || `notif-${Date.now()}`,
     data: data.data || {},
     renotify: Boolean(data.renotify),

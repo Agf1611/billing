@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Sales | <%= company %></title>
+  <%- include('partials/theme_init') %>
+  <link rel="stylesheet" href="/css/admin.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <% if(tab==='incentives'){ %><link rel="stylesheet" href="/css/sales-incentives.css?v=20261114-bulk"><% } %>
+  <link rel="stylesheet" href="/css/sales-admin.css?v=20260921-3">
+  <% if(tab==='overview'){ %><script src="https://cdn.jsdelivr.net/npm/chart.js"></script><% } %>
+</head>
+<body>
+<%- include('partials/sidebar',{activePage:'sales',company}) %>
+<div class="mw">
+  <div class="topbar"><div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()" aria-label="Buka menu"><i class="bi bi-list"></i></button> Pusat Sales</div><span class="sh-sync"><i class="bi bi-arrow-repeat"></i> Diperbarui <%= updatedAt %></span></div>
+  <main class="page sh-page">
+    <header class="sh-command-head">
+      <div class="sh-heading"><small>COMMAND CENTER</small><h1>Monitoring Sales</h1><p>Pantau pipeline, kinerja tim, wilayah, dan insentif dari satu pusat operasional.</p></div>
+      <div class="sh-head-actions">
+        <a href="/admin/sales?tab=prospects&status=pending&range=<%= range %>" class="btn btn-g"><i class="bi bi-inbox"></i> Tinjau prospek<% if(stats.pending){ %><b><%= stats.pending %></b><% } %></a>
+        <a href="/admin/sales?tab=team&add=1&range=<%= range %>" class="btn btn-g"><i class="bi bi-person-plus"></i> Tambah sales</a>
+        <a href="/sales" target="_blank" rel="noopener" class="btn btn-p">Portal Sales <i class="bi bi-box-arrow-up-right"></i></a>
+      </div>
+    </header>
+
+    <section class="sh-workbar" aria-label="Navigasi dan periode Sales">
+      <nav class="sh-tabs" aria-label="Menu Sales"><%
+        const teamAttention=Number(stats.locked_accounts||0)+Number(stats.missing_login||0)+Number(stats.missing_area||0);
+        const collectionInfo=typeof collectionSummary==='undefined'?{}:collectionSummary;
+        const tabs=[['overview','Ringkasan','grid',0],['prospects','Prospek','person-plus',stats.pending],['team','Tim & Akun','people',teamAttention],['areas','Wilayah','geo-alt',0],['collections','Penagihan','receipt-cutoff',collectionInfo.pending_payments],['incentives','Insentif','wallet2',incentiveSummary.unpaid_count]];
+        tabs.forEach(([key,label,icon,badge])=>{ %><a href="/admin/sales?tab=<%= key %>&range=<%= range %>" class="<%= tab===key?'active':'' %>" <%- tab===key?'aria-current="page"':'' %>><i class="bi bi-<%= icon %>"></i><%= label %><% if(Number(badge)){ %><span class="sh-badge"><%= badge %></span><% } %></a><% }) %>
+      </nav>
+      <nav class="sh-range" aria-label="Periode monitoring"><% [['7','7 hari'],['30','30 hari'],['90','90 hari'],['all','Semua']].forEach(([key,label])=>{ %><a href="/admin/sales?tab=<%= tab %>&range=<%= key %>" class="<%= range===key?'active':'' %>" <%- range===key?'aria-current="true"':'' %>><%= label %></a><% }) %></nav>
+    </section>
+
+    <% if(msg){ %><div role="status" class="alert alert-<%= msg.type==='success'?'s':'d' %>"><%= msg.text %></div><% } %>
+    <%- include('partials/sales/'+tab, tab==='incentives'?{summary:incentiveSummary,msg:null}:{}) %>
+  </main>
+</div>
+<script src="/js/sales-admin.js?v=20260921-3" defer></script>
+</body>
+</html>

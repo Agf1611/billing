@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -6,9 +6,11 @@
   <title><%= title %> | <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css">
+  <link rel="stylesheet" href="/css/network-planning.css?v=20261129-incidents1">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Leaflet.Editable/1.2.0/Leaflet.Editable.js"></script>
+  <link rel="stylesheet" href="/css/network-operations.css?v=20261129-incidents1">
   <style>
     .mw,.page,.map-stats,.legend-grid,.odps-panel{min-width:0}
     #map { height: calc(100vh - 220px); min-height: 600px; border-radius: 18px; margin-top: 10px; z-index: 1; background: #e5e7eb; border: 1px solid var(--border); box-shadow: var(--shadow-soft); touch-action: pan-x pan-y; }
@@ -380,17 +382,10 @@
     .btn-odp-danger:hover { filter:brightness(.98); color:#fff !important; }
     .odp-popup-actions .btn { min-height:34px; padding:7px 8px; border-radius:12px; font-size:11px; }
 
-    /* Flowing line animation */
-    @keyframes flow {
-      from { stroke-dashoffset: 20; }
-      to { stroke-dashoffset: 0; }
-    }
-    .flowing-line {
-      animation: flow 1s linear infinite;
-    }
+    /* Animasi kabel dikendalikan bersama oleh network-planning.css dan hanya aktif pada jalur terlihat. */
   </style>
 </head>
-<body>
+<body class="network-operations-page">
 <%- include('partials/sidebar', { activePage: 'map', company }) %>
 
 <div class="mw">
@@ -401,7 +396,7 @@
       <span><%= title %></span>
     </div>
     <div class="tb-right">
-      <button class="btn btn-p btn-sm" onclick="openModal('addOdpModal')"><i class="bi bi-plus-circle"></i> <%= t('admin.map.add_odp', 'Tambah ODP') %></button>
+      <a class="btn btn-g btn-sm" href="/admin/monitoring" aria-label="Buka monitoring"><i class="bi bi-activity"></i> Monitoring</a>
     </div>
   </div>
 
@@ -409,6 +404,8 @@
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div>
     <% } %>
+
+    <%- include('partials/network_workspace', { networkWorkspace, canEditNetwork }) %>
 
     <div class="map-stats">
         <div class="msc">
@@ -490,7 +487,7 @@
       </div>
       <datalist id="mapCustomerSearchList">
         <% customers.forEach((cust) => { %>
-          <option value="<%= cust.name || '' %>"><%= [cust.pppoe_username, cust.genieacs_tag, cust.phone].filter(Boolean).join(' â€¢ ') %></option>
+          <option value="<%= cust.name || '' %>"><%= [cust.pppoe_username, cust.genieacs_tag, cust.phone].filter(Boolean).join(' • ') %></option>
         <% }) %>
       </datalist>
     </div>
@@ -499,6 +496,14 @@
       <div class="map-main-panel">
         <div class="map-shell">
           <div id="map"></div>
+          <aside class="no-browser" data-no-browser hidden aria-label="Daftar jaringan"><header class="no-panel-head"><span>Perangkat jaringan</span><button type="button" data-no-browser-close aria-label="Tutup daftar">&times;</button></header><small data-no-list-count></small><div data-no-list></div></aside>
+          <aside class="no-inspector" data-no-inspector hidden aria-label="Penelusuran jalur"><header class="no-panel-head"><span>Penelusuran jalur</span><button type="button" data-no-inspector-close aria-label="Tutup penelusuran">&times;</button></header><div data-no-detail></div></aside>
+          <button type="button" class="nw-base-toggle" data-nw-base-toggle aria-label="Ganti dasar peta"><i class="bi bi-map"></i><span data-nw-base-toggle-label>Peta Jalan</span></button>
+          <aside class="nw-selection-panel" data-nw-selection hidden aria-label="Detail perangkat terpilih">
+            <div class="nw-selection-head"><span data-nw-selection-type>Perangkat</span><button type="button" data-nw-close-selection aria-label="Tutup detail perangkat">&times;</button></div>
+            <h2 data-nw-selection-name></h2>
+            <div data-nw-selection-body></div>
+          </aside>
           <div class="map-customer-action-bar hidden" id="mapCustomerActionBar">
             <div class="map-customer-action-label" id="mapCustomerActionLabel">Pelanggan dipilih</div>
             <button type="button" class="btn btn-sm btn-customer-action-odp" id="mapCustomerActionOdpBtn" data-customer-action-odp="1" data-customer-id=""><i class="bi bi-diagram-3"></i> Sambung ODP</button>
@@ -794,16 +799,15 @@
   // Layers
   const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    attribution: 'Ã‚Â© OpenStreetMap'
+    attribution: '© OpenStreetMap'
   });
 
   const googleHybrid = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
     maxZoom: 20,
     subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-    attribution: 'Ã‚Â© Google Satellite'
+    attribution: '© Google Satellite'
   });
 
-  osm.addTo(map);
   googleHybrid.addTo(map);
 
   const baseMaps = {
@@ -901,7 +905,7 @@
       <div class="odp-popup">
         <div class="odp-popup-head">
           <span class="odp-popup-badge">${escapeHtml(kindText)}</span>
-          <div class="odp-popup-name">${escapeHtml(String(link?.from_odp_name || 'ODP').trim())} â†’ ${escapeHtml(String(link?.to_odp_name || 'ODP').trim())}</div>
+          <div class="odp-popup-name">${escapeHtml(String(link?.from_odp_name || 'ODP').trim())} → ${escapeHtml(String(link?.to_odp_name || 'ODP').trim())}</div>
         </div>
         <div class="odp-popup-section">
           <div class="odp-popup-meta">
@@ -939,7 +943,7 @@
     const usagePercent = Math.max(0, Math.min(100, (usedCount / capacity) * 100));
     const linkedPort = String(odp.pon_port || '').trim();
     const linkedOlt = String(odp.olt_name || '').trim();
-    const connectionSource = [linkedOlt, linkedPort].filter(Boolean).join(' â€¢ ') || '-';
+    const connectionSource = [linkedOlt, linkedPort].filter(Boolean).join(' • ') || '-';
     const coordinates = `${Number(odp.lat || 0).toFixed(6)}, ${Number(odp.lng || 0).toFixed(6)}`;
     const mapsLink = buildMapsLink(odp.lat, odp.lng);
     const customersHtml = previewCustomers.length
@@ -1004,6 +1008,12 @@
   }
 
   const odpMarkers = {}; // Store ODP coordinates and marker refs for line mapping
+  let mappedObjectsReady = false;
+  function renderMappedObjects() {
+    if (mappedObjectsReady) { window.closeCustomerCard?.(); clearSelectedCustomer(); }
+    odpLayer.clearLayers(); backboneLayer.clearLayers(); customerLayer.clearLayers(); customerTouchLayer.clearLayers(); customerLabelLayer.clearLayers();
+    for(const key of Object.keys(odpMarkers)) delete odpMarkers[key];
+    customerMarkers.length = 0; customerMarkerRefs.clear();
   odps.forEach(odp => {
     if (odp.lat && odp.lng) {
       const odpCoord = [parseFloat(odp.lat), parseFloat(odp.lng)];
@@ -1052,7 +1062,10 @@
           }
           return;
         }
-        if (!linkingCustomerId) return;
+        if (!linkingCustomerId) {
+          window.dispatchEvent(new CustomEvent('nw:legacy-odp-selected', { detail: { legacyOdpId: Number(odp.id || 0) } }));
+          return;
+        }
         if (event) L.DomEvent.stop(event);
         window.selectCustomerOdpTarget(odp.id);
         try { marker.closePopup(); } catch {}
@@ -1083,7 +1096,8 @@
       color: style.color,
       weight: style.weight,
       opacity: style.opacity,
-      dashArray: style.dashArray,
+      dashArray: style.dashArray || '10, 10',
+      className: 'nw-map-cable',
       lineCap: 'round',
       lineJoin: 'round'
     }).addTo(backboneLayer);
@@ -1132,7 +1146,7 @@
           weight: 3,
           opacity: 0.8,
           dashArray: '10, 10',
-          className: 'flowing-line',
+          className: 'nw-map-cable flowing-line',
           interactive: false
         }).addTo(customerLayer);
       }
@@ -1202,6 +1216,14 @@
       });
     }
   });
+
+    mappedObjectsReady = true;
+  }
+  renderMappedObjects();
+  window.networkMapApplySnapshot = function(odpRows, linkRows) {
+    odps = odpRows; networkLinks = linkRows;
+    renderMappedObjects(); renderCustomerHitAreas(); syncCustomerNameLabels();
+  };
 
   const roleIconMap = {
     technician: 'bi-person-workspace',
@@ -1295,7 +1317,7 @@
     });
   }
 
-  let staffPanelCollapsed = window.matchMedia('(max-width: 768px)').matches;
+  let staffPanelCollapsed = true;
 
   function syncStaffPanelToggle() {
     const panel = document.getElementById('staffLivePanel');
@@ -1303,6 +1325,11 @@
     if (!panel || !button) return;
     panel.classList.toggle('is-collapsed', !!staffPanelCollapsed);
     button.textContent = staffPanelCollapsed ? 'Tampilkan Karyawan Live' : 'Sembunyikan Karyawan Live';
+    const workspaceButton = document.getElementById('nwStaffToggle');
+    if (workspaceButton) {
+      workspaceButton.setAttribute('aria-expanded', staffPanelCollapsed ? 'false' : 'true');
+      workspaceButton.classList.toggle('active', !staffPanelCollapsed);
+    }
   }
 
   window.toggleStaffPanel = function toggleStaffPanel() {
@@ -1486,7 +1513,7 @@
         : '<div class="staff-live-empty">Belum ada karyawan live untuk filter ini.</div>';
     }
     if (last) {
-      last.textContent = `Update lokasi: ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} â€¢ Ditampilkan ${visibleStaff.length}/${filtered.length}`;
+      last.textContent = `Update lokasi: ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} • Ditampilkan ${visibleStaff.length}/${filtered.length}`;
     }
   }
 
@@ -1547,7 +1574,7 @@
     'Karyawan': staffLayer
   };
 
-  L.control.layers(baseMaps, overlayMaps).addTo(map);
+  window.networkMapLayerControl = L.control.layers(baseMaps, overlayMaps).addTo(map);
   syncStaffPanelToggle();
   renderStaffLocations();
   setInterval(() => {
@@ -1919,7 +1946,7 @@
     const capacity = Math.max(1, Number(odp.port_capacity || 16) || 16);
     const usageText = `${connectedCustomers.length}/${capacity}`;
     const coords = `${Number(odp.lat || 0).toFixed(6)}, ${Number(odp.lng || 0).toFixed(6)}`;
-    const source = [String(odp.olt_name || '').trim(), String(odp.pon_port || '').trim()].filter(Boolean).join(' â€¢ ') || '-';
+    const source = [String(odp.olt_name || '').trim(), String(odp.pon_port || '').trim()].filter(Boolean).join(' • ') || '-';
     const text = [
       `ODP: ${odp.name || '-'}`,
       `Koordinat: ${coords}`,
@@ -2020,14 +2047,12 @@
     return false;
   };
 
-  // Right Click to get coordinates
+  // Let the network workspace offer the available creation actions at this point.
   map.on('contextmenu', function(e) {
-    const lat = e.latlng.lat.toFixed(6);
-    const lng = e.latlng.lng.toFixed(6);
-    
-    document.getElementById('new_lat').value = lat;
-    document.getElementById('new_lng').value = lng;
-    openModal('addOdpModal');
+    if (relocatingCustomerId || linkingCustomerId || linkingBackboneSourceOdpId) return;
+    window.dispatchEvent(new CustomEvent('nw:map-context', {
+      detail: { lat: e.latlng.lat, lng: e.latlng.lng }
+    }));
   });
 
   // Auto zoom to markers if exist
@@ -2288,7 +2313,7 @@
   function toShortText(value, maxLength = 64) {
     const text = String(value || '').replace(/\s+/g, ' ').trim();
     if (!text) return '-';
-    return text.length > maxLength ? `${text.slice(0, Math.max(0, maxLength - 1)).trim()}â€¦` : text;
+    return text.length > maxLength ? `${text.slice(0, Math.max(0, maxLength - 1)).trim()}…` : text;
   }
 
   function buildCustomerCardHtml(payload) {
@@ -2716,7 +2741,7 @@
           weight: 3,
           opacity: 0.8,
           dashArray: '10, 10',
-          className: 'flowing-line',
+          className: 'nw-map-cable flowing-line',
           interactive: false
         }).addTo(customerLayer);
         ref.touchMarker._polylineRef = ref.polyline;
@@ -2761,7 +2786,7 @@
         weight: 3,
         opacity: 0.8,
         dashArray: '10, 10',
-        className: 'flowing-line',
+        className: 'nw-map-cable flowing-line',
         interactive: false
       }).addTo(customerLayer);
       ref.touchMarker._polylineRef = ref.polyline;
@@ -2953,6 +2978,7 @@
     const customerId = Number(payload.customer.id || 0);
     if (!customerId) return;
     setSelectedCustomer(marker);
+    window.dispatchEvent(new CustomEvent('nw:customer-selected', { detail: { id: customerId } }));
     activeCustomerCardId = customerId;
     activeCustomerAnchorMarker = marker;
     updateCustomerActionBar();
@@ -3116,5 +3142,9 @@
   renderCustomerHitAreas();
   syncCustomerNameLabels();
 </script>
+<script id="network-workspace-data" type="application/json" data-can-edit="<%= canEditNetwork ? '1' : '0' %>" data-actor="<%= typeof session !== 'undefined' ? session.adminUser || session.cashierId || 'admin' : 'admin' %>"><%- JSON.stringify(networkWorkspace || {}).replace(/<\/script/g, '<\\/script').replace(/<!--/g, '<\\!--') %></script>
+<script src="/js/network-planning.js?v=20261129-incidents1"></script>
+<script src="/js/network-incidents.js?v=20261129-1"></script>
+<script src="/js/network-operations.js?v=20261129-incidents1"></script>
 </body>
 </html>

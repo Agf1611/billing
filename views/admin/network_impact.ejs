@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <%- include('partials/theme_init') %>
+  <title><%= title %> | <%= company %></title>
+  <link rel="stylesheet" href="/css/admin.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <style>
+    .impact-head{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.impact-head h1{font-size:24px;margin:0}.impact-note{color:var(--muted);line-height:1.7;margin:10px 0 18px}.impact-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}.impact-stat,.impact-panel{background:var(--surface-strong,var(--bg2));border:1px solid var(--border);border-radius:16px;padding:16px;min-width:0}.impact-stat strong{display:block;font-size:26px}.impact-stat span{color:var(--muted);font-size:12px}.impact-panel{margin-bottom:16px}.impact-panel h2{font-size:18px;margin:0 0 12px}.impact-panels{display:grid;grid-template-columns:1fr 1fr;gap:16px}.impact-list{display:grid;gap:8px;max-height:420px;overflow:auto}.impact-link{display:block;padding:12px;border:1px solid var(--border);border-radius:10px;color:var(--text);text-decoration:none;overflow-wrap:anywhere}.impact-link:hover,.impact-link:focus-visible{border-color:var(--primary);outline:2px solid var(--primary);outline-offset:1px}.impact-link strong{display:block}.impact-link small{color:var(--muted)}.impact-table-wrap{overflow:auto}.impact-table{width:100%;border-collapse:collapse;font-size:13px}.impact-table th,.impact-table td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--border);vertical-align:top;min-width:120px}.impact-table small{display:block;color:var(--muted)}.impact-alert{padding:12px 14px;border-left:4px solid #d29b20;background:var(--bg2);line-height:1.65}.impact-pages{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}@media(max-width:760px){.impact-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.impact-panels{grid-template-columns:1fr;gap:0}.impact-head h1{font-size:21px}.impact-panel{padding:12px}}
+    @media(max-width:760px){.impact-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.impact-table,.impact-table tbody,.impact-table tr,.impact-table td{display:block;width:100%;min-width:0}.impact-table tr{border:1px solid var(--border);border-radius:12px;padding:8px;margin-bottom:12px}.impact-table td{border:0;padding:7px 4px;overflow-wrap:anywhere}.impact-table td::before{content:attr(data-label);display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px}.impact-table-wrap{overflow:visible}}
+  </style>
+</head>
+<body>
+<%- include('partials/sidebar', { activePage: 'map', company }) %>
+<div class="mw"><div class="topbar"><div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()" aria-label="Buka menu"><i class="bi bi-list"></i></button>Cakupan ODP / PON</div><a class="btn btn-g" href="/admin/map">Peta Jaringan</a></div>
+<main class="page admin-shell-page">
+  <header class="impact-head"><h1>Cakupan pelanggan per jalur</h1><a class="btn btn-g" href="/admin/network-impact">Segarkan data</a></header>
+  <p class="impact-note">Pilih ODP atau jalur OLT/PON untuk melihat pelanggan yang berpotensi terdampak bila jalur itu bermasalah. Data berasal dari pemetaan tersimpan; periksa NOC untuk memastikan gangguan dan status koneksi.</p>
+  <div class="impact-grid">
+    <div class="impact-stat"><strong><%= impact.summary.total %></strong><span>Total pelanggan tercatat</span></div>
+    <div class="impact-stat"><strong><%= impact.summary.mapped %></strong><span>Terpetakan ke ODP</span></div>
+    <div class="impact-stat"><strong><%= impact.summary.complete %></strong><span>Jalur OLT / PON lengkap</span></div>
+    <a class="impact-stat impact-link" href="/admin/network-impact?issues=1#customers"><strong><%= impact.summary.issues %></strong><span>Periksa data pemetaan</span></a>
+  </div>
+  <div class="impact-alert">PON diambil dari trunk ODP, bukan nomor port pelanggan. Pemetaan yang bertentangan dipisahkan untuk diperiksa. Pelanggan tanpa ODP tidak otomatis mengalami gangguan; layanan nonfiber mungkin memang tidak memerlukan ODP.</div>
+  <% if (impact.selected.type) { const selected = impact.selected; const pageUrl = page => '/admin/network-impact?' + new URLSearchParams({ ...(filters.odp_id ? { odp_id: filters.odp_id } : filters.olt_id ? { olt_id: filters.olt_id, pon: filters.pon } : { issues: '1' }), page: String(page) }).toString() + '#customers'; %>
+  <section class="impact-panel" id="customers" style="margin-top:16px">
+    <h2><%= selected.title %> · <%= selected.total %> pelanggan</h2>
+    <p class="impact-note">Aktif, suspend, dan nonaktif di bawah adalah status administrasi billing, bukan status online perangkat.</p>
+    <% if (!selected.total) { %><p>Belum ada pelanggan yang terpetakan pada pilihan ini.</p><% } else { %>
+    <div class="impact-table-wrap"><table class="impact-table"><thead><tr><th>Pelanggan</th><th>ODP / jalur trunk</th><th>Status administrasi</th><th>Pemetaan / tindak lanjut</th></tr></thead><tbody>
+    <% selected.rows.forEach(c => { %><tr>
+      <td data-label="Pelanggan"><strong><%= c.name %></strong><small><%= c.customer_code || 'Tanpa kode' %> · <%= c.pppoe_username || 'Tanpa PPPoE' %></small></td>
+      <td data-label="ODP / trunk"><%= c.odp_name || 'Belum terpetakan' %><small><%= [c.olt_name,c.trunk_pon].filter(Boolean).join(' / ') || 'Trunk belum lengkap' %></small><small>Port pelanggan: <%= c.pon_port || 'Belum diisi' %></small></td>
+      <td data-label="Administrasi"><%= ({ active:'Aktif',suspended:'Suspend',inactive:'Nonaktif' })[c.status] || c.status || 'Belum diisi' %></td>
+      <td data-label="Pemetaan"><%= c.issue || c.source %><small><a href="/admin/customers?search=<%= encodeURIComponent(c.customer_code || c.pppoe_username || c.name) %>">Buka data pelanggan</a></small></td>
+    </tr><% }) %></tbody></table></div>
+    <nav class="impact-pages" aria-label="Halaman daftar pelanggan"><% if(selected.page>1){ %><a class="btn btn-g" href="<%= pageUrl(selected.page-1) %>">Sebelumnya</a><% } %><span>Halaman <%= selected.page %> dari <%= selected.pages %> · maksimal 50 pelanggan per halaman</span><% if(selected.page<selected.pages){ %><a class="btn btn-g" href="<%= pageUrl(selected.page+1) %>">Berikutnya</a><% } %></nav>
+    <% } %>
+  </section><% } %>
+  <div class="impact-panels" style="margin-top:16px">
+    <section class="impact-panel"><h2>Jalur OLT / PON</h2><div class="impact-list">
+      <% if(!impact.pons.length){ %><p>Belum ada jalur lengkap dengan pelanggan terpetakan. Lengkapi OLT dan PON trunk pada ODP.</p><% } %>
+      <% impact.pons.forEach(p => { %><a class="impact-link" href="/admin/network-impact?olt_id=<%= p.olt_id %>&amp;pon=<%= encodeURIComponent(p.pon) %>#customers"><strong><%= p.olt_name %> / <%= p.pon %></strong><small><%= p.total %> pelanggan · <%= p.active %> aktif administrasi · <%= p.odp_count %> ODP</small></a><% }) %>
+    </div></section>
+    <section class="impact-panel"><h2>Daftar ODP</h2><div class="impact-list">
+      <% if(!impact.odps.length){ %><p>Belum ada ODP tercatat.</p><% } %>
+      <% impact.odps.forEach(d => { %><a class="impact-link" href="/admin/network-impact?odp_id=<%= d.id %>#customers"><strong><%= d.name %></strong><small><%= d.total %> pelanggan · <%= d.active %> aktif administrasi · <%= [d.olt_name,d.pon_port].filter(Boolean).join(' / ') || 'Trunk belum diisi' %></small></a><% }) %>
+    </div></section>
+  </div>
+  <a class="btn btn-g" href="/admin/monitoring">Buka NOC &amp; ONU untuk konfirmasi gangguan</a>
+</main></div>
+</body></html>

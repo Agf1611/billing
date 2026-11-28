@@ -1,0 +1,30 @@
+<section class="radius-panel">
+  <header class="radius-panel-head">
+    <div>
+      <div class="radius-panel-title"><i class="bi bi-broadcast"></i> <%= compact ? 'Sesi aktif terbaru' : 'Sesi aktif' %></div>
+      <p>Accounting normal diperbarui berkala oleh MikroTik. Kuning lebih dari 6 menit, merah lebih dari 10 menit.</p>
+    </div>
+    <% if (compact) { %><a href="/admin/radius-vouchers?tab=sessions" class="btn btn-g btn-sm">Lihat semua</a><% } else { %><span class="radius-badge info"><%= sessions.length %> sesi</span><% } %>
+  </header>
+  <div class="radius-table-wrap">
+    <table class="radius-table"><thead><tr><th>Pengguna</th><th>Router/NAS</th><th>IP pelanggan</th><% if (!compact) { %><th>MAC/perangkat</th><th>Mulai</th><% } %><th>Durasi</th><th>Pemakaian</th><th>Accounting</th></tr></thead><tbody>
+      <% if (!sessions.length) { %><tr><td colspan="<%= compact ? 6 : 8 %>"><div class="radius-empty"><i class="bi bi-wifi-off"></i><strong>Tidak ada sesi aktif</strong><p>Jika pelanggan sedang online, periksa konfigurasi accounting pada MikroTik.</p></div></td></tr><% } %>
+      <% sessions.slice(0, compact ? 10 : 200).forEach(session => { %>
+        <tr>
+          <td><div class="radius-primary"><%= session.username || '-' %></div><div class="radius-secondary"><%= session.calling_station_id || 'Perangkat tidak diketahui' %></div></td>
+          <td class="radius-mono"><%= session.nasipaddress || '-' %></td>
+          <td class="radius-mono"><%= session.framed_ip_address || '-' %></td>
+          <% if (!compact) { %><td class="radius-mono"><%= session.calling_station_id || '-' %></td><td><%= fmtDate(session.acctstarttime) %></td><% } %>
+          <td><%= duration(session.session_seconds) %></td>
+          <td><div class="radius-primary"><%= bytes(Number(session.input_octets || 0) + Number(session.output_octets || 0)) %></div><div class="radius-secondary">↑ <%= bytes(session.input_octets) %> · ↓ <%= bytes(session.output_octets) %></div></td>
+          <td><span class="radius-badge <%= badgeTone(session.accounting_state) %>"><span class="radius-dot"></span><%= session.accounting_state === 'healthy' ? 'Normal' : session.accounting_state === 'warning' ? 'Terlambat' : 'Perlu dicek' %></span><div class="radius-secondary"><%= fmtDate(session.last_update_at) %></div></td>
+        </tr>
+      <% }) %>
+    </tbody></table>
+  </div>
+  <% if (!compact) { %>
+    <div class="radius-session-cards">
+      <% sessions.forEach(session => { %><article class="radius-session-card"><div class="radius-card-head"><div><div class="radius-primary"><%= session.username || '-' %></div><div class="radius-secondary radius-mono"><%= session.framed_ip_address || '-' %></div></div><span class="radius-badge <%= badgeTone(session.accounting_state) %>"><%= session.accounting_state === 'healthy' ? 'Normal' : 'Perlu dicek' %></span></div><div class="radius-card-grid"><div class="radius-card-metric"><span>Router</span><strong><%= session.nasipaddress || '-' %></strong></div><div class="radius-card-metric"><span>Online</span><strong><%= duration(session.session_seconds) %></strong></div><div class="radius-card-metric"><span>Upload</span><strong><%= bytes(session.input_octets) %></strong></div><div class="radius-card-metric"><span>Download</span><strong><%= bytes(session.output_octets) %></strong></div></div></article><% }) %>
+    </div>
+  <% } %>
+</section>

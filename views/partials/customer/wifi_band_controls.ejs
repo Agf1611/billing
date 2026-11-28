@@ -1,0 +1,76 @@
+<section class="wifi-editor" id="wifiBandEditor" aria-label="Pengaturan jaringan WiFi">
+  <div class="wifi-editor-head"><span class="wifi-editor-icon" aria-hidden="true"><i class="bi bi-wifi"></i></span><div><h3>WiFi rumah Anda</h3><p>Atur nama dan sandi dengan mudah.</p></div></div>
+  <p class="wifi-section-label">Pilih jaringan</p>
+  <div class="wifi-band-options" id="wifiBandOptions" role="group" aria-label="Pilih jaringan WiFi"></div>
+  <p class="wifi-band-help" id="wifiBandHelp"></p>
+  <div id="wifiBandFeedback" class="wifi-band-feedback" role="status" aria-live="polite" hidden></div>
+  <form id="wifiBandNameForm" class="wifi-band-form" action="/customer/change-ssid" method="post">
+    <input type="hidden" name="wifi_network">
+    <div class="wifi-card-title"><span class="wifi-card-icon"><i class="bi bi-broadcast" aria-hidden="true"></i></span><div><h4>Nama jaringan</h4><p>Buat WiFi Anda mudah dikenali.</p></div></div>
+    <label for="wifiBandName">Nama WiFi <span data-selected-band></span></label>
+    <input id="wifiBandName" name="ssid" maxlength="32" autocomplete="off" required placeholder="Nama jaringan Anda">
+    <div class="wifi-editor-caption">Nama ini muncul saat mencari WiFi di HP.</div>
+    <button type="submit">Simpan nama</button>
+  </form>
+  <div class="wifi-band-form wifi-saved-card" id="wifiSavedPasswordPanel">
+    <div class="wifi-card-title"><span class="wifi-card-icon"><i class="bi bi-key" aria-hidden="true"></i></span><div><h4>Sandi tersimpan</h4><p>Lupa sandi? Lihat kembali di sini.</p></div></div>
+    <p class="wifi-editor-caption">Lihat kembali sandi yang terakhir berhasil diganti pada jaringan terpilih.</p>
+    <output id="wifiSavedPassword" hidden aria-label="Sandi terakhir yang berhasil diubah"></output>
+    <p id="wifiSavedPasswordInfo" class="wifi-editor-caption" role="status"></p>
+    <button type="button" id="wifiSavedPasswordToggle" aria-controls="wifiSavedPassword" aria-expanded="false">Lihat sandi terakhir</button>
+  </div>
+  <details class="wifi-password-editor"><summary><span class="wifi-card-icon"><i class="bi bi-shield-lock" aria-hidden="true"></i></span><span class="wifi-password-summary"><strong>Ubah sandi WiFi</strong><small data-selected-band></small></span><i class="bi bi-chevron-down wifi-disclosure-arrow" aria-hidden="true"></i></summary>
+    <form id="wifiBandPasswordForm" class="wifi-band-form" action="/customer/change-password" method="post">
+      <input type="hidden" name="wifi_network">
+      <label for="wifiBandPassword">Sandi baru</label>
+      <div class="wifi-band-password"><input id="wifiBandPassword" name="password" type="password" minlength="8" maxlength="63" autocomplete="new-password" required placeholder="8–63 karakter"><button type="button" id="wifiBandShowPassword" aria-label="Tampilkan sandi">Lihat</button></div>
+      <label for="wifiBandConfirm">Ulangi sandi baru</label><input id="wifiBandConfirm" name="password_confirm" type="password" minlength="8" maxlength="63" autocomplete="new-password" required placeholder="Ulangi sandi baru">
+      <p class="wifi-editor-caption wifi-password-notice"><i class="bi bi-info-circle" aria-hidden="true"></i><span>Setelah tersimpan, sambungkan kembali HP dan perangkat lain menggunakan sandi baru.</span></p>
+      <button type="submit">Simpan sandi</button>
+    </form>
+  </details>
+  <p class="wifi-editor-foot"><i class="bi bi-shield-check" aria-hidden="true"></i><span>Perubahan berlaku hanya untuk jaringan yang Anda pilih.</span></p>
+  <button type="button" id="wifiBandRefresh" class="wifi-refresh-action"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Periksa hasil perubahan</button>
+</section>
+<style>
+.wifi-editor{--wifi-ink:var(--app-text,#17243e);--wifi-muted:var(--app-text-soft,#63748b);--wifi-card:var(--app-surface-strong,#fff);--wifi-line:var(--app-line,#dfe7f2);--wifi-blue:#1552cb;--wifi-soft:#f1f6ff;width:100%;max-width:680px;margin:auto;color:var(--wifi-ink);font-size:13px;line-height:1.6}
+.wifi-editor *{box-sizing:border-box}.wifi-editor [hidden]{display:none!important}
+.wifi-editor-head{display:flex;align-items:center;gap:13px;padding:18px;margin:0 0 20px;background:linear-gradient(115deg,#edf4ff,#fafcff 70%,#fff9e9);border:1px solid var(--wifi-line);border-radius:19px}
+.wifi-editor-icon{width:46px;height:46px;flex:0 0 46px;border-radius:15px;display:grid;place-items:center;background:var(--wifi-card);color:var(--wifi-blue);font-size:24px;box-shadow:0 3px 12px #1645810a}
+.wifi-editor h3{font-family:inherit;font-size:18px;font-weight:750;line-height:1.4;letter-spacing:-.4px;margin:0}.wifi-editor-head p{font-size:11px;color:var(--wifi-muted);margin:3px 0 0}
+.wifi-section-label{font-size:11px;font-weight:650;margin:0 0 9px;color:var(--wifi-muted)}
+.wifi-band-options{display:flex;gap:10px;flex-wrap:wrap}
+.wifi-band-option{position:relative;flex:1 1 130px;min-width:0;padding:14px 38px 14px 14px;min-height:76px;border:1px solid var(--wifi-line);border-radius:15px;text-align:left;background:var(--wifi-card);color:var(--wifi-ink);font:inherit;cursor:pointer;transition:border-color .15s,background-color .15s}
+.wifi-band-option:after{content:'';position:absolute;right:13px;top:16px;width:17px;height:17px;border:1px solid var(--wifi-line);border-radius:50%}
+.wifi-band-option[aria-pressed=true]{border-color:var(--wifi-blue);background:var(--wifi-soft);box-shadow:inset 0 0 0 1px var(--wifi-blue)}
+.wifi-band-option[aria-pressed=true]:after{content:'✓';display:grid;place-items:center;border-color:var(--wifi-blue);background:var(--wifi-blue);color:white;font-size:11px;line-height:1}
+.wifi-band-option strong,.wifi-band-option span{display:block;overflow-wrap:anywhere}.wifi-band-option strong{font-size:12px;font-weight:700}.wifi-band-option span{font-size:13px;line-height:1.5;margin-top:4px;color:var(--wifi-muted)}
+.wifi-band-help{font-size:11px;color:var(--wifi-muted);line-height:1.6;margin:10px 2px 18px}
+.wifi-band-form{padding:18px;border:1px solid var(--wifi-line);border-radius:18px;background:var(--wifi-card);display:grid;gap:10px;min-width:0;box-shadow:0 4px 16px #162d5005}
+.wifi-card-title{display:flex;gap:10px;align-items:center;margin-bottom:5px;min-width:0}.wifi-card-title>div{min-width:0}.wifi-card-title h4{margin:0;font-family:inherit;font-size:13px;line-height:1.5;font-weight:700}.wifi-card-title p{margin:1px 0 0;font-size:11px;color:var(--wifi-muted)}
+.wifi-card-icon{display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;border-radius:12px;background:var(--wifi-soft);color:var(--wifi-blue);font-size:18px}
+.wifi-band-form label{font-size:11px;font-weight:650}.wifi-band-form label span{font-weight:500;color:var(--wifi-muted)}
+.wifi-band-form input:not([type=hidden]){width:100%;min-width:0;min-height:48px;padding:12px 13px;border:1px solid var(--wifi-line);border-radius:11px;background:var(--wifi-card);color:var(--wifi-ink);font:inherit;font-size:16px;line-height:1.4;box-shadow:none;transition:border-color .15s}
+.wifi-band-form input::placeholder{color:var(--wifi-muted);opacity:.8}.wifi-band-form input:focus{border-color:var(--wifi-blue);outline:2px solid var(--wifi-soft);outline-offset:1px}
+.wifi-band-form>button{justify-self:stretch;display:flex;align-items:center;justify-content:center;min-height:46px;margin-top:4px;padding:11px 15px;border:0;border-radius:11px;background:var(--wifi-blue);color:white;font-family:inherit;font-size:12px;font-weight:650;line-height:1.5;cursor:pointer}
+.wifi-editor button:disabled{opacity:.55;cursor:wait}.wifi-editor button:focus-visible,.wifi-editor summary:focus-visible{outline:3px solid var(--wifi-blue);outline-offset:3px}
+.wifi-editor-caption{color:var(--wifi-muted);font-size:11px;line-height:1.6;margin:0}
+.wifi-saved-card{margin-top:14px}.wifi-saved-card>button{background:var(--wifi-soft);color:var(--wifi-blue);border:1px solid var(--wifi-line)}
+#wifiSavedPassword{display:block;overflow-wrap:anywhere;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:16px;letter-spacing:.5px;padding:13px;border:1px dashed var(--wifi-line);border-radius:10px;background:var(--wifi-soft);color:var(--wifi-ink)}
+#wifiSavedPasswordInfo:empty{display:none}
+.wifi-password-editor{margin-top:14px;border:1px solid var(--wifi-line);border-radius:18px;background:var(--wifi-card)}
+.wifi-password-editor summary{display:flex;align-items:center;gap:10px;min-height:76px;padding:16px 18px;list-style:none;cursor:pointer}.wifi-password-editor summary::-webkit-details-marker{display:none}.wifi-password-summary{flex:1;min-width:0}.wifi-password-summary strong{display:block;font-size:13px;font-weight:700}.wifi-password-summary small{display:block;font-size:11px;color:var(--wifi-muted);margin-top:1px}.wifi-disclosure-arrow{font-size:12px;color:var(--wifi-muted);transition:transform .18s}.wifi-password-editor[open] .wifi-disclosure-arrow{transform:rotate(180deg)}
+.wifi-password-editor .wifi-band-form{border:0;padding-top:0;box-shadow:none}
+.wifi-band-password{position:relative;min-width:0}.wifi-band-password input{padding-right:108px!important}.wifi-band-password button{position:absolute;right:4px;top:3px;bottom:3px;min-width:64px;min-height:44px;border:0;border-radius:8px;padding:7px 10px;background:var(--wifi-soft);color:var(--wifi-blue);font-family:inherit;font-size:11px;font-weight:600;cursor:pointer}
+.wifi-password-notice{display:flex;gap:8px;padding:11px;border-radius:10px;background:var(--wifi-soft)}.wifi-password-notice i{color:var(--wifi-blue);flex:0 0 auto;margin-top:1px}
+.wifi-editor-foot{display:flex;align-items:flex-start;justify-content:center;gap:7px;margin:17px 2px 6px;font-size:11px;color:var(--wifi-muted);line-height:1.6}.wifi-editor-foot i{color:var(--wifi-blue);font-size:14px}
+.wifi-refresh-action{width:100%;min-height:44px;border:0;background:transparent;color:var(--wifi-blue);display:flex;align-items:center;justify-content:center;gap:7px;font:inherit;font-size:11px;font-weight:650;cursor:pointer}
+.wifi-band-feedback{padding:13px 14px;border:1px solid #d5e3fa;border-radius:13px;background:var(--wifi-soft);color:var(--wifi-ink);font-size:12px;line-height:1.7;margin-bottom:14px;overflow-wrap:anywhere}.wifi-band-feedback[data-tone=error]{background:#fff2f2;border-color:#f1cbd1;color:#972e3f}.wifi-band-feedback[data-tone=success]{background:#edf9f3;border-color:#bfe4d0;color:#176545}
+html[data-theme=dark] .wifi-editor{--wifi-ink:#e7efff;--wifi-muted:#a6b9d5;--wifi-card:#112139;--wifi-line:#2a4160;--wifi-blue:#9fc1ff;--wifi-soft:#1c3251}
+html[data-theme=dark] .wifi-editor-head{background:linear-gradient(115deg,#183252,#15283f)}
+html[data-theme=dark] .wifi-band-form>button[type=submit]{background:#2861d2;color:#fff}
+html[data-theme=dark] .wifi-band-option[aria-pressed=true]:after{color:#12233d}
+html[data-theme=dark] .wifi-band-feedback[data-tone=error]{background:#402530;border-color:#68404b;color:#ffc4ce}html[data-theme=dark] .wifi-band-feedback[data-tone=success]{background:#173b32;border-color:#305e4c;color:#a2e7cb}
+@media(max-width:360px){.wifi-editor-head,.wifi-band-form{padding:15px}.wifi-editor h3{font-size:16px}.wifi-band-option{flex-basis:115px;padding-left:12px}.wifi-password-editor summary{padding:15px}.wifi-card-title p{font-size:10.5px}}
+@media(prefers-reduced-motion:reduce){.wifi-editor *{transition:none!important}}
+</style>

@@ -4,10 +4,30 @@ const { getSettingsWithCache } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const { resolveAppBaseUrl } = require('./publicLinkService');
 
-const CUSTOMER_ANDROID_CHANNEL_ID = 'sickas_customer_alerts_v2';
+// Must match the channel embedded in SICKAS-Pelanggan-v1.5-RELEASE.apk.
+const CUSTOMER_ANDROID_CHANNEL_ID = 'sickas_customer_alerts_v5';
+const ADMIN_ANDROID_CHANNEL_ID = 'sickas_admin_alerts_v2';
+const TECHNICIAN_ANDROID_CHANNEL_ID = 'sickas_technician_alerts_v2';
+const AUTH_FAILURE_COOLDOWN_MS = Math.max(60000, Number(process.env.ONESIGNAL_AUTH_FAILURE_COOLDOWN_MS || 600000) || 600000);
+
+let authFailureCircuit = { key: '', until: 0 };
+const warningLogCache = new Map();
 
 function normalizeText(value) {
   return String(value == null ? '' : value).trim();
+}
+
+function normalizeRestApiKey(value) {
+  return normalizeText(value).replace(/^(?:key|basic)\s+/i, '').trim();
+}
+
+function logPushWarningOnce(key, message, ttlMs = 300000) {
+  const now = Date.now();
+  const cacheKey = String(key || 'push-warning');
+  const last = Number(warningLogCache.get(cacheKey) || 0);
+  if ((now - last) < Math.max(1000, Number(ttlMs) || 0)) return;
+  warningLogCache.set(cacheKey, now);
+  logger.warn(message);
 }
 
 function isTruthy(value) {
@@ -19,7 +39,7 @@ function getPushSettings(settings = null) {
   return {
     enabled: isTruthy(source.onesignal_enabled),
     appId: normalizeText(source.onesignal_app_id),
-    restApiKey: normalizeText(source.onesignal_rest_api_key),
+    restApiKey: normalizeRestApiKey(source.onesignal_rest_api_key),
     invoiceEnabled: source.onesignal_push_invoice_enabled == null ? true : isTruthy(source.onesignal_push_invoice_enabled),
     announcementEnabled: source.onesignal_push_announcement_enabled == null ? true : isTruthy(source.onesignal_push_announcement_enabled)
   };
@@ -28,6 +48,17 @@ function getPushSettings(settings = null) {
 function isPushConfigured(settings = null) {
   const config = getPushSettings(settings);
   return Boolean(config.enabled && config.appId && config.restApiKey);
+}
+
+function getAuthCircuitKey(config) {
+  return `${config.appId}:${config.restApiKey}`;
+}
+
+function isPushAvailable(settings = null) {
+  const config = getPushSettings(settings);
+  if (!config.enabled || !config.appId || !config.restApiKey) return false;
+  const circuitKey = getAuthCircuitKey(config);
+  return !(authFailureCircuit.key === circuitKey && Date.now() < authFailureCircuit.until);
 }
 
 function buildCustomerPushExternalId(customer) {
@@ -65,15 +96,11 @@ function resolveTargetUrl(targetUrl = '', baseUrl = '') {
 }
 
 function resolveNotificationIcon(settings = {}, baseUrl = '') {
-  const icon = normalizeText(settings.pwa_logo_url || settings.company_logo_url || '/img/mss-logo.png') || '/img/mss-logo.png';
+  const icon = normalizeText(settings.pwa_logo_url || settings.company_logo_url || '/img/sickas-pwa-512.png') || '/img/sickas-pwa-512.png';
   return resolveTargetUrl(icon, baseUrl);
 }
 
-function resolvePushPriority(options = {}) {
-  const explicit = Number(options.priority);
-  if (Number.isFinite(explicit) && explicit > 0) return Math.max(1, Math.min(10, explicit));
-  const importance = normalizeText(options.importance || options.urgency || '').toLowerCase();
-  if (['high', 'urgent', 'critical', 'penting'].includes(importance)) return 10;
+function resolvePushPriority() {
   return 10;
 }
 
@@ -93,13 +120,30 @@ function resolveExistingAndroidChannelId(options = {}) {
 }
 
 function resolveAndroidChannelForRecipients(externalIds = [], options = {}) {
-  const explicit = resolveExistingAndroidChannelId(options);
-  if (explicit) return explicit;
   const ids = uniqueExternalIds(externalIds);
   if (ids.length && ids.every((id) => id.startsWith('customer-'))) {
     return CUSTOMER_ANDROID_CHANNEL_ID;
   }
-  return '';
+  if (ids.length && ids.every((id) => id.startsWith('admin-'))) {
+    return ADMIN_ANDROID_CHANNEL_ID;
+  }
+  if (ids.length && ids.every((id) => id.startsWith('technician-'))) {
+    return TECHNICIAN_ANDROID_CHANNEL_ID;
+  }
+  return resolveExistingAndroidChannelId(options);
+}
+
+function resolveCollapseIdForRecipients(externalIds = [], options = {}) {
+  if (options.collapseId === false || options.collapse_id === false) return '';
+
+  const customCollapseId = normalizeText(options.collapseId || options.collapse_id);
+  if (customCollapseId) return customCollapseId.slice(0, 64);
+
+  const ids = uniqueExternalIds(externalIds);
+  if (ids.length && ids.every((id) => id.startsWith('customer-'))) return 'sickas-customer-latest';
+  if (ids.length && ids.every((id) => id.startsWith('technician-'))) return 'sickas-technician-latest';
+  if (ids.length && ids.every((id) => id.startsWith('admin-'))) return 'sickas-admin-latest';
+  return 'sickas-app-latest';
 }
 
 function logAdminNotification(options = {}, result = {}) {
@@ -141,8 +185,12 @@ async function sendPushToExternalIds(externalIds, options = {}) {
   if (!ids.length) return { success: false, skipped: true, reason: 'no-external-ids' };
 
   const config = getPushSettings(options.settings);
-  if (!config.enabled) return { success: false, skipped: true, reason: 'disabled' };
-  if (!config.appId || !config.restApiKey) return { success: false, skipped: true, reason: 'not-configured' };
+  if (!config.enabled) return { success: false, skipped: true, retryable: false, reason: 'disabled' };
+  if (!config.appId || !config.restApiKey) return { success: false, skipped: true, retryable: false, reason: 'not-configured' };
+  const circuitKey = getAuthCircuitKey(config);
+  if (authFailureCircuit.key === circuitKey && Date.now() < authFailureCircuit.until) {
+    return { success: false, skipped: true, retryable: false, reason: 'onesignal-auth-circuit-open' };
+  }
 
   const title = normalizeText(options.title) || 'Notifikasi Pelanggan';
   const message = normalizeText(options.message);
@@ -154,17 +202,22 @@ async function sendPushToExternalIds(externalIds, options = {}) {
   const resolvedImageUrl = imageUrl ? resolveTargetUrl(imageUrl, baseUrl) : '';
   const iconUrl = resolveNotificationIcon(options.settings || {}, baseUrl);
   const ttlSeconds = Number(options.ttl || options.timeToLive || 259200);
-  const priority = resolvePushPriority(options);
+  const priority = resolvePushPriority();
   const webButtons = buildWebButtons(targetUrl, options);
   const existingAndroidChannelId = resolveAndroidChannelForRecipients(ids, options);
+  const collapseId = resolveCollapseIdForRecipients(ids, options);
   const payload = {
     app_id: config.appId,
     target_channel: 'push',
     include_aliases: { external_id: ids },
     headings: { en: title },
     contents: { en: message },
-    url: targetUrl,
+    web_url: targetUrl,
     priority,
+    android_visibility: 1,
+    android_accent_color: 'FF0B70D8',
+    small_icon: 'ic_stat_sickas',
+    large_icon: iconUrl,
     chrome_web_icon: iconUrl,
     chrome_web_badge: iconUrl,
     data: {
@@ -179,6 +232,7 @@ async function sendPushToExternalIds(externalIds, options = {}) {
 
   if (webButtons) payload.web_buttons = webButtons;
   if (existingAndroidChannelId) payload.existing_android_channel_id = existingAndroidChannelId;
+  if (collapseId) payload.collapse_id = collapseId;
 
   if (resolvedImageUrl) {
     payload.chrome_web_image = resolvedImageUrl;
@@ -194,20 +248,56 @@ async function sendPushToExternalIds(externalIds, options = {}) {
         Authorization: `Key ${config.restApiKey}`
       }
     });
+    if (authFailureCircuit.key === circuitKey) authFailureCircuit = { key: '', until: 0 };
+    const invalidExternalIds = uniqueExternalIds(
+      response.data?.errors?.invalid_aliases?.external_id || []
+    );
+    // OneSignal's message ID confirms creation; alias warnings can coexist with it.
+    const notificationId = normalizeText(response.data?.id);
+    if (!notificationId) {
+      const errors = response.data?.errors;
+      const noSubscribers = invalidExternalIds.length === ids.length ||
+        /not subscribed|no subscribed|no recipients/i.test(JSON.stringify(errors || '')) ||
+        response.data?.recipients === 0;
+      return {
+        success: false,
+        skipped: noSubscribers,
+        retryable: false,
+        reason: noSubscribers ? 'no-subscribed-recipients' : 'onesignal-message-not-created',
+        status: response.status,
+        data: response.data || null,
+        total: ids.length,
+        invalidExternalIds
+      };
+    }
     return {
       success: true,
+      notificationId,
       status: response.status,
       data: response.data || null,
-      total: ids.length
+      total: ids.length,
+      invalidExternalIds
     };
   } catch (error) {
     const status = error && error.response ? error.response.status : 0;
     const detail = error && error.response ? error.response.data : null;
-    logger.warn(`[PushNotification] Gagal kirim push: ${error.message}`);
-    if (detail) logger.warn(`[PushNotification] Detail: ${JSON.stringify(detail)}`);
+    const authFailure = status === 401 || status === 403;
+    const retryable = !authFailure && (status === 0 || status === 408 || status === 425 || status === 429 || status >= 500);
+    if (authFailure) {
+      authFailureCircuit = { key: circuitKey, until: Date.now() + AUTH_FAILURE_COOLDOWN_MS };
+    }
+    logPushWarningOnce(
+      `push:${status || 'network'}:${config.appId}`,
+      authFailure
+        ? `[PushNotification] OneSignal menolak kredensial (${status}). Pengiriman dihentikan sementara sampai konfigurasi diperbaiki.`
+        : `[PushNotification] Gagal kirim push (${status || 'network'}): ${error.message}`,
+      authFailure ? AUTH_FAILURE_COOLDOWN_MS : 120000
+    );
     return {
       success: false,
       status,
+      retryable,
+      reason: authFailure ? 'onesignal-auth-invalid' : 'onesignal-request-failed',
       error: error.message || 'request-failed',
       detail,
       total: ids.length
@@ -265,6 +355,7 @@ async function sendPushToAdmins(admins = [], options = {}) {
 module.exports = {
   getPushSettings,
   isPushConfigured,
+  isPushAvailable,
   buildCustomerPushExternalId,
   buildTechnicianPushExternalId,
   buildAdminPushExternalId,

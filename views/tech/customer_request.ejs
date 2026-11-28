@@ -1,0 +1,25 @@
+<%- include('partials/header') %>
+<% const {request:r,customer:c,registrationUsername,registrationPassword}=registration; const statusLabel=({pending:'Menunggu persetujuan admin',approved:'Disetujui admin',rejected:'Perlu perbaikan'})[r.status]||r.status; %>
+<div class="tech-page-intro"><h2>Hasil pendaftaran</h2><p>Pengajuan #<%= r.id %> tersimpan di riwayat Anda.</p></div>
+<section class="t-card">
+  <span class="badge-status badge-<%= r.status==='approved'?'resolved':r.status==='rejected'?'closed':'open' %>"><%= statusLabel %></span>
+  <h3 class="h5 mt-3"><%= c.name %></h3><p class="tech-customer-id">ID <%= c.customer_code||'Belum ditentukan' %></p>
+  <p><%= c.package_name||'Belum ditentukan' %> · Rp <%= Number(c.package_price||0).toLocaleString('id-ID') %>/bulan</p>
+  <p class="field-hint">Dikirim <%= formatBillingDateTime(r.created_at) %><% if(r.reviewed_at){ %><br>Diperiksa <%= formatBillingDateTime(r.reviewed_at) %><% } %></p>
+  <% if(r.review_note){ %><div class="alert alert-info">Catatan admin: <%= r.review_note %></div><% } %>
+  <% if(r.status==='rejected'){ %><div class="tech-registration-links mb-3"><a class="btn btn-primary" href="/tech/customers/new?revision=<%= r.id %>">Perbaiki & ajukan lagi</a><form method="POST" action="/tech/customer-requests/<%= r.id %>/delete" onsubmit="return confirm('Hapus pengajuan yang ditolak ini? Pengajuan harus diisi ulang jika dibutuhkan lagi.')"><button type="submit" class="btn btn-outline-danger">Hapus pengajuan</button></form></div><% } %>
+  <% if(r.status==='pending'){ %><p>Data sudah diterima. Akun baru dan layanan menunggu persetujuan admin.</p><% } %>
+  <% if(r.status==='approved'){ %><p>Data pelanggan telah disetujui. Status pekerjaan pemasangan dapat diperiksa melalui Riwayat kerja.</p><% } %>
+  <dl class="tech-registration-account">
+    <% for(const [label,value,copy] of [['ID pelanggan',c.customer_code,true],['WhatsApp',c.phone,false],...(registration.payload.registration_type==='institution'?[['Penanggung jawab',registration.payload.pic_name,false],['Jabatan',registration.payload.pic_role,false]]:[]),['Alamat pemasangan',c.address,false],['Jatuh tempo',c.customer_type==='survey'?'Belum berlaku (survei)':'Tanggal '+(c.isolate_day||'—')+' setiap bulan',false],['Petugas pemasang',c.installer_name,false],['Username PPPoE',c.pppoe_username||registrationUsername,true]]){ %>
+      <div><dt><%= label %></dt><dd><span><%= value||'Belum tersedia' %></span><% if(copy&&value){ %><button type="button" class="btn btn-outline-primary" data-registration-copy="<%= value %>" aria-label="Salin <%= label %>">Salin</button><% } %></dd></div>
+    <% } %>
+    <% if(registrationUsername){ %><div><dt>Password saat pengajuan</dt><dd><% if(registrationPassword){ %><span data-registration-password hidden><%= registrationPassword %></span><button type="button" class="btn btn-outline-primary" data-registration-show-password aria-expanded="false">Tampilkan</button><button type="button" class="btn btn-outline-primary" data-registration-copy="<%= registrationPassword %>" aria-label="Salin password saat pengajuan">Salin</button><% }else{ %><span>Akun lama: password tidak disimpan atau diubah oleh pengajuan.</span><% } %></dd></div><% } %>
+  </dl>
+  <p class="field-hint">Password di atas adalah data saat pengajuan. Jika admin mengubah akun atau password, konfirmasikan data terbaru kepada admin.</p>
+  <p data-registration-copy-status role="status" aria-live="polite"></p>
+  <div class="tech-registration-links"><a class="btn btn-primary" href="/tech/customer-requests/<%= r.id %>/download" download>Unduh PDF</a><a class="btn btn-outline-primary" href="/tech/customer-requests/<%= r.id %>/form">Formulir & ketentuan</a></div>
+</section>
+<a class="btn btn-outline-primary" href="/tech/history?view=registrations">Kembali ke riwayat pendaftaran</a>
+<script src="/js/tech-registration-history.js?v=20261118-access2" defer></script>
+<%- include('partials/bottom_nav') %>

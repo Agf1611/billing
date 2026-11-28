@@ -1,4 +1,4 @@
-﻿const {
+const {
   buildDynamicQrisPayload,
   buildDynamicQrisBuffer,
   hasStaticQrisEnabled
@@ -6,6 +6,7 @@
 const { verifyPassword } = require('../../config/passwords');
 const whatsappGateway = require('../../services/whatsappGatewayService');
 const whatsappTemplateMedia = require('../../services/whatsappTemplateMediaService');
+const paymentAttemptSvc = require('../../services/paymentAttemptService');
 
 module.exports = function registerBillingRoutes(router, deps = {}) {
   const {
@@ -24,12 +25,22 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
     resolvePaymentActor,
     sendPaidWhatsappNotification,
     buildBillingWhatsappMessage,
-    buildManualPaymentMessage,
     resolveRequestBaseUrl,
     redirectBack,
     isPushConfigured,
-    sendPushToCustomer
+    sendPushToCustomer,
+    financialAccountSvc
   } = deps;
+
+  function manualPaymentData(body = {}, invoice = {}) {
+    if (!financialAccountSvc) return {};
+    return financialAccountSvc.resolvePaymentDestination({
+      payment_channel: body.payment_channel,
+      payment_provider: body.payment_provider,
+      paid_by_name: body.paid_by_name,
+      invoice
+    });
+  }
 
   function getInvoiceDueDateLocal(invoiceLike) {
     const month = Math.max(1, Math.min(12, Number(invoiceLike?.period_month || 0) || 1));
@@ -68,7 +79,7 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
     const {
       month: rawFilterMonth,
       year: rawFilterYear = now.getFullYear(),
-      status: filterStatus = 'all',
+      status: rawFilterStatus = 'all',
       search = '',
       billingDayStart = '',
       billingDayEnd = '',
@@ -76,6 +87,13 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       sort: rawSort = 'smart',
       pay_channel: rawPayChannel = 'all'
     } = req.query;
+    const allowedReceivers=new Set(['all','staff','admin','cashier','collector','technician','sales','agent','system','other']);
+    const legacyReceiver=allowedReceivers.has(String(rawPayChannel)) && !['all','agent'].includes(String(rawPayChannel)) ? String(rawPayChannel) : '';
+    const receiverInput=String(req.query.received_by||legacyReceiver||'all');
+    const receivedBy=allowedReceivers.has(receiverInput)?receiverInput:'all';
+    const periodBasis=req.query.period_basis==='paid'?'paid':'invoice';
+    const paidOnly=periodBasis==='paid' || receivedBy!=='all' || (!legacyReceiver && ['cash','transfer','online','agent'].includes(String(rawPayChannel)));
+    const filterStatus=paidOnly ? 'paid' : ['all','paid','unpaid','overdue','isolated'].includes(rawFilterStatus)?rawFilterStatus:'all';
     const monthQueryProvided = Object.prototype.hasOwnProperty.call(req.query, 'month');
     const defaultMonth = now.getMonth() + 1;
     const normalizedRawMonth = monthQueryProvided ? String(rawFilterMonth ?? '').trim() : String(defaultMonth);
@@ -91,7 +109,7 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
         ? 'unpaid'
         : 'all';
     const allowedSorts = new Set(['smart', 'paid_latest', 'due_today', 'due_latest', 'name']);
-    const allowedPayChannels = new Set(['all', 'cash', 'transfer', 'online', 'staff', 'admin', 'cashier', 'collector', 'technician', 'agent']);
+    const allowedPayChannels = new Set(['all', 'cash', 'transfer', 'online', 'agent']);
     const normalizedSort = allowedSorts.has(String(rawSort || '').trim()) ? String(rawSort).trim() : 'smart';
     const normalizedPayChannel = allowedPayChannels.has(String(rawPayChannel || '').trim()) ? String(rawPayChannel).trim() : 'all';
     const effectiveSort = normalizedSort !== 'smart'
@@ -116,24 +134,12 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
     };
 
     const baseInvoices = applyBillingDayFilter(billingSvc.getAllInvoices({
-      month: filterMonth,
-      year: filterYear,
-      status: 'all',
-      search,
-      sort: effectiveSort,
-      today: now,
-      limit: 0
+      month:filterMonth,year:filterYear,status:'all',search,sort:effectiveSort,today:now,limit:0,
+      receivedBy,periodBasis
     }));
-    let invoices = applyBillingDayFilter(billingSvc.getAllInvoices({
-      month: filterMonth,
-      year: filterYear,
-      status: nativeStatusFilter,
-      search,
-      sort: effectiveSort,
-      payChannel: normalizedPayChannel,
-      today: now,
-      limit: 0
-    }));
+    let invoices=baseInvoices.filter(inv=>(nativeStatusFilter==='all'||String(inv.status).toLowerCase()===nativeStatusFilter)
+      && billingSvc.invoiceMatchesPaymentChannel(inv,normalizedPayChannel));
+    const paymentBreakdown=billingSvc.getInvoicePaymentBreakdown(baseInvoices);
     const summaryInvoices = normalizedPayChannel === 'all' ? baseInvoices : invoices;
     const summary = buildInvoiceSummaryFromList(summaryInvoices, {
       todayStart,
@@ -161,10 +167,10 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       dueToday: baseInvoices.filter((inv) => isOpenUnpaidInvoice(inv) && isDueToday(inv)).length,
       overdue: overdueCountBase,
       paid: payChannelCountBase.length,
-      cash: payChannelCountBase.filter((inv) => ['cash', 'admin', 'cashier', 'collector', 'technician'].includes(String(inv.payment_channel || ''))).length,
-      transfer: payChannelCountBase.filter((inv) => String(inv.payment_channel || '') === 'transfer').length,
-      online: payChannelCountBase.filter((inv) => String(inv.payment_channel || '') === 'online').length,
-      staff: payChannelCountBase.filter((inv) => ['admin', 'cashier', 'collector', 'technician'].includes(String(inv.payment_channel || ''))).length
+      cash: payChannelCountBase.filter((inv) => inv.payment_channel_category==='cash').length,
+      transfer: payChannelCountBase.filter((inv) => String(inv.payment_channel_category || '') === 'transfer').length,
+      online: payChannelCountBase.filter((inv) => String(inv.payment_channel_category || '') === 'online').length,
+      staff: payChannelCountBase.filter((inv) => billingSvc.invoiceMatchesPaymentReceiver(inv,'staff')).length
     };
     if (filterStatus === 'unpaid') {
       invoices = invoices.filter((inv) => isOpenUnpaidInvoice(inv));
@@ -213,6 +219,7 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       billingDayEnd: normalizedBillingDayEnd || '',
       sort: normalizedSort,
       payChannel: normalizedPayChannel,
+      paymentBreakdown,receivedBy,periodBasis,
       chipCounts,
       defaultMonth,
       defaultYear: now.getFullYear(),
@@ -223,8 +230,45 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       totalPages,
       totalInvoicesCount,
       pageSize,
+      paymentVerifications: paymentAttemptSvc.listPendingVerifications(30),
+      financialAccounts: financialAccountSvc ? financialAccountSvc.listAccounts() : [],
+      paymentChannels: financialAccountSvc ? financialAccountSvc.getChannels() : [],
+      gatewayProviders: financialAccountSvc ? financialAccountSvc.getGatewayProviders() : [],
       msg: flashMsg(req)
     });
+  });
+
+  router.post('/billing/payment-verifications/:id/approve', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+    try {
+      const actorName = resolvePaidByName(req, req.body.paid_by_name || 'Admin');
+      await paymentAttemptSvc.decideVerification(req.params.id, 'approve', {
+        note: req.body.note,
+        actorRole: req.session?.isCashier && !req.session?.isAdmin ? 'cashier' : 'admin',
+        reviewerKey: require('../../services/paymentReviewClaimService').identity(req.session).key,
+        actorName,
+        actor: typeof resolvePaymentActor === 'function' ? resolvePaymentActor(req, actorName) : null
+      });
+      req.session._msg = { type: 'success', text: 'Transfer berhasil diverifikasi dan tagihan telah dilunasi.' };
+    } catch (error) {
+      req.session._msg = { type: 'error', text: `Gagal memverifikasi transfer: ${error.message}` };
+    }
+    return req.body._admin_return_to === '/admin/operations?tab=payments' ? res.redirect('/admin/operations?tab=payments') : redirectBack(res, '/admin/billing#payment-verifications');
+  });
+
+  router.post('/billing/payment-verifications/:id/reject', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
+    try {
+      const actorName = resolvePaidByName(req, 'Admin');
+      await paymentAttemptSvc.decideVerification(req.params.id, 'reject', {
+        note: req.body.note,
+        actorRole: req.session?.isCashier && !req.session?.isAdmin ? 'cashier' : 'admin',
+        reviewerKey: require('../../services/paymentReviewClaimService').identity(req.session).key,
+        actorName
+      });
+      req.session._msg = { type: 'success', text: 'Permintaan verifikasi ditolak dengan catatan admin.' };
+    } catch (error) {
+      req.session._msg = { type: 'error', text: `Gagal menolak verifikasi: ${error.message}` };
+    }
+    return req.body._admin_return_to === '/admin/operations?tab=payments' ? res.redirect('/admin/operations?tab=payments') : redirectBack(res, '/admin/billing#payment-verifications');
   });
 
   router.get('/billing/:id/print', requireAdminSession, (req, res) => {
@@ -239,7 +283,7 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
     res.render('admin/print_invoice', {
       invoice: inv,
       customer,
-      company: settings.company_header || 'PT Media Solusi Sukses',
+      company: settings.company_header || 'SICKAS',
       settings,
       printStyle,
       viewerRole: 'admin',
@@ -320,13 +364,15 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       for (const id of ids) {
         const inv = billingSvc.getInvoiceById(id);
         if (inv) {
+          const paymentData = manualPaymentData(req.body, inv);
           customerId = inv.customer_id;
           const wasPaid = String(inv.status || '').toLowerCase() === 'paid';
           billingSvc.markAsPaid(
             id,
             paidBy,
             notes,
-            typeof resolvePaymentActor === 'function' ? resolvePaymentActor(req, paidBy) : null
+            typeof resolvePaymentActor === 'function' ? resolvePaymentActor(req, paidBy) : null,
+            paymentData
           );
           if (!wasPaid) {
             paidInvoices.push({
@@ -341,7 +387,7 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
 
       if (customerId) {
         const freshCustomer = customerSvc.getAllCustomers().find((c) => c.id === customerId);
-        const prepaidCoverage = billingSvc.getPrepaidCoverage(customerId);
+        const prepaidCoverage = billingSvc.getPaymentCoverage(customerId);
         if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
           await customerSvc.activateCustomer(customerId);
         }
@@ -375,13 +421,15 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       if (!inv) throw new Error('Tagihan tidak ditemukan');
 
       const paidBy = resolvePaidByName(req, req.body.paid_by_name);
+      const paymentData = manualPaymentData(req.body, inv);
       const wasPaid = String(inv.status || '').toLowerCase() === 'paid';
       let whatsappWarning = '';
       billingSvc.markAsPaid(
         req.params.id,
         paidBy,
         req.body.notes,
-        typeof resolvePaymentActor === 'function' ? resolvePaymentActor(req, paidBy) : null
+        typeof resolvePaymentActor === 'function' ? resolvePaymentActor(req, paidBy) : null,
+        paymentData
       );
 
       const customer = customerSvc.getCustomerById(inv.customer_id);
@@ -397,7 +445,7 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
         }
       }
       if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-        const prepaidCoverage = billingSvc.getPrepaidCoverage(inv.customer_id);
+        const prepaidCoverage = billingSvc.getPaymentCoverage(inv.customer_id);
         if (prepaidCoverage.covered) {
           await customerSvc.activateCustomer(inv.customer_id);
         }
@@ -489,8 +537,6 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
 
           const unpaidInvoices = billingSvc.getUnpaidInvoicesByCustomerId(queuedCustomer.id);
           let finalMessage = buildBillingWhatsappMessage(queuedCustomer, unpaidInvoices, queuedInvoice, { baseUrl: requestBaseUrl });
-          const manualPaymentInfo = buildManualPaymentMessage();
-          if (manualPaymentInfo) finalMessage += `\n${manualPaymentInfo}`;
 
           const qrisAmountUnique = Number(queuedInvoice.qris_amount_unique || 0) || 0;
           const qrisImageBuffer = qrisAmountUnique > 0 ? await buildInvoiceQrisImageBuffer(queuedInvoice) : Buffer.alloc(0);
@@ -549,7 +595,8 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       const dueAt = getInvoiceDueDateLocal(inv);
       const dueText = dueAt ? dueAt.toLocaleDateString('id-ID') : '-';
       const title = `Tagihan INV-${inv.id}`;
-      const body = `Tagihan ${inv.period_month}/${inv.period_year} sebesar Rp ${Number(inv.amount || 0).toLocaleString('id-ID')} jatuh tempo ${dueText}.`;
+      const amountInfo = require('../../services/invoiceAmountPresentationService').invoiceMessageBreakdown([inv], customer);
+      const body = `Tagihan ${inv.period_month}/${inv.period_year} sebesar Rp ${Number(inv.amount || 0).toLocaleString('id-ID')} jatuh tempo ${dueText}.` + (amountInfo ? '\n' + amountInfo : '');
       const result = await sendPushToCustomer(customer, {
         settings,
         title,
@@ -564,7 +611,9 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
       });
 
       if (!result || result.success !== true) {
-        throw new Error(result?.reason || result?.error || 'OneSignal tidak menerima push.');
+        throw new Error(result?.reason === 'no-subscribed-recipients'
+        ? 'Belum ada perangkat pelanggan yang mengaktifkan notifikasi. Minta pelanggan membuka aplikasi, masuk ke akunnya, dan mengizinkan notifikasi.'
+        : 'Layanan notifikasi belum menerima pesan. Silakan coba kembali nanti.');
       }
 
       customerSvc.addPortalNotification(customer.id, {
@@ -580,7 +629,7 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
         }
       }, { dedupeWindowMs: 60 * 1000 });
 
-      req.session._msg = { type: 'success', text: `Notifikasi tagihan push berhasil dikirim ke ${customer.name}.` };
+      req.session._msg = { type: 'success', text: `Notifikasi tagihan untuk ${customer.name} sudah diterima layanan push untuk dikirim ke perangkat aktif.` };
     } catch (e) {
       req.session._msg = { type: 'error', text: 'Gagal kirim push tagihan: ' + e.message };
     }
@@ -597,3 +646,4 @@ module.exports = function registerBillingRoutes(router, deps = {}) {
     return redirectBack(res, '/admin/billing');
   });
 };
+

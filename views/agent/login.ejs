@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <%
-  const logoSrc = logoUrl || '/img/mss-logo.png';
+  const logoSrc = logoUrl || '/img/sickas-logo.png';
 %>
 <head>
   <meta charset="UTF-8">
@@ -159,16 +159,15 @@
         <div class="brand-copy">
           <strong><i class="bi bi-shop-window"></i> Portal Agent</strong>
           <h1><%= company %></h1>
-          <p>Akses agent.</p>
-          <%- include('../partials/partner_brand_badge', { settings: (typeof settings !== 'undefined' ? settings : {}), variant: 'hero' }) %>
+          <p>Kelola voucher, tagihan, dan saldo agen Anda.</p>
         </div>
       </section>
 
       <section class="login-card">
         <div class="login-card-head">
-          <div class="portal-icon"><i class="bi bi-wallet2"></i></div>
-          <h2>Masuk ke Akun Agent</h2>
-          <p>Masuk dengan akun agent.</p>
+          <div class="portal-icon"><i class="bi bi-person-badge-fill"></i></div>
+          <h2>Masuk ke Portal Agen</h2>
+          <p>Masukkan kredensial untuk mengakses portal agen.</p>
         </div>
 
         <div class="form-container">
@@ -191,11 +190,28 @@
                 <input id="agent-password" type="password" name="password" class="fc" required autocomplete="current-password" placeholder="<%= t('agent.password_placeholder', 'Masukkan password') %>">
               </label>
             </div>
-            <button type="submit" class="btn-login"><i class="bi bi-box-arrow-in-right"></i><span><%= t('agent.sign_in', 'Masuk') %></span></button>
+            <button type="submit" class="btn-login" id="agentLoginBtn" aria-label="Masuk ke portal agen">
+              <i class="bi bi-box-arrow-in-right"></i><span><%= t('agent.sign_in', 'Masuk') %></span>
+            </button>
           </form>
+        </div>
+        <div class="helper">
+          Hubungi admin ISP Anda jika lupa username atau password.
         </div>
       </section>
     </main>
   </div>
+  <script>
+    (function(){
+      const form = document.querySelector('form[action="/agent/login"]');
+      const btn  = document.getElementById('agentLoginBtn');
+      if(form && btn){
+        form.addEventListener('submit', function(){
+          btn.disabled = true;
+          btn.innerHTML = '<i class="bi bi-hourglass-split"></i><span>Memuat...</span>';
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

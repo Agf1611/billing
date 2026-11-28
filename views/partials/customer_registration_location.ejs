@@ -1,0 +1,23 @@
+<% const locKey = locationKey; const locData = typeof locationData === 'object' && locationData ? locationData : {}; %>
+<input type="hidden" name="registration_key" value="<%= locData.registration_key || '' %>" data-registration-key>
+<details class="registration-location-help"><summary>Nomor WhatsApp dipakai bersama?</summary><label class="registration-location-confirm"><input type="checkbox" name="shared_phone_confirmed" value="1" <%= locData.shared_phone_confirmed ? 'checked' : '' %>> Saya memastikan nomor bersama ini memang untuk pelanggan berbeda.</label></details>
+<section class="registration-location" data-registration-location data-lat-id="<%= latitudeId %>" data-lng-id="<%= longitudeId %>">
+  <div class="registration-location-title"><i class="bi bi-geo-alt" aria-hidden="true"></i><span>Titik pemasangan <span aria-label="wajib">*</span></span></div>
+  <div class="registration-location-actions">
+    <button type="button" class="btn btn-g btn-outline-primary" data-location-gps><i class="bi bi-crosshair" aria-hidden="true"></i> Ambil GPS</button>
+    <button type="button" class="btn btn-g btn-outline-info" data-location-map-button><i class="bi bi-map" aria-hidden="true"></i> Pilih peta</button>
+    <a data-location-directions target="_blank" rel="noopener noreferrer" hidden aria-label="Buka titik pemasangan di Google Maps"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i><span> Lihat titik</span></a>
+  </div>
+  <output data-location-status role="status" aria-live="polite">Tentukan titik pemasangan pelanggan.</output>
+  <div class="registration-location-map" data-location-map hidden></div>
+  <div class="registration-location-coordinates">
+    <label>Latitude<input class="fc form-control" id="<%= latitudeId %>" name="lat" value="<%= locData.lat || '' %>" inputmode="decimal" placeholder="-7.123456" required></label>
+    <label>Longitude<input class="fc form-control" id="<%= longitudeId %>" name="lng" value="<%= locData.lng || '' %>" inputmode="decimal" placeholder="107.123456" required></label>
+  </div>
+  <label for="<%= locKey %>_landmark">Patokan lokasi *</label>
+  <input class="fc form-control" id="<%= locKey %>_landmark" name="location_landmark" value="<%= locData.location_landmark || '' %>" maxlength="240" placeholder="Contoh: pagar hijau, sebelah warung" required>
+  <input type="hidden" name="location_source" value="manual">
+  <input type="hidden" name="location_accuracy_m" value="">
+  <label class="registration-location-confirm"><input type="checkbox" name="location_confirmed" value="1" required> Titik sudah sesuai lokasi pemasangan.</label>
+  <details class="registration-location-help"><summary><i class="bi bi-info-circle" aria-hidden="true"></i> Bantuan lokasi</summary><small>Ambil GPS di depan lokasi pemasangan. Pilih izin <strong>Lokasi akurat</strong> dan <strong>Saat aplikasi digunakan</strong>. Jika GPS meleset atau izin ditolak, pilih pin di peta.</small></details>
+</section>

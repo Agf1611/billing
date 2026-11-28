@@ -1,0 +1,135 @@
+<%- include('partials/header') %>
+<%
+  const state = (typeof cashState !== 'undefined' && cashState) ? cashState : {};
+  const paymentData = (typeof paymentHistory !== 'undefined' && paymentHistory) ? paymentHistory : { payments: [], summary: {}, pagination: {}, filters: {} };
+  const depositData = (typeof depositHistory !== 'undefined' && depositHistory) ? depositHistory : { deposits: [], summary: {}, pagination: {}, filters: {} };
+  const payments = Array.isArray(paymentData.payments) ? paymentData.payments : [];
+  const deposits = Array.isArray(depositData.deposits) ? depositData.deposits : [];
+  const paymentSummary = paymentData.summary || {};
+  const paymentFilters = paymentData.filters || {};
+  const depositFilters = depositData.filters || {};
+  const tab = typeof activeTab !== 'undefined' && activeTab === 'deposits' ? 'deposits' : 'payments';
+  const openingAmount = Number(state.openingAmount || 0);
+  const availableCount = Number(state.collections?.length || 0) + (openingAmount > 0 ? 1 : 0);
+  const hasAvailablePayments = Number(state.availableAmount || 0) > 0;
+  const money = (value) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
+  const months = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const fullMonths = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const currentYear = new Date().getFullYear();
+  const paymentStatusMeta = {
+    unsettled: { label: 'Belum disetor', icon: 'wallet2' }, pending: { label: 'Menunggu admin', icon: 'hourglass-split' },
+    admin: { label: 'Masuk kas admin', icon: 'cash-stack' }, bank: { label: 'Masuk rekening', icon: 'bank' },
+    reconciled: { label: 'Sudah disetor - data lama', icon: 'check2-circle' },
+    legacy_unmapped: { label: 'Riwayat lama belum dipetakan', icon: 'exclamation-circle' }
+  };
+  const requestStatusMeta = {
+    pending: { label: 'Menunggu admin', icon: 'hourglass-split' }, approved: { label: 'Dikonfirmasi', icon: 'check-circle' },
+    legacy: { label: 'Setoran lama', icon: 'archive' }, rejected: { label: 'Ditolak', icon: 'x-circle' },
+    cancelled: { label: 'Dibatalkan', icon: 'slash-circle' }, reversed: { label: 'Dikoreksi', icon: 'arrow-counterclockwise' }
+  };
+  const displayDate = (value) => {
+    if (!value) return '-';
+    return formatBillingDateTime(value);
+  };
+  const queryHref = (changes = {}) => {
+    const values = {
+      tab, payment_month: paymentFilters.month ?? new Date().getMonth() + 1, payment_year: paymentFilters.year ?? currentYear,
+      payment_status: paymentFilters.status || 'all', payment_search: paymentFilters.search || '', payment_page: paymentData.pagination?.page || 1,
+      deposit_month: depositFilters.month ?? new Date().getMonth() + 1, deposit_year: depositFilters.year ?? currentYear,
+      deposit_status: depositFilters.status || 'all', deposit_page: depositData.pagination?.page || 1, ...changes
+    };
+    return `/tech/payments?${new URLSearchParams(Object.entries(values).map(([key, value]) => [key, String(value ?? '')])).toString()}`;
+  };
+%>
+
+<% if (typeof loadError !== 'undefined' && loadError) { %><div class="alert alert-danger small"><%= loadError %></div><% } %>
+
+<section class="settlement-balance-card" aria-label="Ringkasan kas teknisi">
+  <div class="settlement-balance-head"><div><span class="settlement-balance-eyebrow"><i class="bi bi-wallet2"></i> Saldo siap disetor</span><strong class="settlement-balance-total"><%= money(state.availableAmount) %></strong></div><span class="settlement-balance-icon" aria-hidden="true"><i class="bi bi-arrow-up-right"></i></span></div>
+  <p>Pembayaran pelanggan yang masih berada pada Anda.</p>
+  <div class="settlement-balance-meta"><div><span>Uang dipegang</span><strong><%= money(state.heldAmount) %></strong></div><div class="is-pending"><span>Menunggu admin</span><strong><%= money(state.reservedAmount) %></strong></div></div>
+  <% if (hasAvailablePayments && tab === 'payments') { %><button type="button" class="settlement-all-action" id="settlement-submit-all" data-count="<%= availableCount %>" data-amount="<%= Number(state.availableAmount || 0) %>"><i class="bi bi-check2-all"></i><span>Setor seluruh saldo</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button><% } %>
+</section>
+
+<nav class="settlement-view-tabs" aria-label="Tampilan kas dan setoran">
+  <a class="<%= tab === 'payments' ? 'active' : '' %>" href="<%= queryHref({ tab: 'payments' }) %>"><i class="bi bi-receipt"></i><span>Pembayaran</span></a>
+  <a class="<%= tab === 'deposits' ? 'active' : '' %>" href="<%= queryHref({ tab: 'deposits' }) %>"><i class="bi bi-clock-history"></i><span>Riwayat Setoran</span></a>
+</nav>
+
+<% if (tab === 'payments') { %>
+  <section class="settlement-period-summary" aria-label="Statistik pembayaran periode terpilih">
+    <div><span>Diterima</span><strong><%= money(paymentSummary.received?.amount) %></strong><small><%= Number(paymentSummary.received?.count || 0) %> pembayaran</small></div>
+    <div class="warning"><span>Belum disetor</span><strong><%= money(paymentSummary.unsettled?.amount) %></strong><small><%= Number(paymentSummary.unsettled?.count || 0) %> pelanggan</small></div>
+    <div class="pending"><span>Menunggu</span><strong><%= money(paymentSummary.pending?.amount) %></strong><small><%= Number(paymentSummary.pending?.count || 0) %> pembayaran</small></div>
+    <div class="success"><span>Sudah disetor</span><strong><%= money(paymentSummary.settled?.amount) %></strong><small><%= Number(paymentSummary.settled?.count || 0) %> pelanggan</small></div>
+  </section>
+
+  <form class="settlement-filter" method="GET">
+    <input type="hidden" name="tab" value="payments">
+    <label><span>Bulan bayar</span><select name="payment_month"><option value="0" <%= Number(paymentFilters.month) === 0 ? 'selected' : '' %>>Semua bulan</option><% for (let index = 1; index <= 12; index += 1) { %><option value="<%= index %>" <%= Number(paymentFilters.month) === index ? 'selected' : '' %>><%= fullMonths[index] %></option><% } %></select></label>
+    <label><span>Tahun</span><select name="payment_year"><option value="0" <%= Number(paymentFilters.year) === 0 ? 'selected' : '' %>>Semua</option><% for (let year = currentYear; year >= currentYear - 5; year -= 1) { %><option value="<%= year %>" <%= Number(paymentFilters.year) === year ? 'selected' : '' %>><%= year %></option><% } %></select></label>
+    <label><span>Status setoran</span><select name="payment_status"><option value="all">Semua status</option><option value="unsettled" <%= paymentFilters.status === 'unsettled' ? 'selected' : '' %>>Belum disetor</option><option value="pending" <%= paymentFilters.status === 'pending' ? 'selected' : '' %>>Menunggu admin</option><option value="settled" <%= paymentFilters.status === 'settled' ? 'selected' : '' %>>Sudah disetor</option><option value="legacy" <%= paymentFilters.status === 'legacy' ? 'selected' : '' %>>Data lama</option></select></label>
+    <label class="search"><span>Cari pelanggan</span><input type="search" name="payment_search" value="<%= paymentFilters.search || '' %>" placeholder="Nama atau invoice"></label>
+    <button type="submit" title="Terapkan filter"><i class="bi bi-search"></i><span>Tampilkan</span></button>
+  </form>
+
+  <section class="settlement-section settlement-collection-section">
+    <div class="settlement-section-head"><div class="settlement-section-title"><span class="settlement-section-icon"><i class="bi bi-people"></i></span><div><h2>Daftar Pembayaran</h2><span><%= Number(paymentData.pagination?.totalItems || 0) %> data sesuai filter</span></div></div><% if (payments.some((row) => row.settlement_status === 'unsettled')) { %><button type="button" class="settlement-text-action" id="settlement-select-all">Pilih halaman</button><% } %></div>
+    <form method="POST" action="/tech/payments/deposits" enctype="multipart/form-data" id="settlement-form">
+      <input type="hidden" name="deposit_all" id="settlement-deposit-all" value="0">
+      <% if (!payments.length) { %><div class="settlement-empty compact"><span>Tidak ada pembayaran pada filter ini.</span></div><% } else { %>
+        <div class="settlement-payment-list">
+          <% payments.forEach((item) => { const meta = paymentStatusMeta[item.settlement_status] || paymentStatusMeta.legacy_unmapped; const selectable = item.settlement_status === 'unsettled'; %>
+            <<%= selectable ? 'label' : 'div' %> class="settlement-payment-row <%= selectable ? 'selectable' : '' %>">
+              <% if (selectable) { %><input type="checkbox" name="entry_ids" value="<%= item.bookkeeping_entry_id %>" data-amount="<%= Number(item.amount || 0) %>"><span class="settlement-check"><i class="bi bi-check"></i></span><% } else { %><span class="settlement-payment-icon <%= item.settlement_status %>"><i class="bi bi-<%= meta.icon %>"></i></span><% } %>
+              <span class="settlement-payment-copy"><strong><%= item.customer_name || 'Pelanggan' %></strong><small>INV-<%= item.invoice_id || '-' %> &middot; <%= item.period_month ? `${months[Number(item.period_month)]} ${item.period_year}` : 'Tanpa periode' %></small><small><i class="bi bi-person-check"></i> Lunas oleh <%= item.paid_by_name || 'petugas' %></small><small><i class="bi bi-clock"></i> <%= displayDate(item.paid_at || item.entry_date) %></small></span>
+              <span class="settlement-payment-side"><strong><%= money(item.amount) %></strong><small class="settlement-status <%= item.settlement_status %>"><%= meta.label %></small><% if (item.request_code || item.reconciliation_code) { %><small><%= item.request_code || item.reconciliation_code %></small><% } %></span>
+            </<%= selectable ? 'label' : 'div' %>>
+          <% }) %>
+          <% if (openingAmount > 0) { %><label class="settlement-payment-row selectable is-opening"><input type="checkbox" name="include_opening" value="1" data-amount="<%= openingAmount %>"><span class="settlement-check"><i class="bi bi-check"></i></span><span class="settlement-payment-copy"><strong>Saldo historis belum dipetakan</strong><small>Rincian pelanggan tetap tersedia sebagai riwayat lama.</small></span><span class="settlement-payment-side"><strong><%= money(openingAmount) %></strong><small class="settlement-status legacy_unmapped">Belum disetor</small></span></label><% } %>
+        </div>
+      <% } %>
+      <% if (Number(paymentData.pagination?.totalPages || 1) > 1) { %><nav class="settlement-pagination" aria-label="Halaman pembayaran"><a class="<%= paymentData.pagination.page <= 1 ? 'disabled' : '' %>" href="<%= queryHref({ payment_page: Math.max(1, paymentData.pagination.page - 1) }) %>"><i class="bi bi-chevron-left"></i></a><span>Halaman <b><%= paymentData.pagination.page %></b> dari <%= paymentData.pagination.totalPages %></span><a class="<%= paymentData.pagination.page >= paymentData.pagination.totalPages ? 'disabled' : '' %>" href="<%= queryHref({ payment_page: Math.min(paymentData.pagination.totalPages, paymentData.pagination.page + 1) }) %>"><i class="bi bi-chevron-right"></i></a></nav><% } %>
+      <div class="settlement-selection-bar" id="settlement-selection-bar" hidden><div><span id="settlement-selected-count">0 transaksi dipilih</span><strong id="settlement-dock-total"><%= money(0) %></strong></div><button type="button" id="settlement-open-sheet">Lanjut <i class="bi bi-arrow-right"></i></button></div>
+      <div class="settlement-sheet-layer" id="settlement-sheet" hidden><button type="button" class="settlement-sheet-backdrop" id="settlement-sheet-backdrop" aria-label="Tutup panel setoran"></button><section class="settlement-sheet" role="dialog" aria-modal="true" aria-labelledby="settlement-sheet-title"><span class="settlement-sheet-handle" aria-hidden="true"></span><header class="settlement-sheet-head"><div><span>Konfirmasi setoran</span><h2 id="settlement-sheet-title">Pilih tujuan uang</h2></div><button type="button" class="settlement-sheet-close" id="settlement-sheet-close" aria-label="Tutup"><i class="bi bi-x-lg"></i></button></header><div class="settlement-sheet-summary"><span><b id="settlement-sheet-count">0</b> transaksi</span><strong id="settlement-total"><%= money(0) %></strong></div><div class="settlement-methods" role="radiogroup" aria-label="Metode setoran"><label><input type="radio" name="method" value="cash" checked><span><i class="bi bi-cash-stack"></i><b>Cash</b><small>Serahkan ke admin</small></span></label><label><input type="radio" name="method" value="transfer"><span><i class="bi bi-bank"></i><b>Transfer</b><small>Ke rekening perusahaan</small></span></label></div><div class="settlement-proof" id="settlement-proof-wrap" hidden><span class="settlement-field-label">Bukti transfer <small>Opsional</small></span><label class="settlement-upload-field" for="settlement-proof"><i class="bi bi-image"></i><span><b>Tambahkan bukti</b><small id="settlement-proof-name">JPG, PNG, atau WebP</small></span><i class="bi bi-chevron-right"></i></label><input class="settlement-file-input" type="file" id="settlement-proof" name="proof" accept="image/jpeg,image/png,image/webp"></div><label class="settlement-note-label" for="settlement-notes">Catatan <span>Opsional</span></label><textarea class="form-control tech-field" id="settlement-notes" name="notes" rows="2" maxlength="1000" placeholder="Contoh: diserahkan ke admin sore hari"></textarea><button type="submit" class="settlement-submit-button" id="settlement-submit" disabled><span>Ajukan Setoran</span><strong id="settlement-submit-total"><%= money(0) %></strong></button></section></div>
+    </form>
+  </section>
+<% } else { %>
+  <section class="settlement-period-summary deposit-summary" aria-label="Statistik setoran periode terpilih"><div class="success"><span>Sudah disetor</span><strong><%= money(depositData.summary?.settledAmount) %></strong><small><%= Number(depositData.summary?.settledCount || 0) %> setoran</small></div><div class="pending"><span>Menunggu admin</span><strong><%= money(depositData.summary?.pendingAmount) %></strong><small><%= Number(depositData.summary?.pendingCount || 0) %> pengajuan</small></div></section>
+  <form class="settlement-filter deposit-filter" method="GET"><input type="hidden" name="tab" value="deposits"><label><span>Bulan setor</span><select name="deposit_month"><option value="0" <%= Number(depositFilters.month) === 0 ? 'selected' : '' %>>Semua bulan</option><% for (let index = 1; index <= 12; index += 1) { %><option value="<%= index %>" <%= Number(depositFilters.month) === index ? 'selected' : '' %>><%= fullMonths[index] %></option><% } %></select></label><label><span>Tahun</span><select name="deposit_year"><option value="0" <%= Number(depositFilters.year) === 0 ? 'selected' : '' %>>Semua</option><% for (let year = currentYear; year >= currentYear - 5; year -= 1) { %><option value="<%= year %>" <%= Number(depositFilters.year) === year ? 'selected' : '' %>><%= year %></option><% } %></select></label><label><span>Status</span><select name="deposit_status"><option value="all">Semua status</option><option value="settled" <%= depositFilters.status === 'settled' ? 'selected' : '' %>>Sudah disetor</option><option value="pending" <%= depositFilters.status === 'pending' ? 'selected' : '' %>>Menunggu</option><option value="rejected" <%= depositFilters.status === 'rejected' ? 'selected' : '' %>>Ditolak</option><option value="cancelled" <%= depositFilters.status === 'cancelled' ? 'selected' : '' %>>Dibatalkan</option></select></label><button type="submit" title="Terapkan filter"><i class="bi bi-funnel"></i><span>Tampilkan</span></button></form>
+  <section class="settlement-section settlement-history-section"><div class="settlement-section-head"><div class="settlement-section-title"><span class="settlement-section-icon is-neutral"><i class="bi bi-clock-history"></i></span><div><h2>Riwayat Setoran</h2><span><%= Number(depositData.pagination?.totalItems || 0) %> data sesuai filter</span></div></div></div>
+    <% if (!deposits.length) { %><div class="settlement-empty compact"><span>Belum ada setoran pada periode ini.</span></div><% } else { %><div class="settlement-history-list"><% deposits.forEach((request) => { const meta = requestStatusMeta[request.status] || requestStatusMeta.pending; %><details class="settlement-history-row"><summary><span class="settlement-history-mark <%= request.status %>"><i class="bi bi-<%= meta.icon %>"></i></span><span class="settlement-history-copy"><strong><%= request.method === 'transfer' ? 'Transfer ke rekening' : 'Setoran cash' %></strong><small><%= displayDate(request.eventDate) %> &middot; <%= request.code %></small></span><span class="settlement-history-value"><strong><%= money(request.amount) %></strong><small class="<%= request.status %>"><%= meta.label %></small></span><i class="bi bi-chevron-down settlement-history-chevron" aria-hidden="true"></i></summary><div class="settlement-history-detail"><% if (request.items.length) { %><div class="settlement-history-items"><% request.items.forEach((item) => { %><div><span><strong><%= item.customerName %></strong><small>INV-<%= item.invoiceId || '-' %> &middot; <%= item.periodMonth ? `${months[item.periodMonth]} ${item.periodYear}` : '-' %></small></span><b><%= money(item.amount) %></b></div><% }) %></div><% } else if (request.kind === 'legacy') { %><p>Setoran lama tersimpan sebagai jurnal kas. Daftar pelanggan yang telah direkonsiliasi tersedia pada tab Pembayaran dengan status Sudah disetor.</p><% } %><% if (request.proofUrl) { %><a href="<%= request.proofUrl %>" target="_blank" rel="noopener"><i class="bi bi-image"></i> Lihat bukti transfer</a><% } %><% if (request.decisionNotes) { %><p><%= request.decisionNotes %></p><% } %><% if (request.status === 'pending') { %><form method="POST" action="/tech/payments/deposits/<%= request.id %>/cancel" onsubmit="return confirm('Batalkan pengajuan setoran ini?')"><button type="submit" class="settlement-cancel-button"><i class="bi bi-x-circle"></i> Batalkan pengajuan</button></form><% } %></div></details><% }) %></div><% } %>
+    <% if (Number(depositData.pagination?.totalPages || 1) > 1) { %><nav class="settlement-pagination" aria-label="Halaman setoran"><a class="<%= depositData.pagination.page <= 1 ? 'disabled' : '' %>" href="<%= queryHref({ deposit_page: Math.max(1, depositData.pagination.page - 1) }) %>"><i class="bi bi-chevron-left"></i></a><span>Halaman <b><%= depositData.pagination.page %></b> dari <%= depositData.pagination.totalPages %></span><a class="<%= depositData.pagination.page >= depositData.pagination.totalPages ? 'disabled' : '' %>" href="<%= queryHref({ deposit_page: Math.min(depositData.pagination.totalPages, depositData.pagination.page + 1) }) %>"><i class="bi bi-chevron-right"></i></a></nav><% } %>
+  </section>
+<% } %>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('settlement-form'); if (!form) return;
+  const checkboxes = [...form.querySelectorAll('input[type="checkbox"][data-amount]')];
+  const totalNode = document.getElementById('settlement-total'), dockTotalNode = document.getElementById('settlement-dock-total'), submitTotalNode = document.getElementById('settlement-submit-total');
+  const countNode = document.getElementById('settlement-selected-count'), sheetCountNode = document.getElementById('settlement-sheet-count'), submitButton = document.getElementById('settlement-submit');
+  const selectAllButton = document.getElementById('settlement-select-all'), submitAllButton = document.getElementById('settlement-submit-all'), openSheetButton = document.getElementById('settlement-open-sheet');
+  const depositAllInput = document.getElementById('settlement-deposit-all'), selectionBar = document.getElementById('settlement-selection-bar'), sheetLayer = document.getElementById('settlement-sheet');
+  const sheetClose = document.getElementById('settlement-sheet-close'), sheetBackdrop = document.getElementById('settlement-sheet-backdrop'), proofWrap = document.getElementById('settlement-proof-wrap');
+  const proofInput = document.getElementById('settlement-proof'), proofName = document.getElementById('settlement-proof-name'), formatMoney = (amount) => `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
+  let submitting = false, sheetTimer = null;
+  const submitLabel = submitButton?.querySelector('span')?.textContent || 'Ajukan setoran';
+  const selectedPayments = () => checkboxes.filter((box) => box.checked);
+  const selectionStats = () => depositAllInput.value === '1' ? { count: Number(submitAllButton?.dataset.count || 0), total: Number(submitAllButton?.dataset.amount || 0) } : { count: selectedPayments().length, total: selectedPayments().reduce((sum, box) => sum + Number(box.dataset.amount || 0), 0) };
+  function closeSheet(restoreFocus = true) { if (!sheetLayer || sheetLayer.hidden) return; sheetLayer.classList.remove('is-open'); document.body.classList.remove('settlement-sheet-open'); sheetTimer = window.setTimeout(() => { sheetLayer.hidden = true; if (restoreFocus) openSheetButton?.focus({ preventScroll: true }); }, 220); }
+  function updateSelection(resetAll = true) { if (resetAll) depositAllInput.value = '0'; const stats = selectionStats(), formatted = formatMoney(stats.total); if (totalNode) totalNode.textContent = formatted; if (dockTotalNode) dockTotalNode.textContent = formatted; if (submitTotalNode) submitTotalNode.textContent = formatted; if (countNode) countNode.textContent = `${stats.count} transaksi dipilih`; if (sheetCountNode) sheetCountNode.textContent = stats.count; if (submitButton) submitButton.disabled = stats.count === 0; if (selectionBar) selectionBar.hidden = stats.count === 0; document.body.classList.toggle('settlement-selection-active', stats.count > 0); if (selectAllButton) selectAllButton.textContent = checkboxes.length && checkboxes.every((box) => box.checked) ? 'Batal pilih' : 'Pilih halaman'; if (!stats.count) closeSheet(false); }
+  function openSheet() { if (!selectionStats().count || !sheetLayer) return; if (sheetTimer) window.clearTimeout(sheetTimer); sheetLayer.hidden = false; document.body.classList.add('settlement-sheet-open'); window.requestAnimationFrame(() => { sheetLayer.classList.add('is-open'); sheetClose?.focus({ preventScroll: true }); }); }
+  checkboxes.forEach((box) => box.addEventListener('change', () => updateSelection(true)));
+  selectAllButton?.addEventListener('click', () => { const select = !checkboxes.every((box) => box.checked); checkboxes.forEach((box) => { box.checked = select; }); updateSelection(true); });
+  submitAllButton?.addEventListener('click', () => { checkboxes.forEach((box) => { box.checked = true; }); depositAllInput.value = '1'; updateSelection(false); openSheet(); });
+  openSheetButton?.addEventListener('click', openSheet); sheetClose?.addEventListener('click', () => closeSheet()); sheetBackdrop?.addEventListener('click', () => closeSheet());
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && sheetLayer && !sheetLayer.hidden) closeSheet(); });
+  form.querySelectorAll('input[name="method"]').forEach((radio) => radio.addEventListener('change', () => { proofWrap.hidden = form.querySelector('input[name="method"]:checked')?.value !== 'transfer'; }));
+  proofInput?.addEventListener('change', () => { proofName.textContent = proofInput.files?.[0]?.name || 'JPG, PNG, atau WebP'; });
+  form.addEventListener('submit', (event) => { const stats = selectionStats(); if (!stats.count || submitting) { event.preventDefault(); return; } if (!window.confirm(`Ajukan setoran ${formatMoney(stats.total)} ke admin?`)) { event.preventDefault(); return; } submitting = true; submitButton.disabled = true; submitButton.classList.add('is-loading'); submitButton.querySelector('span').textContent = 'Mengirim...'; });
+  updateSelection(false);
+  window.addEventListener('pageshow', (event) => { if (!event.persisted) return; submitting=false; submitButton?.classList.remove('is-loading'); if(submitButton?.querySelector('span'))submitButton.querySelector('span').textContent=submitLabel; closeSheet(false); updateSelection(false); });
+});
+</script>
+<%- include('partials/bottom_nav') %>

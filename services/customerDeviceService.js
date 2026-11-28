@@ -2,9 +2,20 @@
  * Logika GenieACS yang dipakai portal web dan bot WhatsApp.
  */
 const axios = require('axios');
+const { filterCustomerDevices } = require('./connectedDeviceService');
+const { getPppConnections, getDeviceSerial } = require('./acsDeviceIdentity');
+const identityCatalogCache = new Map();
+const identityCatalogPending = new Map();
 const { getSettingsWithCache } = require('../config/settingsManager');
 const auditTrail = require('./auditTrailService');
 const { logger } = require('../config/logger');
+
+const DEVICE_INFORM_COOLDOWN_MS = 60 * 1000;
+const deviceInformCooldown = new Map();
+const deviceListCache = new Map();
+
+const FULL_DEVICE_LIST_PROJECTION = '_id,_tags,_lastInform,DeviceID.SerialNumber,VirtualParameters,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress,Device.PPP.Interface.1.Username,Device.PPP.Interface.1.ExternalIPAddress,InternetGatewayDevice.DeviceInfo.ModelName,InternetGatewayDevice.DeviceInfo.SoftwareVersion,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.TotalAssociations,InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.TotalAssociations,InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries,Device.WiFi.AccessPoint.1.AssociatedDeviceNumberOfEntries,Device.Hosts.HostNumberOfEntries,InternetGatewayDevice.LANDevice.1.Hosts.Host,Device.Hosts.Host';
+const SUMMARY_DEVICE_LIST_PROJECTION = '_id,_tags,_lastInform,DeviceID.SerialNumber,VirtualParameters.RXPower,VirtualParameters.redaman,VirtualParameters.pppoeIP,VirtualParameters.pppIP,VirtualParameters.pppoeUsername,VirtualParameters.pppUsername,InternetGatewayDevice.WANDevice.1.WANPONInterfaceConfig.RXPower,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANOAM.RXPower,Device.Optical.Interface.1.OpticalSignalLevel,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.3.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1.ExternalIPAddress,Device.PPP.Interface.1.Username,Device.PPP.Interface.2.Username,Device.PPP.Interface.3.Username,Device.PPP.Interface.1.ExternalIPAddress,Device.IP.Interface.1.IPv4Address.1.IPAddress,InternetGatewayDevice.DeviceInfo.ModelName,Device.DeviceInfo.ModelName,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID,Device.WiFi.SSID.1.SSID';
 
 function getGenieacsRuntimeConfig() {
   const settings = getSettingsWithCache();
@@ -25,6 +36,24 @@ function getGenieacsRequestOptions(options = {}) {
       : undefined,
     timeout: timeoutMs
   };
+}
+
+function deviceActivityTime(device) {
+  const lastInform = new Date(device?._lastInform || 0).getTime();
+  const registered = new Date(device?._registered || 0).getTime();
+  return Math.max(
+    Number.isFinite(lastInform) ? lastInform : 0,
+    Number.isFinite(registered) ? registered : 0
+  );
+}
+
+function selectMostRecentDevice(devices) {
+  if (!Array.isArray(devices) || devices.length === 0) return null;
+  return [...devices].sort((left, right) => deviceActivityTime(right) - deviceActivityTime(left))[0] || null;
+}
+
+function escapeMongoRegex(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 async function checkHealth(options = {}) {
@@ -54,51 +83,78 @@ async function findDeviceByTag(tag, options = {}) {
     const response = await axios.get(`${requestOptions.baseURL}/devices`, {
       params: {
         query: JSON.stringify({ $or: [{ _id: tag }, { _tags: tag }] }),
-        projection: '_id,_tags'
+        projection: '_id,_tags,_lastInform,_registered'
       },
       auth: requestOptions.auth,
       timeout: requestOptions.timeout
     });
-    if (response.data && response.data.length > 0) {
-      return response.data[0];
-    }
-    return null;
+    return selectMostRecentDevice(response.data);
   } catch (e) {
     return null;
   }
 }
 
-async function findDeviceByPppoe(pppoeUser, options = {}) {
+async function findDeviceBySerial(serialNumber, options = {}) {
+  const serial = String(serialNumber || '').trim();
   const requestOptions = getGenieacsRequestOptions(options);
-  if (!requestOptions) return null;
+  if (!serial || !requestOptions) return null;
   try {
     const query = {
       $or: [
-        { "VirtualParameters.pppoeUsername": pppoeUser },
-        { "VirtualParameters.pppUsername": pppoeUser },
-        { "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username": pppoeUser },
-        { "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username._value": pppoeUser },
-        { "Device.PPP.Interface.1.Username": pppoeUser },
-        { "Device.PPP.Interface.1.Username._value": pppoeUser }
+        { _id: { $regex: `${escapeMongoRegex(serial)}$`, $options: 'i' } },
+        { 'DeviceID.SerialNumber': serial },
+        { 'InternetGatewayDevice.DeviceInfo.SerialNumber._value': serial },
+        { 'Device.DeviceInfo.SerialNumber._value': serial }
       ]
     };
     const response = await axios.get(`${requestOptions.baseURL}/devices`, {
       params: {
         query: JSON.stringify(query),
-        projection: '_id,_tags'
+        projection: '_id,_tags,_lastInform,_registered'
       },
       auth: requestOptions.auth,
       timeout: requestOptions.timeout
     });
-    if (response.data && response.data.length > 0) {
-      return response.data[0];
-    }
-    return null;
+    return selectMostRecentDevice(response.data);
   } catch (e) {
     return null;
   }
 }
 
+async function getIdentityCatalog(options = {}) {
+  const request = getGenieacsRequestOptions(options);
+  if (!request) return [];
+  const key = request.baseURL + "|" + (request.auth?.username || "");
+  const cached = identityCatalogCache.get(key);
+  if (!options.forceRefresh && cached && Date.now() - cached.at < 60000) return cached.devices;
+  if (identityCatalogPending.has(key)) return identityCatalogPending.get(key);
+  const pending = (async () => {
+    const response = await axios.get(request.baseURL + "/devices", {
+      params: { projection: "_id,_tags,_lastInform,_registered,_deviceId,DeviceID,VirtualParameters.pppoeUsername,VirtualParameters.pppUsername,InternetGatewayDevice.WANDevice,Device.PPP,InternetGatewayDevice.DeviceInfo.SerialNumber,Device.DeviceInfo.SerialNumber" },
+      auth: request.auth, timeout: request.timeout
+    });
+    if (!Array.isArray(response.data)) throw new Error("Respons identitas ACS tidak valid");
+    const devices = response.data.map(device => ({
+      _id: device._id, _tags: device._tags, _lastInform: device._lastInform, _registered: device._registered,
+      _acsSerialNumber: getDeviceSerial(device), _acsPppConnections: getPppConnections(device)
+    }));
+    identityCatalogCache.set(key, { at: Date.now(), devices });
+    return devices;
+  })();
+  identityCatalogPending.set(key, pending);
+  try { return await pending; } finally { identityCatalogPending.delete(key); }
+}
+async function findDeviceByPppoe(pppoeUser, options = {}) {
+  const username = String(pppoeUser || "").trim();
+  if (!username) return null;
+  try {
+    const devices = await getIdentityCatalog(options);
+    const matches = devices.filter(device => getPppConnections(device).some(connection => connection.username === username));
+    return selectMostRecentDevice(matches);
+  } catch (error) {
+    return null;
+  }
+}
 async function fetchFullDevice(tag, options = {}) {
   const requestOptions = getGenieacsRequestOptions({ timeoutMs: Number(options.timeoutMs) || 15000 });
   if (!requestOptions) return null;
@@ -123,6 +179,11 @@ async function resolveDeviceToken(input, options = {}) {
 
   const direct = await findDeviceByTag(token, options);
   if (direct && direct._id) return direct;
+
+  if (token.length >= 6 && /[a-z]/i.test(token) && !token.includes('@')) {
+    const bySerial = await findDeviceBySerial(token, options);
+    if (bySerial && bySerial._id) return bySerial;
+  }
 
   const byPppoe = await findDeviceByPppoe(token, options);
   if (byPppoe && byPppoe._id) return byPppoe;
@@ -319,14 +380,15 @@ function mapDeviceData(device, tag) {
     device?.Device?.WiFi?.SSID?.['1']?.SSID ||
     '-';
 
-  const lastInform =
-    device?._lastInform
-      ? new Date(device._lastInform).toLocaleString('id-ID')
-      : device?.Events?.Inform
-        ? new Date(device.Events.Inform).toLocaleString('id-ID')
-        : device?.InternetGatewayDevice?.DeviceInfo?.['1']?.LastInform?._value
-          ? new Date(device.InternetGatewayDevice.DeviceInfo['1'].LastInform._value).toLocaleString('id-ID')
-          : '-';
+  const lastInformValue = device?._lastInform
+    || device?.Events?.Inform
+    || device?.InternetGatewayDevice?.DeviceInfo?.['1']?.LastInform?._value
+    || null;
+  const lastInformMs = lastInformValue ? new Date(lastInformValue).getTime() : 0;
+  const lastInformAt = Number.isFinite(lastInformMs) && lastInformMs > 0
+    ? new Date(lastInformMs).toISOString()
+    : null;
+  const lastInform = lastInformAt ? new Date(lastInformAt).toLocaleString('id-ID') : '-';
 
   let status = 'Unknown';
   let deviceLastInformMs = 0;
@@ -359,11 +421,22 @@ function mapDeviceData(device, tag) {
     }
   } catch (e) {}
 
+  const reportedHostCount = connectedUsers.length;
+  connectedUsers = filterCustomerDevices(connectedUsers, getSettingsWithCache().acs_customer_excluded_subnets);
+  const excludedHostCount = reportedHostCount - connectedUsers.length;
+
   const rxPower = getParameterWithPaths(device, parameterPaths.rxPower);
-  const pppoeIP = getParameterWithPaths(device, parameterPaths.pppoeIP);
-  const pppoeUsername = getParameterWithPaths(device, parameterPaths.pppUsername);
+  const connections = getPppConnections(device);
+  const connection = connections.find(entry => entry.username === tag)
+    || connections.find(entry => /^(connected|up)$/i.test(entry.status))
+    || connections[0];
+  const pppoeIP = connection?.ip || getParameterWithPaths(device, parameterPaths.pppoeIP);
+  const pppoeUsername = connection?.username || getParameterWithPaths(device, parameterPaths.pppUsername);
   const uptimeRaw = getParameterWithPaths(device, parameterPaths.uptime);
   let totalAssociations = getParameterWithPaths(device, parameterPaths.userConnected);
+
+  // A modem's association counter can include its bridged hotspot SSID.
+  if (excludedHostCount > 0) totalAssociations = connectedUsers.filter(u => u.status === 'Online').length;
 
   // Fallback: If N/A or 0, count from connectedUsers list (LAN + WLAN)
   if ((totalAssociations === 'N/A' || totalAssociations === 0 || totalAssociations === '0') && connectedUsers.length > 0) {
@@ -382,11 +455,8 @@ function mapDeviceData(device, tag) {
   }
   const uptime = formatUptime(uptimeRaw);
 
-  const serialNumber = device?.DeviceID?.SerialNumber || 
-                       device?.InternetGatewayDevice?.DeviceInfo?.SerialNumber?._value || 
-                       device?.Device?.DeviceInfo?.SerialNumber?._value || 
-                       device?.Device?.DeviceInfo?.SerialNumber || '-';
-                       
+  const serialNumber = getDeviceSerial(device) || '-';
+
   const productClass = device?.DeviceID?.ProductClass || 
                        device?.InternetGatewayDevice?.DeviceInfo?.ProductClass?._value || 
                        device?.Device?.DeviceInfo?.ProductClass || '-';
@@ -408,6 +478,7 @@ function mapDeviceData(device, tag) {
     ssid,
     status,
     lastInform,
+    lastInformAt,
     connectedUsers,
     rxPower,
     pppoeIP,
@@ -467,7 +538,12 @@ async function requestDeviceRefresh(tag, options = {}) {
       'Device.PPP.Interface'
     ];
 
-    for (const objectName of refreshTargets) {
+    const fullDevice = await fetchFullDevice(device._id, options);
+    const supportedTargets = refreshTargets.filter(path => {
+      const node = path.split('.').reduce((value, key) => value?.[key], fullDevice);
+      return node && typeof node === 'object' && node._object !== false;
+    });
+    for (const objectName of supportedTargets) {
       try {
         await axios.post(tasksUrl, { name: 'refreshObject', objectName }, {
           auth: requestOptions.auth,
@@ -478,9 +554,63 @@ async function requestDeviceRefresh(tag, options = {}) {
       }
     }
 
-    return { ok: true, deviceId: device._id };
+    const inform = options.connectionRequest === false
+      ? null
+      : await requestDeviceInform(device._id, {
+          timeoutMs: Number(options.informTimeoutMs) || 12000,
+          force: Boolean(options.forceConnectionRequest)
+        });
+
+    return {
+      ok: true,
+      deviceId: device._id,
+      connectionRequested: Boolean(inform?.ok),
+      message: inform?.ok
+        ? 'Perangkat merespons dan data ACS sedang diperbarui.'
+        : 'Permintaan refresh sudah diantrikan. Perangkat belum merespons connection request.'
+    };
   } catch (error) {
     logger.debug(`[GenieACS] requestDeviceRefresh error: ${error.message}`);
+    return { ok: false, message: error.message };
+  }
+}
+
+async function requestDeviceInform(tag, options = {}) {
+  try {
+    const device = await resolveDeviceToken(tag, options);
+    if (!device || !device._id) return { ok: false, message: 'device-not-found' };
+
+    const deviceId = String(device._id);
+    const now = Date.now();
+    const lastRequestedAt = Number(deviceInformCooldown.get(deviceId) || 0);
+    if (!options.force && lastRequestedAt && now - lastRequestedAt < DEVICE_INFORM_COOLDOWN_MS) {
+      return { ok: true, skipped: true, deviceId, message: 'Inform baru saja diminta.' };
+    }
+
+    const timeoutMs = Math.max(4000, Math.min(20000, Number(options.timeoutMs) || 12000));
+    const requestOptions = getGenieacsRequestOptions({ timeoutMs });
+    if (!requestOptions) return { ok: false, message: 'genieacs-not-configured' };
+    const tasksUrl = `${requestOptions.baseURL}/devices/${encodeURIComponent(deviceId)}/tasks`;
+    const response = await axios.post(tasksUrl, {
+      name: 'getParameterValues',
+      parameterNames: ['InternetGatewayDevice.DeviceInfo.UpTime']
+    }, {
+      params: { connection_request: '' },
+      auth: requestOptions.auth,
+      timeout: requestOptions.timeout,
+      validateStatus: () => true
+    });
+
+    const ok = response.status >= 200 && response.status < 300;
+    if (ok) deviceInformCooldown.set(deviceId, Date.now());
+    return {
+      ok,
+      deviceId,
+      status: response.status,
+      message: ok ? 'Perangkat merespons connection request.' : `Connection request mendapat HTTP ${response.status}.`
+    };
+  } catch (error) {
+    logger.debug(`[GenieACS] requestDeviceInform error: ${error.message}`);
     return { ok: false, message: error.message };
   }
 }
@@ -538,6 +668,7 @@ function fallbackCustomer(tag) {
     ssid: '-',
     status: 'Tidak ditemukan',
     lastInform: '-',
+    lastInformAt: null,
     connectedUsers: [],
     rxPower: '-',
     pppoeIP: '-',
@@ -600,6 +731,8 @@ async function updateSSID(tag, newSSID, actor = null) {
         timeout: requestOptions.timeout
       });
     } catch (e) {}
+
+    await requestDeviceInform(device._id, { timeoutMs: 12000, force: true });
 
     // Catat audit trail jika berhasil
     if (ok && actor) {
@@ -694,6 +827,8 @@ async function updatePassword(tag, newPassword, actor = null) {
       });
     } catch (e) {}
 
+    await requestDeviceInform(device._id, { timeoutMs: 12000, force: true });
+
     // Catat audit trail jika berhasil
     if (ok && actor) {
       auditTrail.logAuditTrail({
@@ -724,11 +859,22 @@ async function requestReboot(tag, actor = null) {
   const requestOptions = getGenieacsRequestOptions({ timeoutMs: 10000 });
   if (!requestOptions) return { ok: false, message: 'GenieACS belum dikonfigurasi.' };
   try {
-    await axios.post(
+    const response = await axios.post(
       `${requestOptions.baseURL}/devices/${encodeURIComponent(device._id)}/tasks`,
       { name: 'reboot', timestamp: new Date().toISOString() },
-      { auth: requestOptions.auth, timeout: requestOptions.timeout }
+      {
+        params: { connection_request: '' },
+        auth: requestOptions.auth,
+        timeout: Math.max(requestOptions.timeout, 15000),
+        validateStatus: () => true
+      }
     );
+
+    const accepted = response.status >= 200 && response.status < 300;
+    const queued = response.status === 504;
+    if (!accepted && !queued) {
+      return { ok: false, message: `Gagal mengirim reboot ke GenieACS (HTTP ${response.status}).` };
+    }
 
     // Catat audit trail jika berhasil
     if (actor) {
@@ -747,7 +893,13 @@ async function requestReboot(tag, actor = null) {
       });
     }
 
-    return { ok: true, message: 'Perintah reboot terkirim. Tunggu beberapa menit hingga ONU online.' };
+    return {
+      ok: true,
+      pending: queued,
+      message: queued
+        ? 'Perintah reboot sudah diantrikan. Modem akan menjalankannya saat kembali inform ke ACS.'
+        : 'Perintah reboot terkirim langsung. Tunggu beberapa menit hingga ONU online.'
+    };
   } catch (e) {
     return { ok: false, message: 'Gagal mengirim reboot ke GenieACS.' };
   }
@@ -795,21 +947,60 @@ async function listDevicesWithTags(limit = 250) {
 }
 
 /** Mengambil semua perangkat tanpa melihat tag. */
-async function listAllDevices(limit = 500) {
-  const requestOptions = getGenieacsRequestOptions({ timeoutMs: 45000 });
+async function listAllDevices(limit = 500, options = {}) {
+  const normalizedLimit = Math.max(1, Math.min(parseInt(limit, 10) || 500, 2000));
+  const profile = options.profile === 'summary' ? 'summary' : 'full';
+  const timeoutMs = Math.max(3000, Number(options.timeoutMs) || (profile === 'summary' ? 15000 : 45000));
+  const cacheTtlMs = Math.max(0, Number(options.cacheTtlMs) || 0);
+  const staleTtlMs = Math.max(cacheTtlMs, Number(options.staleTtlMs) || cacheTtlMs);
+  const forceRefresh = options.forceRefresh === true;
+  const requestOptions = getGenieacsRequestOptions({ timeoutMs });
   if (!requestOptions) return { ok: false, devices: [], message: 'GenieACS belum dikonfigurasi.' };
+  const cacheKey = `${requestOptions.baseURL}|${profile}|${normalizedLimit}`;
+  const cached = deviceListCache.get(cacheKey);
+  const now = Date.now();
+  if (!forceRefresh && cached && now - cached.fetchedAt <= cacheTtlMs) {
+    return { ok: true, devices: cached.devices, cached: true, stale: false, fetchedAt: cached.fetchedAt };
+  }
+
+  if (options.cacheOnly === true) {
+    const compatible = cached || [...deviceListCache.entries()]
+      .filter(([key]) => key.startsWith(requestOptions.baseURL + '|' + profile + '|'))
+      .map(([,entry]) => entry).sort((a,b) => b.fetchedAt-a.fetchedAt)[0];
+    if (compatible && now-compatible.fetchedAt <= staleTtlMs) return { ok:true, devices:compatible.devices.slice(0,normalizedLimit), cached:true, stale:now-compatible.fetchedAt>cacheTtlMs, fetchedAt:compatible.fetchedAt };
+    return { ok:false, devices:[], cached:false, message:'Data ACS tersimpan belum tersedia; peta tetap dapat digunakan.' };
+  }
+
   try {
     const response = await axios.get(`${requestOptions.baseURL}/devices`, {
       params: {
-        limit,
-        projection: '_id,_tags,_lastInform,DeviceID.SerialNumber,VirtualParameters,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.Username,InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.ExternalIPAddress,Device.PPP.Interface.1.Username,Device.PPP.Interface.1.ExternalIPAddress,InternetGatewayDevice.DeviceInfo.ModelName,InternetGatewayDevice.DeviceInfo.SoftwareVersion,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.TotalAssociations,InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.TotalAssociations,InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries,Device.WiFi.AccessPoint.1.AssociatedDeviceNumberOfEntries,Device.Hosts.HostNumberOfEntries,InternetGatewayDevice.LANDevice.1.Hosts.Host,Device.Hosts.Host'
+        limit: normalizedLimit,
+        projection: profile === 'summary' ? SUMMARY_DEVICE_LIST_PROJECTION : FULL_DEVICE_LIST_PROJECTION
       },
       auth: requestOptions.auth,
       timeout: requestOptions.timeout
     });
     const rows = Array.isArray(response.data) ? response.data : [];
-    return { ok: true, devices: rows.slice(0, limit) };
+    const catalog = await getIdentityCatalog({ timeoutMs, forceRefresh });
+    const identities = new Map(catalog.map(device => [device._id, device]));
+    const devices = rows.slice(0, normalizedLimit).map(device => {
+      const identity = identities.get(device._id);
+      return identity ? { ...device, _acsSerialNumber: identity._acsSerialNumber, _acsPppConnections: identity._acsPppConnections } : device;
+    });
+    const fetchedAt = Date.now();
+    if (cacheTtlMs > 0 || staleTtlMs > 0) deviceListCache.set(cacheKey, { devices, fetchedAt });
+    return { ok: true, devices, cached: false, stale: false, fetchedAt };
   } catch (e) {
+    if (cached && staleTtlMs > 0 && now - cached.fetchedAt <= staleTtlMs) {
+      return {
+        ok: true,
+        devices: cached.devices,
+        cached: true,
+        stale: true,
+        fetchedAt: cached.fetchedAt,
+        warning: 'Data sementara dari cache karena GenieACS belum merespons.'
+      };
+    }
     return { ok: false, devices: [], message: 'Gagal mengambil daftar dari GenieACS: ' + e.message };
   }
 }
@@ -834,14 +1025,17 @@ async function updateCustomerTag(oldTag, newTag) {
 }
 
 module.exports = {
+  getIdentityCatalog,
   checkHealth,
   findDeviceByTag,
+  findDeviceBySerial,
   findDeviceByPppoe,
   fetchFullDevice,
   resolveDeviceToken,
   mapDeviceData,
   getCustomerDeviceData,
   hasMeaningfulDeviceData,
+  requestDeviceInform,
   requestDeviceRefresh,
   waitForCustomerDeviceData,
   fallbackCustomer,

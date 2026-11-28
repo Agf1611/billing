@@ -1,0 +1,79 @@
+<style>
+  .doku-settings{min-width:0;margin:0 0 20px;padding:20px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+  .doku-settings__head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+  .doku-settings__head>div{min-width:0}.doku-settings__head h3{margin:0 0 4px;font-size:16px}.doku-settings__head p{margin:0;color:var(--muted);font-size:13px}
+  .doku-settings__status{display:inline-flex;align-items:center;flex:0 0 auto;min-height:32px;padding:5px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);font-size:12px;font-weight:700}
+  .doku-settings__credential-group[hidden]{display:none}.doku-settings__credential-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.doku-settings__credential-row>*{min-width:0}
+  .doku-settings__checkout-info{display:grid;grid-template-columns:40px minmax(0,1fr);gap:11px;align-items:center;margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg2)}
+  .doku-settings__checkout-info i{display:grid;width:40px;height:40px;place-items:center;border-radius:6px;background:rgba(7,61,204,.12);color:var(--brand);font-size:18px}.doku-settings__checkout-info strong,.doku-settings__checkout-info span{display:block}.doku-settings__checkout-info strong{font-size:13px}.doku-settings__checkout-info span{margin-top:3px;color:var(--muted);font-size:12px;line-height:1.45}
+  .doku-settings__notice{min-width:0;padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg2)}.doku-settings__notice strong{display:block;font-size:13px}.doku-settings__notice code{display:block;margin-top:4px;font-size:12px;overflow-wrap:anywhere;word-break:break-word}.doku-settings__notice p{margin:6px 0 0;color:var(--muted);font-size:12px}
+  .doku-settings__actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}.doku-settings__result{min-width:0;color:var(--muted);font-size:13px}.doku-settings__review{display:inline-block;margin-top:14px}
+  @media(max-width:700px){.doku-settings{width:100%;max-width:100%;padding:16px 0}.doku-settings__head{align-items:stretch}.doku-settings__head{flex-direction:column}.doku-settings__status{align-self:flex-start}.doku-settings__credential-row{grid-template-columns:minmax(0,1fr)}.doku-settings__actions{display:grid;grid-template-columns:minmax(0,1fr)}.doku-settings__actions .btn{width:100%;justify-content:center}.doku-settings__result{line-height:1.45}}
+</style>
+<section class="doku-settings">
+  <div class="doku-settings__head">
+    <div><h3>DOKU Checkout</h3><p>Satu halaman pembayaran untuk QRIS, Virtual Account, dan e-wallet.</p></div>
+    <span class="doku-settings__status"><%= String(settings.default_gateway || '').toLowerCase() === 'doku' ? 'Gateway aktif' : 'Belum dipilih' %></span>
+  </div>
+  <div class="fg"><label class="fl" for="doku_environment">Lingkungan</label>
+    <select id="doku_environment" class="fs" name="doku_environment">
+      <option value="sandbox" <%= settings.doku_environment !== 'live' ? 'selected' : '' %>>Sandbox</option>
+      <option value="live" <%= settings.doku_environment === 'live' ? 'selected' : '' %>>Live</option>
+    </select>
+  </div>
+  <% for (const env of ['sandbox','live']) { %>
+  <div class="doku-settings__credential-group" data-doku-environment="<%= env %>" <%= (settings.doku_environment === 'live' ? 'live' : 'sandbox') !== env ? 'hidden' : '' %>>
+    <div class="doku-settings__credential-row">
+      <div class="fg"><label class="fl" for="doku_<%= env %>_client_id">Client ID <%= env %></label>
+        <input class="fc" id="doku_<%= env %>_client_id" name="doku_<%= env %>_client_id" value="<%= settings['doku_' + env + '_client_id'] || '' %>" maxlength="128" autocomplete="off"></div>
+      <div class="fg"><label class="fl" for="doku_<%= env %>_secret_key">Secret Key <%= env %></label>
+        <input class="fc" type="password" id="doku_<%= env %>_secret_key" name="doku_<%= env %>_secret_key" value="" maxlength="512" autocomplete="new-password" placeholder="<%= settings['doku_' + env + '_secret_key'] ? 'Sudah tersimpan; kosongkan agar tetap' : 'Belum diisi' %>"></div>
+    </div>
+  </div>
+  <% } %>
+  <div class="doku-settings__checkout-info">
+    <i class="bi bi-box-arrow-up-right"></i>
+    <div><strong>Metode pembayaran dikelola di DOKU</strong><span>Pelanggan langsung memilih QRIS, Virtual Account, atau e-wallet pada halaman resmi DOKU. Aktifkan dan urutkan metode melalui DOKU Dashboard.</span></div>
+  </div>
+  <div class="doku-settings__notice">
+    <strong>URL notifikasi DOKU</strong>
+    <code><%= String(settings.public_base_url || settings.app_url || '').replace(/\/$/, '') %>/customer/payment/doku/notification</code>
+    <p>URL ini harus sama persis dengan Notification URL di DOKU Dashboard.</p>
+  </div>
+  <div class="doku-settings__actions">
+    <button id="dokuTestConnection" type="button" class="btn btn-g">Uji Koneksi Tersimpan</button>
+    <span id="dokuTestResult" class="doku-settings__result" role="status" aria-live="polite">Simpan pengaturan sebelum melakukan pengujian.</span>
+  </div>
+  <a class="doku-settings__review" href="/admin/payments/doku-review">Lihat antrean callback dan pembayaran bermasalah</a>
+  <script>
+    (() => {
+      const button = document.getElementById('dokuTestConnection');
+      const result = document.getElementById('dokuTestResult');
+      const environment = document.getElementById('doku_environment');
+      const credentialGroups = Array.from(document.querySelectorAll('[data-doku-environment]'));
+      const syncEnvironment = () => {
+        const activeEnvironment = environment?.value === 'live' ? 'live' : 'sandbox';
+        credentialGroups.forEach((group) => { group.hidden = group.dataset.dokuEnvironment !== activeEnvironment; });
+      };
+      environment?.addEventListener('change', syncEnvironment);
+      syncEnvironment();
+      button?.addEventListener('click', async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        result.textContent = 'Menghubungkan ke DOKU...';
+        try {
+          const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+          const response = await fetch('/admin/api/payments/doku/test', { method: 'POST', headers: { Accept: 'application/json', 'x-csrf-token': token } });
+          const data = await response.json();
+          result.textContent = data.message || (data.ok ? 'Koneksi DOKU berhasil.' : 'Koneksi DOKU gagal.');
+          result.style.color = data.ok ? '#16834a' : '#c2413b';
+        } catch (_) {
+          result.textContent = 'Koneksi DOKU belum dapat diuji. Periksa jaringan server.';
+          result.style.color = '#c2413b';
+        } finally {
+          button.disabled = false;
+        }
+      });
+    })();
+  </script>
+</section>

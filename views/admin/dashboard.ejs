@@ -7,34 +7,34 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css">
   <style>
-    /* Ã¢â€â‚¬Ã¢â€â‚¬ ONU STATUS DOT Ã¢â€â‚¬Ã¢â€â‚¬ */
+    /* ── ONU STATUS DOT ── */
     .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
     .dot-on{background:var(--success);box-shadow:0 0 6px var(--success)}
     .dot-off{background:var(--danger)}
 
-    /* Ã¢â€â‚¬Ã¢â€â‚¬ PULSE ANIMATION (online) Ã¢â€â‚¬Ã¢â€â‚¬ */
+    /* ── PULSE ANIMATION (online) ── */
     @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
     .pulse{animation:pulse 2s infinite}
 
-    /* Ã¢â€â‚¬Ã¢â€â‚¬ MONITORING SECTION Ã¢â€â‚¬Ã¢â€â‚¬ */
+    /* ── MONITORING SECTION ── */
     #monitoring-section{display:none}
     #dashboard-section{display:block}
 
-    /* Ã¢â€â‚¬Ã¢â€â‚¬ NAV TABS Ã¢â€â‚¬Ã¢â€â‚¬ */
+    /* ── NAV TABS ── */
     .tab-bar{display:flex;gap:6px;background:var(--surface);padding:5px;border-radius:16px;margin-bottom:14px;width:fit-content;border:1px solid var(--border);box-shadow:var(--shadow-soft)}
     .tab-btn{padding:9px 18px;border-radius:12px;border:none;background:transparent;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;transition:all .2s;letter-spacing:0}
     .tab-btn.active{background:var(--surface-strong);color:var(--text);box-shadow:0 10px 24px rgba(0,0,0,.12)}
     .tab-btn i{margin-right:6px}
 
-    /* Ã¢â€â‚¬Ã¢â€â‚¬ DEVICE STATUS BADGE Ã¢â€â‚¬Ã¢â€â‚¬ */
+    /* ── DEVICE STATUS BADGE ── */
     .ds-on{background:rgba(63,185,80,.15);color:#3fb950;border:1px solid rgba(63,185,80,.3)}
     .ds-off{background:rgba(248,81,73,.15);color:#f85149;border:1px solid rgba(248,81,73,.3)}
 
-    /* Ã¢â€â‚¬Ã¢â€â‚¬ LIVE INDICATOR Ã¢â€â‚¬Ã¢â€â‚¬ */
+    /* ── LIVE INDICATOR ── */
     .live-dot{width:8px;height:8px;border-radius:50%;background:var(--success);display:inline-block;animation:pulse 1.5s infinite}
     .realtime-bar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
 
-    /* Ã¢â€â‚¬Ã¢â€â‚¬ CHART WRAPPER Ã¢â€â‚¬Ã¢â€â‚¬ */
+    /* ── CHART WRAPPER ── */
     #donut-wrap{position:relative;width:160px;height:160px;margin:0 auto}
     .donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
     .donut-num{font-size:28px;font-weight:700;line-height:1}
@@ -6488,7 +6488,7 @@
       }
     }
 
-    /* Final MSS sidebar skin: dashboard has legacy overrides, keep this last. */
+    /* Final SICKAS sidebar skin: dashboard has legacy overrides, keep this last. */
     body.admin-dashboard-page .sidebar,
     body.admin-dashboard-page .sidebar-legacy-disabled,
     body.admin-dashboard-page[data-theme="light"] .sidebar,
@@ -6575,21 +6575,7 @@
         <span id="admin-live-date">---</span>
         <span id="admin-live-clock">--:--</span>
       </div>
-      <button type="button" class="dash-mobile-filter-toggle" aria-label="Filter dashboard" aria-expanded="false" onclick="toggleMobileDashboardFilter(event)">
-        <i class="bi bi-funnel"></i>
-      </button>
-      <form method="get" action="/admin" class="dash-topbar-filter" id="dash-mobile-filter-panel">
-        <select class="fs" name="month" aria-label="Pilih bulan dashboard" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
-          <% ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'].forEach((label, idx) => { %>
-            <option value="<%= idx + 1 %>" <%= Number(typeof dashboardFilterMonth !== 'undefined' ? dashboardFilterMonth : (new Date().getMonth() + 1)) === (idx + 1) ? 'selected' : '' %>><%= label %></option>
-          <% }) %>
-        </select>
-        <select class="fs" name="year" aria-label="Pilih tahun dashboard" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
-          <% const currentTopYear = new Date().getFullYear(); const selectedTopYear = Number(typeof dashboardFilterYear !== 'undefined' ? dashboardFilterYear : currentTopYear); for (let y = currentTopYear - 2; y <= currentTopYear + 1; y++) { %>
-            <option value="<%= y %>" <%= selectedTopYear === y ? 'selected' : '' %>><%= y %></option>
-          <% } %>
-        </select>
-      </form>
+      <div data-admin-period-slot></div>
       <button type="button" class="btn btn-g btn-sm tb-theme-btn" data-theme-toggle aria-label="Ganti tema admin">
         <i class="bi bi-sun"></i>
       </button>
@@ -6600,19 +6586,9 @@
   </div>
 
   <div class="page admin-shell-page dashboard-shell">
-    <!-- TAB NAVIGATION -->
-    <div class="tab-bar" style="display:none">
-      <button class="tab-btn active" id="tab-dash" onclick="showTab('dashboard')">
-        <i class="bi bi-speedometer2"></i><%= t('admin.nav.dashboard', 'Dashboard') %>
-      </button>
-      <button class="tab-btn" id="tab-mon" onclick="showTab('monitoring')">
-        <i class="bi bi-router"></i><%= t('admin.dashboard.monitoring_onu', 'Monitoring ONU') %>
-      </button>
-    </div>
-
-    <!-- Ã¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢Â -->
+    <!-- ═══════════════════════════════════════════════════════ -->
     <!-- DASHBOARD SECTION                                       -->
-    <!-- Ã¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢Â -->
+    <!-- ═══════════════════════════════════════════════════════ -->
     <div id="dashboard-section">
       <% const ops = (typeof opsSummary !== 'undefined' && opsSummary) ? opsSummary : {}; %>
       <% const dashboardRecentPayments = (typeof recentPayments !== 'undefined' && Array.isArray(recentPayments)) ? recentPayments : []; %>
@@ -6671,7 +6647,7 @@
       <% const previousFinance = dashboardChart.find((item) => Number(item.month || 0) === Math.max(1, dashboardMonth - 1)) || null; %>
       <% const revenueDelta = Number(finance.revenue || 0) - Number(previousFinance?.revenue || 0); %>
       <% const unpaidDelta = Number(finance.unpaid_count || 0) - Number(previousFinance?.unpaid_count || 0); %>
-      <% const paymentTodayAmount = dashboardRecentPayments.reduce((sum, item) => sum + Number(item.amount || 0), 0); %>
+      <% const paymentTodayAmount = Number(finance.payment_amount || 0); %>
       <% const totalPriorityCustomers = Number(dashboardTopUnpaid.length || 0); %>
       <% const totalDueToday = Number(priorityTodayCount || 0); %>
       <% const totalOverdueHard = Number(prioritySevereCount || 0); %>
@@ -6682,7 +6658,7 @@
       <% const monthlyPaymentsToday = Number(paymentTodayAmount || 0); %>
       <% const dashboardCashierOnly = (typeof session !== 'undefined' && session.isCashier && !session.isAdmin); %>
       <% const activeCustomersHref = '/admin/customers?status=active'; %>
-      <% const unpaidInvoicesHref = '/admin/billing?status=unpaid'; %>
+      <% const unpaidInvoicesHref = `/admin/billing?status=unpaid&month=${dashboardMonth}&year=${dashboardYear}`; %>
       <% const suspendedCustomersHref = '/admin/billing?status=isolated'; %>
       <% const openTicketsHref = dashboardCashierOnly ? '/admin/billing?status=unpaid' : '/admin/tickets?status=open'; %>
       <% const paidInvoicesHref = '/admin/billing?status=paid'; %>
@@ -6710,15 +6686,15 @@
           <div class="dash-finance-hero-head">
             <div class="dash-finance-hero-copy">
               <span class="dash-finance-hero-kicker">Ringkasan Keuangan</span>
-              <h3 class="dash-finance-hero-title">Pendapatan Bulan Ini</h3>
+              <h3 class="dash-finance-hero-title">Pendapatan Periode</h3>
               <p class="dash-finance-hero-value"><%= formatCompactRupiah(monthlyRevenue) %></p>
               <p class="dash-finance-hero-meta">
                 <strong><%= monthNamesDash[dashboardMonth - 1] %> <%= dashboardYear %></strong> fokus cashflow.
                 Pengeluaran <strong><%= formatCompactRupiah(monthlyExpense) %></strong>
-                Â· Bersih <strong><%= formatCompactRupiah(monthlyNet) %></strong>
-                Â· Piutang <strong><%= formatCompactRupiah(monthlyReceivable) %></strong>
-                Â· Hari ini <strong><%= formatCompactRupiah(monthlyPaymentsToday) %></strong>
-                Â· <strong><%= Number(collectionRate || 0).toLocaleString('id-ID') %>%</strong> kolektibilitas.
+                · Bersih <strong><%= formatCompactRupiah(monthlyNet) %></strong>
+                · Piutang <strong><%= formatCompactRupiah(monthlyReceivable) %></strong>
+                · Pembayaran periode <strong><%= formatCompactRupiah(monthlyPaymentsToday) %></strong>
+                · <strong><%= Number(collectionRate || 0).toLocaleString('id-ID') %>%</strong> kolektibilitas.
               </p>
             </div>
             <div class="dash-finance-hero-side">
@@ -6740,7 +6716,7 @@
             <div class="dash-finance-pill is-net <%= monthlyNet < 0 ? 'is-minus' : '' %>">
               <small>Bersih</small>
               <strong><%= formatCompactRupiah(monthlyNet) %></strong>
-              <span><%= monthlyNet >= 0 ? 'Surplus' : 'Minus' %> bulan ini</span>
+              <span><%= monthlyNet >= 0 ? 'Surplus' : 'Minus' %> periode ini</span>
             </div>
             <div class="dash-finance-pill">
               <small>Piutang</small>
@@ -6748,9 +6724,9 @@
               <span><%= Number(ops.unpaidInvoices || 0).toLocaleString('id-ID') %> invoice tertunda</span>
             </div>
             <div class="dash-finance-pill">
-              <small>Hari Ini</small>
+              <small>Pembayaran Periode</small>
               <strong><%= formatCompactRupiah(monthlyPaymentsToday) %></strong>
-              <span><%= Number(finance.paid_count || 0).toLocaleString('id-ID') %> invoice lunas</span>
+              <span><%= Number(finance.payment_count || 0).toLocaleString('id-ID') %> invoice lunas</span>
             </div>
           </div>
         </section>
@@ -6792,7 +6768,7 @@
           <a href="<%= unpaidInvoicesHref %>" class="dash-kpi-card kpi-tier-core accent-blue">
             <span class="dash-kpi-icon"><i class="bi bi-file-earmark-text-fill"></i></span>
             <div class="dash-kpi-copy">
-              <small>Invoice Belum Bayar</small>
+              <small>Invoice Belum Bayar · <%= monthNamesDash[dashboardMonth - 1] %> <%= dashboardYear %></small>
               <strong class="dash-kpi-value"><%= Number(ops.unpaidInvoices || 0).toLocaleString('id-ID') %></strong>
               <span class="<%= unpaidDelta > 0 ? 'trend-down' : 'trend-up' %>"><i class="bi <%= unpaidDelta > 0 ? 'bi-arrow-down-short' : 'bi-arrow-up-short' %>"></i> <%= Math.abs(unpaidDelta).toLocaleString('id-ID') %> dari bulan lalu</span>
             </div>
@@ -6818,15 +6794,7 @@
             <div class="dash-kpi-copy">
               <small>Kolektibilitas</small>
               <strong class="dash-kpi-value"><%= Number(collectionRate || 0).toLocaleString('id-ID') %>%</strong>
-              <span><i class="bi bi-check2-circle"></i> <%= Number(finance.paid_count || 0).toLocaleString('id-ID') %> invoice lunas</span>
-            </div>
-          </a>
-          <a href="<%= monitoringHref %>" class="dash-kpi-card kpi-tier-support accent-sky">
-            <span class="dash-kpi-icon"><i class="bi bi-wifi"></i></span>
-            <div class="dash-kpi-copy">
-              <small>ONU Online</small>
-              <strong id="kpi-onu-value" class="dash-kpi-value">-- / --</strong>
-              <span id="kpi-onu-sub"><i class="bi bi-arrow-repeat"></i> sinkron live</span>
+              <span><i class="bi bi-check2-circle"></i> <%= Number(finance.payment_count || 0).toLocaleString('id-ID') %> invoice lunas</span>
             </div>
           </a>
         </div>
@@ -6862,7 +6830,7 @@
               <div class="dash-status-list">
                 <div class="dash-status-row tone-success">
                   <small>Lunas</small>
-                  <strong><%= Number(finance.paid_count || 0).toLocaleString('id-ID') %></strong>
+                  <strong><%= Number(finance.payment_count || 0).toLocaleString('id-ID') %></strong>
                 </div>
                 <div class="dash-status-row tone-danger">
                   <small>Belum Bayar</small>
@@ -6903,8 +6871,8 @@
                     <div class="dash-payments-preview-main">
                       <strong><%= item.customer_name || '-' %></strong>
                       <small>
-                        <%= item.paid_at ? new Date(item.paid_at).toLocaleString('id-ID', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }) : '-' %>
-                        Â· <%= paymentLabel %>
+                        <%= item.paid_at ? formatBillingDateTime(item.paid_at) : '-' %>
+                        · <%= paymentLabel %>
                       </small>
                     </div>
                     <div class="dash-payments-preview-amount"><%= formatCompactRupiah(item.amount || 0) %></div>
@@ -6912,14 +6880,24 @@
                 <% }) %>
                 </div>
                 <div class="dash-payments-preview-foot">
-                  <span>Hari ini <strong><%= formatCompactRupiah(monthlyPaymentsToday) %></strong></span>
-                  <span><strong><%= Number(finance.paid_count || 0).toLocaleString('id-ID') %></strong> invoice lunas</span>
+                  <span>Periode ini <strong><%= formatCompactRupiah(monthlyPaymentsToday) %></strong></span>
+                  <span><strong><%= Number(finance.payment_count || 0).toLocaleString('id-ID') %></strong> invoice lunas</span>
                 </div>
               </div>
             <% } %>
         </article>
       </section>
 
+      <% const serviceHealthOverview = typeof customerServiceHealth !== 'undefined' ? customerServiceHealth : null; %>
+      <% if(serviceHealthOverview && !dashboardCashierOnly) { %>
+      <section class="dash-board-card" aria-labelledby="customer-service-attention">
+        <div class="dash-board-head"><div><h6 id="customer-service-attention">Layanan pelanggan perlu diperiksa <span class="badge"><%= serviceHealthOverview.total %></span></h6><p>Lunas tetapi isolir: <%= serviceHealthOverview.counts.paid_isolated %> · Aktif tetapi akses tertahan: <%= serviceHealthOverview.counts.active_isolated %> · Isolir tetapi profil terbuka: <%= serviceHealthOverview.counts.suspended_active || 0 %> · Sinkron gagal: <%= serviceHealthOverview.counts.sync_failed %> · Pemetaan router: <%= serviceHealthOverview.counts.router_mismatch %></p></div><a href="/admin/service-operations" class="btn btn-g btn-sm">Pusat tindakan</a></div>
+        <div class="dash-compact-list">
+          <% if(!serviceHealthOverview.items.length) { %><p class="dash-empty" style="min-height:0;padding:12px 16px">Tidak ada masalah layanan yang terdeteksi. Koneksi yang belum terverifikasi tetap bisa diperiksa dari detail pelanggan.</p><% } %>
+          <% serviceHealthOverview.items.forEach(item => { %><a class="dash-compact-item" href="/admin/customers?search=<%= encodeURIComponent(item.code || item.name) %>&openDetail=<%= item.id %>" style="color:inherit;text-decoration:none;overflow-wrap:anywhere"><div style="min-width:0;flex:1"><strong><%= item.name %> · <%= item.code || '#' + item.id %></strong><span><%= item.message %></span></div><span style="white-space:nowrap;flex-shrink:0">Periksa <i class="bi bi-arrow-right" aria-hidden="true"></i></span></a><% }); %>
+        </div>
+      </section>
+      <% } %>
       <section class="dash-category-section">
         <div class="dash-category-tabs" role="tablist" aria-label="Kategori dashboard operasional">
           <button type="button" class="dash-category-tab is-active" data-dashboard-tab="penagihan" aria-selected="true">Penagihan</button>
@@ -7002,38 +6980,9 @@
                 </div>
                 <a href="/admin/settings#settings-monitoring" class="btn btn-g btn-sm">Atur Deteksi</a>
               </div>
-              <% if (dashboardOutages.length === 0) { %>
-                <div class="dash-ticket-list-compact">
-                  <div class="dash-empty">Belum ada gangguan massal aktif yang terdeteksi.</div>
-                </div>
-              <% } else { %>
-                <div class="dash-ticket-list-compact">
-                  <% dashboardOutages.forEach((outage) => { %>
-                    <div class="dash-ticket-item">
-                      <div class="dash-ticket-item-top">
-                        <div class="dash-ticket-code">
-                          <strong><%= outage.zoneLabel || outage.zoneKey || 'Area tidak diketahui' %></strong>
-                          <small><%= outage.routerKey || 'default' %></small>
-                        </div>
-                        <div class="dash-ticket-item-status">
-                          <span class="dash-status-pill danger"><%= Number(outage.offlineCount || 0) %> pelanggan</span>
-                        </div>
-                      </div>
-                      <div class="dash-ticket-subject">Gangguan stabil <%= Number(outage.offlinePercent || 0).toFixed(1) %>% dari baseline aktif.</div>
-                      <div class="dash-ticket-item-meta">
-                        <div class="dash-ticket-meta-box">
-                          <label>Sejak</label>
-                          <strong><%= outage.detectedAt ? new Date(outage.detectedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-' %></strong>
-                        </div>
-                        <div class="dash-ticket-meta-box">
-                          <label>Baseline</label>
-                          <strong><%= Number(outage.offlineCount || 0) %> / <%= Number(outage.baselineCount || 0) %> pelanggan aktif</strong>
-                        </div>
-                      </div>
-                    </div>
-                  <% }) %>
-                </div>
-              <% } %>
+              <div class="dash-ticket-list-compact" id="dashboard-outage-list" aria-live="polite">
+                <div class="dash-empty">Buka tab untuk memuat gangguan aktif.</div>
+              </div>
             </article>
 
             <article class="dash-board-card dash-tickets-card">
@@ -7044,45 +6993,9 @@
                 </div>
                 <a href="/admin/tickets" class="btn btn-g btn-sm">Lihat Semua</a>
               </div>
-              <% if (dashboardTickets.length === 0) { %>
-                <div class="dash-ticket-list-compact">
-                  <div class="dash-empty">Belum ada tiket aktif saat ini.</div>
-                </div>
-              <% } else { %>
-                <div class="dash-ticket-list-compact">
-                  <% dashboardTickets.forEach((ticket) => { %>
-                    <% const ticketStatus = String(ticket.status || '').toLowerCase(); %>
-                    <div class="dash-ticket-item">
-                      <div class="dash-ticket-item-top">
-                        <div class="dash-ticket-code">
-                          <strong>TK-<%= String(ticket.id || '').padStart(4, '0') %></strong>
-                          <small><%= ticket.customer_name || '-' %></small>
-                        </div>
-                        <div class="dash-ticket-item-status">
-                          <% if (ticketStatus === 'open') { %>
-                            <span class="dash-status-pill primary">Investigasi</span>
-                          <% } else if (ticketStatus === 'in_progress') { %>
-                            <span class="dash-status-pill amber">Dalam Proses</span>
-                          <% } else { %>
-                            <span class="dash-status-pill success">Selesai</span>
-                          <% } %>
-                        </div>
-                      </div>
-                      <div class="dash-ticket-subject"><%= ticket.subject || 'Gangguan' %></div>
-                      <div class="dash-ticket-item-meta">
-                        <div class="dash-ticket-meta-box">
-                          <label>Lokasi</label>
-                          <strong><%= ticket.customer_address || ticket.customer_name || '-' %></strong>
-                        </div>
-                        <div class="dash-ticket-meta-box">
-                          <label>Petugas</label>
-                          <strong><%= ticket.technician_name || 'Belum ditugaskan' %></strong>
-                        </div>
-                      </div>
-                    </div>
-                  <% }) %>
-                </div>
-              <% } %>
+              <div class="dash-ticket-list-compact" id="dashboard-ticket-list" aria-live="polite">
+                <div class="dash-empty">Buka tab untuk memuat tiket aktif.</div>
+              </div>
             </article>
           </div>
         </div>
@@ -7203,97 +7116,40 @@
                 </div>
                 <a href="/admin/technician-tasks" class="btn btn-g btn-sm">Kelola</a>
               </div>
-              <% if (dashboardTechTasks.length === 0) { %>
-                <div class="dash-ticket-list-compact">
-                  <div class="dash-empty">Tidak ada tugas teknisi aktif.</div>
-                </div>
-              <% } else { %>
-                <div class="dash-ticket-list-compact">
-                  <% dashboardTechTasks.forEach((task) => { %>
-                    <% const taskStatus = String(task.status || '').toLowerCase(); %>
-                    <a href="/admin/technician-tasks" class="dash-ticket-item" style="text-decoration:none">
-                      <div class="dash-ticket-item-top">
-                        <div class="dash-ticket-code">
-                          <strong><%= task.title || task.customer_name || 'Tugas Teknisi' %></strong>
-                          <small><%= task.customer_name || task.linked_customer_name || task.customer_phone || '-' %></small>
-                        </div>
-                        <div class="dash-ticket-item-status">
-                          <span class="dash-status-pill <%= taskStatus === 'in_progress' ? 'primary' : 'amber' %>"><%= taskStatus === 'in_progress' ? 'Proses' : 'Ditugaskan' %></span>
-                        </div>
-                      </div>
-                      <div class="dash-ticket-item-meta">
-                        <div class="dash-ticket-meta-box"><label>Teknisi</label><strong><%= task.technician_name || '-' %></strong></div>
-                        <div class="dash-ticket-meta-box"><label>Jadwal</label><strong><%= task.due_date || task.scheduled_date || '-' %></strong></div>
-                      </div>
-                    </a>
-                  <% }) %>
-                </div>
-              <% } %>
+              <div class="dash-ticket-list-compact" id="dashboard-tech-task-list" aria-live="polite">
+                <div class="dash-empty">Buka tab untuk memuat tugas aktif.</div>
+              </div>
             </article>
           </div>
         </div>
 
         <div class="dash-category-panel" data-dashboard-panel="jaringan">
           <div class="dash-category-grid dash-category-grid-network">
-            <article class="dash-board-card dash-monitor-summary-card">
+            <article class="dash-board-card">
               <div class="dash-board-head">
                 <div>
-                  <h6>Monitoring Jaringan / ONU</h6>
-                  <p>Persentase online dan update terakhir dari perangkat jaringan.</p>
+                  <h6>Peta &amp; Perencanaan Jaringan</h6>
+                  <p>Kelola server, OLT, ODC, ODP, splitter, jalur kabel, kapasitas core, dan rencana pembangunan.</p>
                 </div>
-                <a href="/admin/monitoring" class="btn btn-g btn-sm">Monitoring</a>
+                <a href="/admin/map" class="btn btn-p btn-sm">Buka Peta</a>
               </div>
-              <div class="dash-monitor-card-new">
-                <div class="dash-monitor-hero">
-                  <div id="donut-wrap">
-                    <canvas id="donutChart"></canvas>
-                    <div class="donut-center">
-                      <div class="donut-num" id="donut-pct">-</div>
-                      <div class="donut-lbl">Online</div>
-                    </div>
-                  </div>
-                  <div class="dash-monitor-stack">
-                    <div class="dash-monitor-stat">
-                      <small>Total ONU</small>
-                      <strong id="stat-total">...</strong>
-                    </div>
-                    <div class="dash-monitor-stat success">
-                      <small>Online</small>
-                      <strong id="stat-online">...</strong>
-                    </div>
-                    <div class="dash-monitor-stat danger">
-                      <small>Offline</small>
-                      <strong id="stat-offline">...</strong>
-                    </div>
-                    <div class="dash-monitor-stat warning">
-                      <small>Warning</small>
-                      <strong id="stat-warning">...</strong>
-                    </div>
-                  </div>
-                </div>
-                <div class="dash-monitor-foot">
-                  <span><i class="bi bi-clock-history"></i> <span id="last-update-time">-</span></span>
-                  <span class="dash-monitor-inline"><i class="bi bi-wifi"></i> <strong id="kpi-onu-foot">-- / --</strong></span>
-                </div>
+              <div class="dash-monitor-card-new" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+                <a href="/admin/map?view=assets" class="dash-monitor-stat" style="text-decoration:none"><small>Perangkat</small><strong><i class="bi bi-hdd-network"></i></strong></a>
+                <a href="/admin/map?view=cables" class="dash-monitor-stat" style="text-decoration:none"><small>Jalur Kabel</small><strong><i class="bi bi-bezier2"></i></strong></a>
+                <a href="/admin/map?view=planning" class="dash-monitor-stat" style="text-decoration:none"><small>Perencanaan</small><strong><i class="bi bi-rulers"></i></strong></a>
               </div>
             </article>
 
-            <article class="dash-board-card dash-offline-card">
+            <article class="dash-board-card">
               <div class="dash-board-head">
                 <div>
-                  <h6>Daftar ONU Offline</h6>
-                  <p>Perangkat offline terbaru yang perlu dicek lebih dulu.</p>
+                  <h6>Perangkat &amp; Konfigurasi</h6>
+                  <p>Akses halaman teknis lengkap hanya ketika diperlukan.</p>
                 </div>
-                <a href="/admin/monitoring" class="btn btn-g btn-sm">Lihat Semua</a>
               </div>
-              <div class="dash-offline-shell">
-                <div class="dash-offline-head">
-                  <span>Jaringan</span>
-                  <span>Status</span>
-                </div>
-                <div id="offline-list" class="dash-offline-list">
-                  <div class="dash-empty">Memuat ONU offline...</div>
-                </div>
+              <div class="dash-quick-grid">
+                <a href="/admin/olts" class="dash-quick-action"><span><i class="bi bi-router"></i></span><strong>Kelola OLT</strong></a>
+                <a href="/admin/monitoring" class="dash-quick-action"><span><i class="bi bi-activity"></i></span><strong>Monitoring</strong></a>
               </div>
             </article>
           </div>
@@ -7302,173 +7158,19 @@
 
     </div>
 
-    <!-- Ã¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢Â -->
+    <!-- ═══════════════════════════════════════════════════════ -->
     <!-- MONITORING ONU SECTION                                  -->
-    <!-- Ã¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢ÂÃ¢â€¢Â -->
-    <div id="monitoring-section" style="display:none">
-
-      <!-- Stats mini -->
-      <div class="stat-grid" style="margin-bottom:18px">
-        <div class="sc p"><i class="bi bi-router sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.total_onu', 'Total ONU') %></div><div class="sc-val" id="m-total">-</div></div>
-        <div class="sc s"><i class="bi bi-wifi sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.online', 'Online') %></div><div class="sc-val" id="m-online">-</div></div>
-        <div class="sc d"><i class="bi bi-wifi-off sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.offline', 'Offline') %></div><div class="sc-val" id="m-offline">-</div></div>
-        <div class="sc i"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.dashboard.uptime', 'Uptime') %></div><div class="sc-val" id="m-pct">-%</div></div>
+    <!-- ═══════════════════════════════════════════════════════ -->
       </div>
-
-      <!-- Search & Filter -->
-      <div class="srow" style="margin-bottom:16px">
-        <div class="sinput" style="max-width:320px">
-          <i class="bi bi-search"></i>
-          <input class="fc" id="search-device" placeholder="<%= t('admin.dashboard.search_placeholder', 'Cari tag, SN, atau username pppoe...') %>">
-        </div>
-        <select class="fs" id="filter-status" style="width:150px" onchange="loadDevices()">
-          <option value="all"><%= t('common.all_status', 'Semua Status') %></option>
-          <option value="online"><%= t('admin.dashboard.online', 'Online') %></option>
-          <option value="offline"><%= t('admin.dashboard.offline', 'Offline') %></option>
-        </select>
-        <button class="btn btn-p btn-sm" id="btn-refresh" onclick="refreshAll()">
-          <i class="bi bi-arrow-clockwise"></i> <%= t('common.refresh', 'Refresh') %>
-        </button>
-        <div class="realtime-bar" style="margin-left:auto">
-          <span class="live-dot"></span> <%= t('admin.dashboard.realtime', 'Realtime Monitoring') %>
-        </div>
-      </div>
-
-      <!-- Device Table -->
-      <div class="card">
-        <div class="card-hd">
-          <h6><i class="bi bi-list-ul"></i> <%= t('admin.dashboard.onu_device_list', 'Daftar Perangkat ONU') %></h6>
-          <span id="device-count" class="badge bm"><%= t('common.loading_short', 'memuat...') %></span>
-        </div>
-        <div id="loading-devices" style="text-align:center;padding:32px;display:none">
-          <div style="display:inline-block;width:30px;height:30px;border:3px solid var(--border);border-top-color:var(--primary);border-radius:50%;animation:spin .8s linear infinite"></div>
-          <div class="text-muted" style="margin-top:10px;font-size:13px"><%= t('admin.dashboard.loading_onu', 'Memuat data ONU...') %></div>
-        </div>
-        <div class="tbl-wrap">
-          <table class="dtbl">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th><%= t('admin.dashboard.table.tag_customer', 'Tag / Pelanggan') %></th>
-                <th><%= t('admin.dashboard.table.device', 'Perangkat') %></th>
-                <th><%= t('admin.dashboard.table.network', 'Jaringan') %></th>
-                <th><%= t('admin.dashboard.table.status_info', 'Status / Info') %></th>
-                <th><%= t('admin.dashboard.table.actions', 'Aksi') %></th>
-              </tr>
-            </thead>
-            <tbody id="devices-tbody">
-              <tr><td colspan="6" class="text-center text-muted" style="padding:32px"><%= t('admin.dashboard.loading_devices', 'Memuat perangkat...') %></td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
 </div>
 
-<!-- Ã¢â€â‚¬Ã¢â€â‚¬ MODAL DETAIL DEVICE Ã¢â€â‚¬Ã¢â€â‚¬ -->
-<div class="mo" id="deviceModal">
-  <div class="mb" style="max-width:680px">
-    <div class="mh">
-      <span class="mt"><i class="bi bi-router"></i> <%= t('admin.dashboard.device_detail', 'Detail Perangkat') %></span>
-      <button class="mc" onclick="closeModal('deviceModal')">&times;</button>
-    </div>
-    <div class="mbody" id="device-detail"><div class="text-muted text-center" style="padding:20px"><%= t('common.loading_short', 'Memuat...') %></div></div>
-    <div class="mf"><button class="btn btn-g" onclick="closeModal('deviceModal')"><%= t('common.close', 'Tutup') %></button></div>
-  </div>
-</div>
-
-<!-- Ã¢â€â‚¬Ã¢â€â‚¬ MODAL EDIT SSID Ã¢â€â‚¬Ã¢â€â‚¬ -->
-<div class="mo" id="ssidModal">
-  <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-wifi"></i> <%= t('admin.dashboard.edit_ssid', 'Ubah SSID') %></span><button class="mc" onclick="closeModal('ssidModal')">&times;</button></div>
-    <div class="mbody">
-      <input type="hidden" id="edit-tag">
-      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_ssid', 'SSID Baru') %></label><input class="fc" id="new-ssid" placeholder="<%= t('admin.dashboard.new_ssid_placeholder', 'Nama WiFi baru') %>"></div>
-    </div>
-    <div class="mf">
-      <button class="btn btn-g" onclick="closeModal('ssidModal')"><%= t('common.cancel', 'Batal') %></button>
-      <button class="btn btn-p" id="btn-save-ssid">
-        <span class="btn-text"><i class="bi bi-check-lg"></i> <%= t('common.save', 'Simpan') %></span>
-        <span class="btn-loader" style="display:none"><i class="bi bi-arrow-clockwise spin"></i> <%= t('common.processing', 'Memproses...') %></span>
-      </button>
-    </div>
-  </div>
-</div>
-
-<!-- Ã¢â€â‚¬Ã¢â€â‚¬ MODAL EDIT PASSWORD Ã¢â€â‚¬Ã¢â€â‚¬ -->
-<div class="mo" id="passwordModal">
-  <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-key"></i> <%= t('admin.dashboard.edit_wifi_password', 'Ubah Password WiFi') %></span><button class="mc" onclick="closeModal('passwordModal')">&times;</button></div>
-    <div class="mbody">
-      <input type="hidden" id="edit-pass-tag">
-      <div class="fg"><label class="fl"><%= t('admin.dashboard.new_password', 'Password Baru') %></label><input class="fc" id="new-password" type="text" placeholder="<%= t('admin.dashboard.new_password_placeholder', 'Minimal 8 karakter') %>"></div>
-    </div>
-    <div class="mf">
-      <button class="btn btn-g" onclick="closeModal('passwordModal')"><%= t('common.cancel', 'Batal') %></button>
-      <button class="btn btn-s" id="btn-save-password">
-        <span class="btn-text"><i class="bi bi-check-lg"></i> <%= t('common.save', 'Simpan') %></span>
-        <span class="btn-loader" style="display:none"><i class="bi bi-arrow-clockwise spin"></i> <%= t('common.processing', 'Memproses...') %></span>
-      </button>
-    </div>
-  </div>
-</div>
-
-<style>
-@keyframes spin{to{transform:rotate(360deg)}}
-</style>
-
+<!-- ── MODAL DETAIL DEVICE ── -->
 <script>
-// Ã¢â€â‚¬Ã¢â€â‚¬ STATE Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-let devicesData = [];
-let donutChart = null;
+// ── STATE ──────────────────────────────────────────────────────
 let financeChart = null;
 const financeChartData = <%- JSON.stringify(dashboardChart || []) %>;
 const financeSelectedMonth = <%= Number(dashboardMonth || 1) %>;
-const I18N = {
-  pageDashboard: "<%= t('admin.nav.dashboard', 'Dashboard') %>",
-  pageMonitoring: "<%= t('admin.dashboard.monitoring_onu', 'Monitoring ONU') %>",
-  online: "<%= t('admin.dashboard.online', 'Online') %>",
-  offline: "<%= t('admin.dashboard.offline', 'Offline') %>",
-  allStatus: "<%= t('common.all_status', 'Semua Status') %>",
-  refresh: "<%= t('common.refresh', 'Refresh') %>",
-  devicesSuffix: " <%= t('admin.dashboard.devices_suffix', 'perangkat') %>",
-  loading: "<%= t('common.loading_short', 'Memuat...') %>",
-  loadingData: "<%= t('common.loading', 'Memuat data...') %>",
-  loadingOnu: "<%= t('admin.dashboard.loading_onu', 'Memuat data ONU...') %>",
-  loadingDevices: "<%= t('admin.dashboard.loading_devices', 'Memuat perangkat...') %>",
-  updatePrefix: "<%= t('admin.dashboard.update_prefix', 'Update:') %>",
-  allOnuOnline: "<%= t('admin.dashboard.all_onu_online', 'Semua ONU online!') %>",
-  never: "<%= t('admin.dashboard.never', 'Tidak pernah') %>",
-  secondsAgo: "<%= t('admin.dashboard.seconds_ago', 'detik lalu') %>",
-  minutesAgo: "<%= t('admin.dashboard.minutes_ago', 'menit lalu') %>",
-  hoursAgo: "<%= t('admin.dashboard.hours_ago', 'jam lalu') %>",
-  daysAgo: "<%= t('admin.dashboard.days_ago', 'hari lalu') %>",
-  rebootConfirmPrefix: "<%= t('admin.dashboard.reboot_confirm_prefix', 'Yakin reboot ONU:') %>",
-  rebootSent: "<%= t('admin.dashboard.reboot_sent', 'Reboot terkirim') %>",
-  failed: "<%= t('common.failed', 'Gagal') %>",
-  success: "<%= t('common.success', 'Berhasil') %>",
-  errorLoadData: "<%= t('admin.dashboard.load_failed', 'Gagal memuat data') %>",
-  noDevicesFound: "<%= t('admin.dashboard.no_devices_found', 'Tidak ada perangkat ditemukan') %>",
-  onuDevice: "<%= t('admin.dashboard.onu_device_fallback', 'ONU Device') %>",
-  noIp: "<%= t('admin.dashboard.no_ip', 'No IP') %>",
-  connectedSuffix: "<%= t('admin.dashboard.connected_suffix', 'dev tersambung') %>",
-  titleDetail: "<%= t('common.details', 'Detail') %>",
-  titleEditSsid: "<%= t('admin.dashboard.edit_ssid', 'Ubah SSID') %>",
-  titleEditPassword: "<%= t('admin.dashboard.edit_password', 'Ubah Password') %>",
-  titleReboot: "<%= t('admin.dashboard.reboot', 'Reboot') %>",
-  ssidRequired: "<%= t('admin.dashboard.ssid_required', 'SSID tidak boleh kosong') %>",
-  ssidSent: "<%= t('admin.dashboard.ssid_sent', 'Perubahan SSID telah dikirim ke perangkat.') %>",
-  ssidFailed: "<%= t('admin.dashboard.ssid_failed', 'Gagal mengubah SSID.') %>",
-  passwordMin: "<%= t('admin.dashboard.password_min', 'Password minimal 8 karakter') %>",
-  passwordSent: "<%= t('admin.dashboard.password_sent', 'Perubahan Password telah dikirim ke perangkat.') %>",
-  passwordFailed: "<%= t('admin.dashboard.password_failed', 'Gagal mengubah password.') %>",
-  connectionError: "<%= t('admin.dashboard.connection_error', 'Terjadi kesalahan koneksi.') %>",
-  connectedDevicesTitlePrefix: "<%= t('admin.dashboard.connected_devices', 'Perangkat Terhubung') %>",
-  noConnectedDevices: "<%= t('admin.dashboard.no_connected_devices', 'Tidak ada perangkat terhubung') %>",
-  detailLoadFailed: "<%= t('admin.dashboard.detail_load_failed', 'Gagal memuat detail') %>",
-  offlineBadge: "<%= t('admin.dashboard.offline', 'Offline') %>"
-};
+
 
 function updateAdminClock() {
   const dateEl = document.getElementById('admin-live-date');
@@ -7487,7 +7189,7 @@ function updateAdminClock() {
   });
 }
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ TABS Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
+// ── TABS ───────────────────────────────────────────────────────
 function closeMobileDashboardFilter() {
   const panel = document.getElementById('dash-mobile-filter-panel');
   const toggle = document.querySelector('.dash-mobile-filter-toggle');
@@ -7522,76 +7224,151 @@ window.addEventListener('resize', () => {
   if (window.innerWidth > 767) closeMobileDashboardFilter();
 });
 
-function showTab(tab) {
-  const isDash = tab === 'dashboard';
-  document.getElementById('dashboard-section').style.display = isDash ? 'block' : 'none';
-  document.getElementById('monitoring-section').style.display = isDash ? 'none' : 'block';
-  document.getElementById('tab-dash').classList.toggle('active', isDash);
-  document.getElementById('tab-mon').classList.toggle('active', !isDash);
-  document.getElementById('page-title').textContent = isDash ? I18N.pageDashboard : I18N.pageMonitoring;
-  if (!isDash) loadDevices();
-}
+// ── MODAL HELPERS ──────────────────────────────────────────────
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ MODAL HELPERS Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-function openModal(id) { document.getElementById(id).classList.add('show'); }
-function closeModal(id) { document.getElementById(id).classList.remove('show'); }
-document.querySelectorAll('.mo').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('show'); }));
-
-// Ã¢â€â‚¬Ã¢â€â‚¬ LOAD STATS Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-async function loadStats() {
-  try {
-    const res = await fetch('/admin/api/stats');
-    const d   = await res.json();
-    const total   = d.total   || 0;
-    const online  = d.online  || 0;
-    const offline = d.offline || 0;
-    const pct     = total > 0 ? Math.round(online / total * 100) : 0;
-
-    // Dashboard stats
-    const statTotal = document.getElementById('stat-total');
-    const statOnline = document.getElementById('stat-online');
-    const statOffline = document.getElementById('stat-offline');
-    const statWarning = document.getElementById('stat-warning');
-    if (statTotal) statTotal.textContent = total;
-    if (statOnline) statOnline.textContent = online;
-    if (statOffline) statOffline.textContent = offline;
-    if (statWarning) statWarning.textContent = d.warning || 0;
-
-    // Monitoring mini stats
-    const mTotal = document.getElementById('m-total');
-    const mOnline = document.getElementById('m-online');
-    const mOffline = document.getElementById('m-offline');
-    const mPct = document.getElementById('m-pct');
-    if (mTotal) mTotal.textContent = total;
-    if (mOnline) mOnline.textContent = online;
-    if (mOffline) mOffline.textContent = offline;
-    if (mPct) mPct.textContent = pct + '%';
-
-    // Donut
-    const donutPct = document.getElementById('donut-pct');
-    const legOnline = document.getElementById('leg-online');
-    const legOffline = document.getElementById('leg-offline');
-    const lastUpdate = document.getElementById('last-update-time');
-    const kpiOnuValue = document.getElementById('kpi-onu-value');
-    const kpiOnuSub = document.getElementById('kpi-onu-sub');
-    const kpiOnuFoot = document.getElementById('kpi-onu-foot');
-    const attentionOffline = document.querySelectorAll('.attention-offline-onu');
-    const attentionOfflineCopy = document.querySelectorAll('.attention-offline-copy');
-    if (donutPct) donutPct.textContent = pct + '%';
-    if (legOnline) legOnline.textContent = online;
-    if (legOffline) legOffline.textContent = offline;
-    if (lastUpdate) lastUpdate.textContent = 'Update: ' + new Date().toLocaleTimeString('id-ID');
-    if (kpiOnuValue) kpiOnuValue.textContent = online + ' / ' + total;
-    if (kpiOnuSub) kpiOnuSub.innerHTML = '<i class="bi bi-arrow-up-short"></i> ' + pct + '% online';
-    if (kpiOnuFoot) kpiOnuFoot.textContent = online + ' / ' + total;
-    attentionOffline.forEach((node) => { node.textContent = offline; });
-    attentionOfflineCopy.forEach((node) => { node.textContent = offline > 0 ? 'perlu cek jaringan' : 'semua ONU online'; });
-
-    updateDonut(online, offline);
-  } catch(e) { console.error('Stats error:', e); }
-}
-
+// ── LOAD STATS ─────────────────────────────────────────────────
 function initInvoiceStatusChart() { return; }
+
+let dashboardOperationsPromise = null;
+let dashboardOperationsLoaded = false;
+
+function dashboardNode(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function dashboardEmpty(container, text) {
+  container.replaceChildren(dashboardNode('div', 'dash-empty', text));
+}
+
+function dashboardMeta(label, value) {
+  const box = dashboardNode('div', 'dash-ticket-meta-box');
+  box.append(dashboardNode('label', '', label), dashboardNode('strong', '', value || '-'));
+  return box;
+}
+
+function dashboardTicketItem(primary, secondary, statusText, statusTone, subject, metaItems, href) {
+  const item = dashboardNode(href ? 'a' : 'div', 'dash-ticket-item');
+  if (href) {
+    item.href = href;
+    item.style.textDecoration = 'none';
+  }
+  const top = dashboardNode('div', 'dash-ticket-item-top');
+  const code = dashboardNode('div', 'dash-ticket-code');
+  code.append(dashboardNode('strong', '', primary || '-'), dashboardNode('small', '', secondary || '-'));
+  const status = dashboardNode('div', 'dash-ticket-item-status');
+  status.append(dashboardNode('span', `dash-status-pill ${statusTone || 'amber'}`, statusText || '-'));
+  top.append(code, status);
+  item.append(top);
+  if (subject) item.append(dashboardNode('div', 'dash-ticket-subject', subject));
+  const meta = dashboardNode('div', 'dash-ticket-item-meta');
+  (metaItems || []).forEach((entry) => meta.append(dashboardMeta(entry[0], entry[1])));
+  item.append(meta);
+  return item;
+}
+
+function renderDashboardOperations(data) {
+  const outageContainer = document.getElementById('dashboard-outage-list');
+  const ticketContainer = document.getElementById('dashboard-ticket-list');
+  const taskContainer = document.getElementById('dashboard-tech-task-list');
+
+  const outages = Array.isArray(data.openOutages) ? data.openOutages : [];
+  if (outageContainer) {
+    if (!outages.length) dashboardEmpty(outageContainer, 'Belum ada gangguan massal aktif yang terdeteksi.');
+    else {
+      outageContainer.replaceChildren(...outages.map((outage) => dashboardTicketItem(
+        outage.zoneLabel || outage.zoneKey || 'Area tidak diketahui',
+        outage.routerKey || 'default',
+        `${Number(outage.offlineCount || 0)} pelanggan`,
+        'danger',
+        `Gangguan stabil ${Number(outage.offlinePercent || 0).toFixed(1)}% dari baseline aktif.`,
+        [
+          ['Sejak', outage.detectedAt ? new Date(outage.detectedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-'],
+          ['Baseline', `${Number(outage.offlineCount || 0)} / ${Number(outage.baselineCount || 0)} pelanggan aktif`]
+        ]
+      )));
+    }
+  }
+
+  const tickets = Array.isArray(data.recentActiveTickets) ? data.recentActiveTickets : [];
+  if (ticketContainer) {
+    if (!tickets.length) dashboardEmpty(ticketContainer, 'Belum ada tiket aktif saat ini.');
+    else {
+      ticketContainer.replaceChildren(...tickets.map((ticket) => {
+        const status = String(ticket.status || '').toLowerCase();
+        const label = status === 'open' ? 'Investigasi' : (status === 'in_progress' ? 'Dalam Proses' : 'Ditugaskan');
+        const tone = status === 'open' ? 'primary' : 'amber';
+        return dashboardTicketItem(
+          `TK-${String(ticket.id || '').padStart(4, '0')}`,
+          ticket.customer_name || '-',
+          label,
+          tone,
+          ticket.subject || 'Gangguan',
+          [
+            ['Lokasi', ticket.customer_address || ticket.customer_name || '-'],
+            ['Petugas', ticket.technician_name || 'Belum ditugaskan']
+          ],
+          `/admin/tickets/${encodeURIComponent(ticket.id || '')}`
+        );
+      }));
+    }
+  }
+
+  const tasks = Array.isArray(data.activeTechTasks) ? data.activeTechTasks : [];
+  if (taskContainer) {
+    if (!tasks.length) dashboardEmpty(taskContainer, 'Tidak ada tugas teknisi aktif.');
+    else {
+      taskContainer.replaceChildren(...tasks.map((task) => {
+        const status = String(task.status || '').toLowerCase();
+        return dashboardTicketItem(
+          task.title || task.customer_name || 'Tugas Teknisi',
+          task.customer_name || task.linked_customer_name || task.customer_phone || '-',
+          status === 'in_progress' ? 'Proses' : (status === 'en_route' ? 'Menuju Lokasi' : 'Ditugaskan'),
+          status === 'in_progress' ? 'primary' : 'amber',
+          '',
+          [
+            ['Teknisi', task.technician_name || '-'],
+            ['Jadwal', task.due_date || task.scheduled_date || '-']
+          ],
+          '/admin/technician-tasks'
+        );
+      }));
+    }
+  }
+}
+
+async function loadDashboardOperations() {
+  if (dashboardOperationsLoaded) return;
+  if (dashboardOperationsPromise) return dashboardOperationsPromise;
+  ['dashboard-outage-list', 'dashboard-ticket-list', 'dashboard-tech-task-list'].forEach((id) => {
+    const container = document.getElementById(id);
+    if (container) dashboardEmpty(container, 'Memuat data operasional...');
+  });
+  dashboardOperationsPromise = fetch('/admin/api/dashboard/operations', {
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin'
+  })
+    .then((response) => {
+      if (!response.ok) throw new Error('Data operasional gagal dimuat.');
+      return response.json();
+    })
+    .then((data) => {
+      if (!data || data.success !== true) throw new Error(data?.error || 'Data operasional gagal dimuat.');
+      renderDashboardOperations(data);
+      dashboardOperationsLoaded = true;
+    })
+    .catch((error) => {
+      ['dashboard-outage-list', 'dashboard-ticket-list', 'dashboard-tech-task-list'].forEach((id) => {
+        const container = document.getElementById(id);
+        if (container) dashboardEmpty(container, `${error.message} Buka ulang tab untuk mencoba lagi.`);
+      });
+      throw error;
+    })
+    .finally(() => { dashboardOperationsPromise = null; });
+  return dashboardOperationsPromise;
+}
 
 function showDashboardCategory(category) {
   const tabs = document.querySelectorAll('[data-dashboard-tab]');
@@ -7606,6 +7383,9 @@ function showDashboardCategory(category) {
   panels.forEach((panel) => {
     panel.classList.toggle('is-active', panel.getAttribute('data-dashboard-panel') === activeCategory);
   });
+  if (activeCategory === 'gangguan' || activeCategory === 'tugas') {
+    loadDashboardOperations().catch(() => {});
+  }
 }
 
 document.addEventListener('click', (event) => {
@@ -7615,28 +7395,7 @@ document.addEventListener('click', (event) => {
   showDashboardCategory(tab.getAttribute('data-dashboard-tab'));
 });
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ DONUT CHART Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-function updateDonut(online, offline) {
-  const ctx = document.getElementById('donutChart');
-  if (donutChart) { donutChart.data.datasets[0].data = [online, offline]; donutChart.update(); return; }
-  donutChart = new Chart(ctx, {
-    type: 'doughnut',
-    data: {
-      datasets: [{
-        data: [online, offline],
-        backgroundColor: ['#3fb950', '#f85149'],
-        borderWidth: 0,
-        hoverOffset: 4
-      }]
-    },
-    options: {
-      cutout: '72%',
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ctx.label + ': ' + ctx.raw } } },
-      animation: { animateRotate: true, duration: 600 }
-    }
-  });
-}
-
+// ── DONUT CHART ────────────────────────────────────────────────
 function initFinanceChart() {
   const canvas = document.getElementById('financeChart');
   if (!canvas || typeof Chart === 'undefined') return;
@@ -7734,322 +7493,15 @@ function initFinanceChart() {
   });
 }
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ LOAD DEVICES Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-async function loadDevices() {
-  const tbody   = document.getElementById('devices-tbody');
-  const loading = document.getElementById('loading-devices');
-  loading.style.display = 'block';
-  tbody.replaceChildren();
-
-  try {
-    const search = document.getElementById('search-device')?.value || '';
-    const status = document.getElementById('filter-status')?.value || 'all';
-    let url = '/admin/api/devices?limit=200';
-    if (search) url += '&search=' + encodeURIComponent(search);
-    if (status && status !== 'all') url += '&status=' + status;
-
-    const res = await fetch(url);
-    const data = await res.json();
-    devicesData = data.devices || [];
-
-    document.getElementById('device-count').textContent = devicesData.length + I18N.devicesSuffix;
-
-    if (devicesData.length === 0) {
-      tbody.insertAdjacentHTML('beforeend', '<tr><td colspan="6" class="text-center text-muted" style="padding:32px">' + I18N.noDevicesFound + '</td></tr>');
-    } else {
-      tbody.insertAdjacentHTML('beforeend', devicesData.map((d, i) => {
-        const isOn = d.status === 'online';
-        const tagStr = escapeHtml(Array.isArray(d.tags) ? d.tags.join(', ') : '-') || '-';
-        const lastInformStr = d.lastInform ? escapeHtml(new Date(d.lastInform).toLocaleString('id-ID', {day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})) : '-';
-        const model = escapeHtml(d.model !== '-' ? d.model : I18N.onuDevice);
-        const serialNumber = escapeHtml(d.serialNumber || '-');
-        const softwareVersion = escapeHtml(d.softwareVersion || '-');
-        const pppoeIP = escapeHtml(d.pppoeIP !== '-' ? d.pppoeIP : I18N.noIp);
-        const pppoeUsername = escapeHtml(d.pppoeUsername && d.pppoeUsername !== 'N/A' ? d.pppoeUsername : '-');
-        const ssid = escapeHtml(d.ssid || '-');
-        const userConnected = escapeHtml(d.userConnected ?? '-');
-        const rxPower = escapeHtml(d.rxPower || '-');
-        const uptime = escapeHtml(d.uptime || '-');
-        const primaryTag = escapeJsString((Array.isArray(d.tags) && d.tags[0]) ? d.tags[0] : d.id || '');
-        const currentSsid = escapeJsString(d.ssid || '');
-        return `<tr>
-          <td class="text-muted">${i + 1}</td>
-          <td>
-            <span class="badge bm">${tagStr}</span>
-            <div style="font-size:11px;color:var(--muted);margin-top:4px" title="Last Inform"><i class="bi bi-clock"></i> ${lastInformStr}</div>
-          </td>
-          <td>
-            <div class="fw6" style="font-size:13px">${model}</div>
-            <div style="font-size:11px;color:var(--muted)">SN: <code style="color:var(--info);background:transparent;padding:0">${serialNumber}</code></div>
-            <div style="font-size:11px;color:var(--muted)">SW: ${softwareVersion}</div>
-          </td>
-          <td>
-            <div style="font-size:12px;margin-bottom:2px" title="IP Address"><i class="bi bi-globe" style="color:var(--primary)"></i> ${pppoeIP}</div>
-            <div style="font-size:12px;margin-bottom:2px" title="PPPoE Username"><i class="bi bi-person-badge" style="color:var(--warning)"></i> ${pppoeUsername}</div>
-            <div style="font-size:12px;margin-bottom:2px" title="SSID"><i class="bi bi-wifi" style="color:var(--success)"></i> ${ssid}</div>
-            <div style="font-size:11px;color:var(--muted)"><i class="bi bi-people"></i> ${userConnected} ${I18N.connectedSuffix}</div>
-          </td>
-          <td>
-            <div><span class="badge ${isOn ? 'ds-on' : 'ds-off'}"><span class="dot ${isOn ? 'dot-on' : 'dot-off'}"></span>${isOn ? I18N.online : I18N.offline}</span></div>
-            <div style="font-size:11px;color:var(--muted);margin-top:4px" title="RX Power"><i class="bi bi-activity"></i> ${rxPower}</div>
-            <div style="font-size:11px;color:var(--muted)" title="Uptime"><i class="bi bi-clock-history"></i> ${uptime}</div>
-          </td>
-          <td>
-            <button class="btn btn-g btn-icon btn-sm" title="${I18N.titleDetail}" onclick="showDetail('${primaryTag}')"><i class="bi bi-eye"></i></button>
-            <button class="btn btn-p btn-icon btn-sm" title="${I18N.titleEditSsid}" onclick="editSsid('${primaryTag}', '${currentSsid}')"><i class="bi bi-wifi"></i></button>
-            <button class="btn btn-g btn-icon btn-sm" title="${I18N.titleEditPassword}" onclick="editPassword('${primaryTag}')"><i class="bi bi-key"></i></button>
-            <button class="btn btn-d btn-icon btn-sm" title="${I18N.titleReboot}" onclick="rebootDevice('${primaryTag}')"><i class="bi bi-power"></i></button>
-          </td>
-        </tr>`;
-      }).join(''));
-    }
-
-    // Update offline list on dashboard
-    renderOfflineList(devicesData.filter(d => d.status === 'offline'));
-
-  } catch(e) {
-    tbody.replaceChildren();
-    tbody.insertAdjacentHTML('beforeend', '<tr><td colspan="6" class="text-center" style="padding:32px;color:var(--danger)"><i class="bi bi-exclamation-circle"></i> ' + I18N.errorLoadData + '</td></tr>');
-  } finally {
-    loading.style.display = 'none';
-  }
-}
-
-// Ã¢â€â‚¬Ã¢â€â‚¬ OFFLINE LIST (dashboard) Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-function renderOfflineList(offlineDevices) {
-  const el = document.getElementById('offline-list');
-  if (!el) return;
-  if (offlineDevices.length === 0) {
-    el.replaceChildren();
-    el.insertAdjacentHTML('beforeend', '<div class="dash-empty" style="padding:24px;color:var(--success)"><i class="bi bi-check-circle-fill"></i> ' + I18N.allOnuOnline + '</div>');
-    return;
-  }
-  el.replaceChildren();
-  el.insertAdjacentHTML('beforeend', offlineDevices.map(d => {
-    const ago = d.lastInform ? timeSince(new Date(d.lastInform)) : I18N.never;
-    const tagLabel = Array.isArray(d.tags) && d.tags.length ? d.tags.join(', ') : '-';
-    const networkLabel = d.pppoeIP && d.pppoeIP !== '-' ? d.pppoeIP : (d.ssid || '-');
-    const customerLabel = d.pppoeUsername && d.pppoeUsername !== 'N/A' ? d.pppoeUsername : (d.serialNumber || '-');
-    const signalLabel = d.rxPower && d.rxPower !== '-' ? d.rxPower : (d.model || 'ONU');
-    return `<div class="dash-offline-item">
-      <div class="dash-offline-device">
-        <strong>${tagLabel}</strong>
-        <small>${networkLabel}</small>
-        <small>${customerLabel}</small>
-      </div>
-      <div class="dash-offline-meta">
-        <span class="dash-offline-badge">${I18N.offlineBadge}</span>
-        <div class="dash-offline-signal">${signalLabel}</div>
-        <div class="dash-offline-ago">${ago}</div>
-      </div>
-    </div>`;
-  }).join(''));
-}
-
-function timeSince(date) {
-  const sec = Math.floor((Date.now() - date) / 1000);
-  if (sec < 60) return sec + ' ' + I18N.secondsAgo;
-  if (sec < 3600) return Math.floor(sec/60) + ' ' + I18N.minutesAgo;
-  if (sec < 86400) return Math.floor(sec/3600) + ' ' + I18N.hoursAgo;
-  return Math.floor(sec/86400) + ' ' + I18N.daysAgo;
-}
-
-// Ã¢â€â‚¬Ã¢â€â‚¬ DEVICE ACTIONS Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-async function showDetail(tag) {
-  openModal('deviceModal');
-  const detailEl = document.getElementById('device-detail');
-  detailEl.replaceChildren();
-  detailEl.insertAdjacentHTML('beforeend', '<div class="text-muted text-center" style="padding:20px">' + I18N.loading + '</div>');
-  try {
-    const res = await fetch('/admin/api/device/' + encodeURIComponent(tag));
-    const d   = await res.json();
-    const isOn = d.status === 'Online';
-    detailEl.replaceChildren();
-    const connectedUsersRows = Array.isArray(d.connectedUsers)
-      ? d.connectedUsers.map((u) => {
-          const hostname = escapeHtml(u.hostname || '-');
-          const ip = escapeHtml(u.ip || '-');
-          const mac = escapeHtml(u.mac || '-');
-          const iface = escapeHtml(u.iface || '-');
-          const status = escapeHtml(u.status || '-');
-          return `<tr><td>${hostname}</td><td>${ip}</td><td style="font-size:11px">${mac}</td><td>${iface}</td><td><span class="badge ${u.status==='Online'?'bs':'bm'}">${status}</span></td></tr>`;
-        }).join('')
-      : '';
-    detailEl.insertAdjacentHTML('beforeend', `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
-        <div>
-          <table style="width:100%;border-collapse:collapse;font-size:13px">
-            ${row("<%= t('admin.dashboard.detail.tag', 'Tag') %>", escapeHtml(d.phone || '-'))}${row("<%= t('admin.dashboard.detail.status', 'Status') %>", `<span class="badge ${isOn?'bs':'bd'}">${escapeHtml(d.status || '-')}</span>`, true)}
-            ${row("<%= t('admin.dashboard.detail.ssid', 'SSID') %>", escapeHtml(d.ssid || '-'))}${row("<%= t('admin.dashboard.detail.serial', 'Serial') %>", `<code style="color:var(--info)">${escapeHtml(d.serialNumber || '-')}</code>`, true)}
-            ${row("<%= t('admin.dashboard.detail.model', 'Model') %>", escapeHtml(d.model || '-'))}${row("<%= t('admin.dashboard.detail.software', 'SW Version') %>", escapeHtml(d.softwareVersion || '-'))}
-          </table>
-        </div>
-        <div>
-          <table style="width:100%;border-collapse:collapse;font-size:13px">
-            ${row("<%= t('admin.dashboard.detail.pppoe_user', 'PPPoE User') %>", escapeHtml(d.pppoeUsername || '-'))}${row("<%= t('admin.dashboard.detail.ip', 'IP') %>", escapeHtml(d.pppoeIP || '-'))}
-            ${row("<%= t('admin.dashboard.detail.rx_power', 'RX Power') %>", escapeHtml(d.rxPower || '-'))}${row("<%= t('admin.dashboard.detail.uptime', 'Uptime') %>", escapeHtml(d.uptime || '-'))}
-            ${row("<%= t('admin.dashboard.detail.last_inform', 'Last Inform') %>", escapeHtml(d.lastInform || '-'))}${row("<%= t('admin.dashboard.detail.user_conn', 'User Conn.') %>", escapeHtml(d.totalAssociations || '-'))}
-          </table>
-        </div>
-      </div>
-      ${d.connectedUsers && d.connectedUsers.length > 0 ? `
-      <div style="margin-top:16px">
-        <h6 style="font-size:13px;font-weight:600;margin-bottom:10px"><i class="bi bi-devices"></i> ${I18N.connectedDevicesTitlePrefix} (${d.connectedUsers.length})</h6>
-        <div class="tbl-wrap"><table class="dtbl">
-          <thead><tr><th>Hostname</th><th>IP</th><th>MAC</th><th>Interface</th><th><%= t('admin.dashboard.detail.status', 'Status') %></th></tr></thead>
-          <tbody>${connectedUsersRows}</tbody>
-        </table></div>
-      </div>` : '<p class="text-muted" style="margin-top:12px;font-size:13px"><i class="bi bi-info-circle"></i> ' + I18N.noConnectedDevices + '</p>'}
-    `);
-  } catch(e) { detailEl.replaceChildren(); detailEl.insertAdjacentHTML('beforeend', '<p class="text-muted text-center" style="padding:20px">' + I18N.detailLoadFailed + '</p>'); }
-}
-function escapeHtml(value){
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  }[char]));
-}
-function escapeJsString(value){
-  return String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-}
-function row(k, v, isHtml = false){
-  const safeValue = isHtml ? (v || '-') : escapeHtml(v || '-');
-  return `<tr><td style="padding:6px 0;color:var(--muted);font-size:12px">${k}</td><td style="padding:6px 0;font-weight:500">${safeValue}</td></tr>`;
-}
-
-function editSsid(tag, currentSsid) { document.getElementById('edit-tag').value = tag; document.getElementById('new-ssid').value = (currentSsid && currentSsid !== '-') ? currentSsid : ''; openModal('ssidModal'); }
-function editPassword(tag) { document.getElementById('edit-pass-tag').value = tag; document.getElementById('new-password').value = ''; openModal('passwordModal'); }
-
-async function rebootDevice(tag) {
-  if (!confirm(I18N.rebootConfirmPrefix + ' ' + tag + '?')) return;
-  try {
-    const res  = await fetch('/admin/api/device/' + encodeURIComponent(tag) + '/reboot', { method: 'POST' });
-    const data = await res.json();
-    showToast(data.message || (data.ok ? I18N.rebootSent : I18N.failed), data.ok ? 's' : 'd');
-  } catch(e) { showToast('Error: ' + e.message, 'd'); }
-}
-
-document.getElementById('btn-save-ssid').addEventListener('click', async function() {
-  const btn = this;
-  const txt = btn.querySelector('.btn-text');
-  const ldr = btn.querySelector('.btn-loader');
-  const tag  = document.getElementById('edit-tag').value;
-  const ssid = document.getElementById('new-ssid').value.trim();
-  
-  if (!ssid) return showToast(I18N.ssidRequired, 'd');
-  
-  btn.disabled = true;
-  txt.style.display = 'none';
-  ldr.style.display = 'inline-block';
-
-  try {
-    const res  = await fetch('/admin/api/device/' + encodeURIComponent(tag) + '/ssid', { 
-      method:'POST', 
-      headers:{'Content-Type':'application/json'}, 
-      body: JSON.stringify({ ssid }) 
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(I18N.ssidSent, 's');
-      closeModal('ssidModal');
-      setTimeout(loadDevices, 2000);
-    } else {
-      showToast(data.message || I18N.ssidFailed, 'd');
-    }
-  } catch(e) {
-    showToast(I18N.connectionError, 'd');
-  } finally {
-    btn.disabled = false;
-    txt.style.display = 'inline-block';
-    ldr.style.display = 'none';
-  }
-});
-
-document.getElementById('btn-save-password').addEventListener('click', async function() {
-  const btn = this;
-  const txt = btn.querySelector('.btn-text');
-  const ldr = btn.querySelector('.btn-loader');
-  const tag  = document.getElementById('edit-pass-tag').value;
-  const pass = document.getElementById('new-password').value;
-  
-  if (!pass || pass.length < 8) return showToast(I18N.passwordMin, 'd');
-  
-  btn.disabled = true;
-  txt.style.display = 'none';
-  ldr.style.display = 'inline-block';
-
-  try {
-    const res  = await fetch('/admin/api/device/' + encodeURIComponent(tag) + '/password', { 
-      method:'POST', 
-      headers:{'Content-Type':'application/json'}, 
-      body: JSON.stringify({ password: pass }) 
-    });
-    const data = await res.json();
-    if (data.success) {
-      showToast(I18N.passwordSent, 's');
-      closeModal('passwordModal');
-    } else {
-      showToast(data.message || I18N.passwordFailed, 'd');
-    }
-  } catch(e) {
-    showToast(I18N.connectionError, 'd');
-  } finally {
-    btn.disabled = false;
-    txt.style.display = 'inline-block';
-    ldr.style.display = 'none';
-  }
-});
-
-// Ã¢â€â‚¬Ã¢â€â‚¬ SEARCH DEBOUNCE Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-const searchEl = document.getElementById('search-device');
-if (searchEl) {
-  let st;
-  searchEl.addEventListener('input', () => { clearTimeout(st); st = setTimeout(loadDevices, 400); });
-}
-
-// Ã¢â€â‚¬Ã¢â€â‚¬ TOAST NOTIFICATION Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-function showToast(msg, type = 's') {
-  const old = document.querySelector('.toast-notif');
-  if (old) old.remove();
-  
-  const t = document.createElement('div');
-  t.className = 'toast-notif';
-  t.style.cssText = `position:fixed;bottom:32px;right:32px;z-index:10000;background:var(--bg2);border-left:5px solid var(--${type==='s'?'success':'danger'});border-radius:8px;padding:16px 24px;font-size:14px;display:flex;align-items:center;gap:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);animation:slideInRight .3s ease;color:var(--text);min-width:300px`;
-  
-  const icon = type === 's' ? 'check-circle-fill' : 'exclamation-circle-fill';
-  const color = type === 's' ? 'var(--success)' : 'var(--danger)';
-  
-  t.insertAdjacentHTML('beforeend', `
-    <i class="bi bi-${icon}" style="font-size:20px;color:${color}"></i>
-    <div style="flex:1">
-      <div style="font-weight:600;margin-bottom:2px">${type === 's' ? I18N.success : I18N.failed}</div>
-      <div style="color:var(--muted);font-size:13px">${msg}</div>
-    </div>
-    <button onclick="this.parentElement.remove()" style="background:none;border:none;color:var(--muted);cursor:pointer;padding:4px"><i class="bi bi-x-lg"></i></button>
-  `);
-  document.body.appendChild(t);
-  setTimeout(() => { if(t.parentElement) t.style.animation = 'slideOutRight .3s ease forwards'; setTimeout(() => t.remove(), 300); }, 5000);
-}
-
-// Ã¢â€â‚¬Ã¢â€â‚¬ REFRESH ALL Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-function refreshAll() {
-  loadStats();
-  loadDevices();
-}
-
-loadStats();
-loadDevices();
+// ── LOAD DEVICES ───────────────────────────────────────────────
+// ── OFFLINE LIST (dashboard) ───────────────────────────────────
+// ── DEVICE ACTIONS ─────────────────────────────────────────────
 initFinanceChart();
 showDashboardCategory('penagihan');
 updateAdminClock();
 setInterval(updateAdminClock, 30000);
-// setInterval(refreshAll, 30000); // Dihilangkan sesuai permintaan user
 
-// Ã¢â€â‚¬Ã¢â€â‚¬ CHECK IF SHOULD GO TO MONITORING TAB (from sidebar link) Ã¢â€â‚¬Ã¢â€â‚¬
-if (window.location.hash === '#monitoring') showTab('monitoring');
+// ── CHECK IF SHOULD GO TO MONITORING TAB (from sidebar link) ──
 </script>
 </body>
 </html>

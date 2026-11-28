@@ -306,6 +306,40 @@ async function notifyTicketMessage({ ticketId, messageId, baseUrl = '' } = {}) {
   return { ok: true, telegramMessageId: sent?.message_id || null };
 }
 
+async function notifyPaymentVerification({ verification, baseUrl = '' } = {}) {
+  const target = getTicketTelegramTarget();
+  if (!target || !verification) return { skipped: true, reason: 'telegram-target-empty' };
+  const root = String(baseUrl || getSetting('app_url', '') || getSetting('public_base_url', '') || '').replace(/\/+$/g, '');
+  const adminUrl = `${root}/admin/billing?verification=${encodeURIComponent(String(verification.id || ''))}#payment-verifications`;
+  const invoiceLabel = Array.isArray(verification.invoiceIds) && verification.invoiceIds.length
+    ? verification.invoiceIds.map((id) => `INV-${id}`).join(', ')
+    : '-';
+  const text = [
+    '<b>VERIFIKASI TRANSFER PELANGGAN</b>',
+    '',
+    `<b>Pelanggan:</b> ${escapeHtml(verification.customer_name || '-')}`,
+    `<b>HP:</b> ${escapeHtml(verification.customer_phone || '-')}`,
+    `<b>Invoice:</b> ${escapeHtml(invoiceLabel)}`,
+    `<b>Nominal:</b> Rp ${Number(verification.exact_amount || 0).toLocaleString('id-ID')}`,
+    `<b>Catatan:</b> ${escapeHtml(verification.request_note || '-')}`,
+    '',
+    'Periksa mutasi rekening sebelum menyetujui pembayaran.'
+  ].join('\n');
+  const options = {
+    parse_mode: 'HTML',
+    reply_markup: {
+      inline_keyboard: [[{ text: 'Lihat Tagihan', url: adminUrl }]]
+    }
+  };
+  try {
+    if (bot) return { ok: true, message: await bot.sendMessage(target, text, options) };
+    return { ok: true, message: await sendTelegramMessageDirect(target, text, options) };
+  } catch (error) {
+    logger.warn(`[Telegram] Notifikasi verifikasi transfer gagal: ${error.message || error}`);
+    return { ok: false, error: error.message || String(error) };
+  }
+}
+
 function initTelegram() {
   const enabled = getSetting('telegram_enabled', false);
   const token = getSetting('telegram_bot_token', '');
@@ -908,4 +942,4 @@ function initTelegram() {
 }
 
 // Export for manual re-init from settings
-module.exports = { initTelegram, notifyTicketMessage };
+module.exports = { initTelegram, notifyTicketMessage, notifyPaymentVerification, sendSecurityAlert: (target,text) => sendTelegramMessageDirect(target,text) };

@@ -1,0 +1,320 @@
+<style>
+/* Shared compact checkout for the customer portal and its Android WebView. */
+body[data-checkout]{--bg:#f5f7fb;--surface:#fff;--text:#172b4d;--muted:#66758c;--line:#e1e7f0;--brand:#2563eb;--brand-soft:#eff5ff;--panel-bg:#fff;--panel-border:#e1e7f0;--table-border:#e1e7f0;--shadow:none;color:var(--text);background:var(--bg);font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;line-height:1.55;letter-spacing:0}
+body[data-checkout] *,body[data-checkout] *:before,body[data-checkout] *:after{box-sizing:border-box}
+body[data-checkout] button,body[data-checkout] input,body[data-checkout] a{touch-action:manipulation}
+body[data-checkout] button,body[data-checkout] input{font:inherit}
+body[data-checkout] [hidden]{display:none!important}
+body[data-checkout] :focus-visible{outline:3px solid #93b4ff;outline-offset:3px}
+body[data-checkout] a{color:#2563eb}
+body[data-checkout] .isp-brand-lockup{box-shadow:none;border:0;background:transparent;padding:0;margin-top:8px}
+body[data-checkout] .isp-brand-lockup__copy small{font-size:9px;letter-spacing:0;text-transform:none}
+body[data-checkout] .isp-brand-lockup__copy strong{font-size:10px}
+body[data-checkout] .checkout-help{margin:16px 0 0;padding:14px;border-radius:10px;background:#f4f7fc;color:#172b4d;font-size:12px}
+body[data-checkout] .checkout-help h3{font-size:13px;font-weight:650;margin:0 0 10px;line-height:1.5}
+body[data-checkout] .checkout-help ol{margin:0;padding:0;list-style:none;counter-reset:checkout-step;display:grid;gap:9px}
+body[data-checkout] .checkout-help li{counter-increment:checkout-step;display:flex;gap:9px;align-items:flex-start}
+body[data-checkout] .checkout-help li:before{content:counter(checkout-step);display:grid;place-items:center;flex:0 0 21px;height:21px;font-size:11px;color:#fff;background:#2563eb;border-radius:50%}
+body[data-checkout] .checkout-hours{margin:12px 0 0;padding:11px 12px;border:1px solid #f4dfb1;border-radius:9px;background:#fff9ec;color:#805714;font-size:12px;line-height:1.6}
+body[data-checkout] .checkout-hours strong{display:block;font-size:12px;font-weight:650}
+body[data-checkout] .checkout-faq{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:12px}
+body[data-checkout] .checkout-faq summary{cursor:pointer;min-height:24px;font-weight:650}
+body[data-checkout] .checkout-faq p{margin:9px 0 0;color:var(--muted)}
+/* Method selection */
+body[data-checkout="methods"]{padding-bottom:100px}
+body[data-checkout="methods"] .payment-topbar{background:#fff;backdrop-filter:none}
+body[data-checkout="methods"] .payment-topbar-inner{max-width:740px;min-height:60px;padding:0 16px;grid-template-columns:36px 1fr 36px}
+body[data-checkout="methods"] .payment-topbar-title{text-align:left}
+body[data-checkout="methods"] .payment-topbar-title strong{font-size:14px;font-weight:650}
+body[data-checkout="methods"] .topbar-icon{border:0;width:36px;height:44px;background:transparent;color:var(--text)}
+body[data-checkout="methods"] .payment-shell{width:min(700px,calc(100% - 32px));margin:20px auto}
+body[data-checkout="methods"] .payment-summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:18px;box-shadow:none;color:var(--text)}
+body[data-checkout="methods"] .payment-summary-label{font-size:12px;color:var(--muted);font-weight:500;letter-spacing:0;text-transform:none}
+body[data-checkout="methods"] .payment-summary-amount{font-size:26px;font-weight:700;line-height:1.3;margin:5px 0}
+body[data-checkout="methods"] .payment-summary-meta{font-size:12px;color:var(--muted);font-weight:400}
+body[data-checkout="methods"] .payment-summary-badge{font-size:11px;background:#f4f7fb;border:0;color:var(--muted);padding:6px 8px;align-self:flex-start}
+body[data-checkout="methods"] .payment-panel{border:0;background:transparent;border-radius:0;box-shadow:none;overflow:visible}
+body[data-checkout="methods"] .payment-panel-head{padding:0;border:0;margin-bottom:16px}
+body[data-checkout="methods"] .payment-panel-head h1{font-size:18px;font-weight:650;letter-spacing:-.25px;margin:0 0 4px}
+body[data-checkout="methods"] .payment-panel-head p{font-size:12px;margin:0;color:var(--muted)}
+body[data-checkout="methods"] .method-groups{padding:0;gap:16px;display:grid}
+body[data-checkout="methods"] .method-group-title{font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;margin:0 0 8px;color:var(--muted)}
+body[data-checkout="methods"] .method-grid{display:grid;grid-template-columns:1fr;gap:8px}
+body[data-checkout="methods"] .method-card{min-height:70px;padding:12px;gap:12px;border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:none;transform:none}
+body[data-checkout="methods"] .method-icon{width:36px;min-width:36px;height:36px;border:0;border-radius:8px;background:#f4f7fb;font-size:19px;color:#334d70}
+body[data-checkout="methods"] .method-icon img{max-width:30px;max-height:26px;object-fit:contain}
+body[data-checkout="methods"] .method-copy strong{font-size:13px;line-height:1.4;font-weight:650}
+body[data-checkout="methods"] .method-copy>span{font-size:11px;font-weight:400;line-height:1.5;margin-top:3px}
+body[data-checkout="methods"] .method-check{width:19px;min-width:19px;height:19px;border-radius:50%;border:1px solid #a5b0c3;background:#fff;font-size:11px}
+body[data-checkout="methods"] .method-option:checked+.method-card{background:#fff;border-color:#2563eb;box-shadow:0 0 0 1px #2563eb}
+body[data-checkout="methods"] .method-option:checked+.method-card .method-check{background:#2563eb;color:#fff;border-color:#2563eb}
+body[data-checkout="methods"] .payment-footer{background:#fff;border-top:1px solid var(--line);box-shadow:none;padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+body[data-checkout="methods"] .payment-footer-inner{max-width:700px;padding:0;gap:16px}
+body[data-checkout="methods"] .selected-method{display:block;font-size:11px}
+body[data-checkout="methods"] .selected-method strong{font-size:12px;font-weight:600}
+body[data-checkout="methods"] .continue-button{min-height:46px;border-radius:9px;font-size:13px;font-weight:600;background:#2563eb;box-shadow:none;width:auto;padding:0 20px}
+/* Direct payment link */
+body[data-checkout="check"]{padding:0 0 24px}
+body[data-checkout="check"] .wrap{max-width:740px;margin:auto;padding:20px 16px}
+body[data-checkout="check"] .brand-hero{display:flex;align-items:center;gap:10px;padding:0 0 16px;margin:0;background:transparent;border:0;box-shadow:none;min-height:0;color:var(--text);text-align:left}
+body[data-checkout="check"] .brand-hero:before,body[data-checkout="check"] .brand-hero:after{display:none}
+body[data-checkout="check"] .brand-hero-logo{width:40px;height:40px;padding:3px;border:1px solid var(--line);border-radius:9px;background:#fff;box-shadow:none}
+body[data-checkout="check"] .brand-hero-logo img{max-width:100%;height:100%;object-fit:contain}
+body[data-checkout="check"] .brand-hero-copy strong{display:none}
+body[data-checkout="check"] .brand-hero-copy h1{font-size:16px;line-height:1.4;color:var(--text);letter-spacing:0;margin:0;font-weight:650}
+body[data-checkout="check"] .brand-hero-copy .isp-brand-lockup{margin:2px 0 0}
+body[data-checkout="check"] .cardx{border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:none;overflow:visible}
+body[data-checkout="check"] .head{padding:12px 16px;background:#fff;color:var(--text);border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+body[data-checkout="check"] .head .fw-bold{font-size:14px!important;font-weight:600!important}
+body[data-checkout="check"] .body{padding:16px}
+body[data-checkout="check"] .btn{font-size:12px;border-radius:8px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;gap:5px;box-shadow:none;letter-spacing:0}
+body[data-checkout="check"] .btn-primary{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600}
+body[data-checkout="check"] .btn-outline-light{background:#fff;border-color:var(--line);color:var(--text)}
+body[data-checkout="check"] .form-control{height:44px;font-size:14px;background:#fff;border:1px solid var(--line);border-radius:8px;color:var(--text);box-shadow:none}
+body[data-checkout="check"] .checkout-lookup{margin-bottom:14px;font-size:12px}
+body[data-checkout="check"] .checkout-lookup summary{cursor:pointer;color:var(--muted);padding:4px 0 10px;min-height:36px}
+body[data-checkout="check"] .customer-summary{display:grid;grid-template-columns:1fr 1fr;border:0;border-radius:9px;padding:14px;gap:12px;background:#f5f7fb;box-shadow:none;margin-bottom:16px}
+body[data-checkout="check"] .customer-summary-main,body[data-checkout="check"] .customer-summary-stat{border:0;padding:0;margin:0;text-align:left;min-width:0}
+body[data-checkout="check"] .customer-summary small{font-size:11px;text-transform:none;letter-spacing:0;color:var(--muted)}
+body[data-checkout="check"] .customer-summary strong{font-size:13px;font-weight:650;color:var(--text)}
+body[data-checkout="check"] .customer-summary-stat:nth-child(2) strong{font-size:22px;line-height:1.4;color:var(--text)}
+body[data-checkout="check"] .customer-summary-main span{font-size:11px;color:var(--muted)}
+body[data-checkout="check"] .customer-summary-stat:nth-child(n+3){font-size:11px}
+body[data-checkout="check"] .customer-summary-stat:nth-child(n+3) strong{font-size:12px;font-weight:500}
+body[data-checkout="check"] .table-responsive{border:1px solid var(--line);border-radius:9px}
+body[data-checkout="check"] .tbl{font-size:12px;width:100%;margin:0}
+body[data-checkout="check"] .tbl th,body[data-checkout="check"] .tbl td{padding:10px 12px;border-color:var(--line);white-space:normal}
+body[data-checkout="check"] .tbl th{font-size:11px;font-weight:500;color:var(--muted);text-transform:none;background:#f7f9fc}
+body[data-checkout="check"] .pay-mode-card{padding:10px;min-height:60px;border-radius:9px;background:#fff;border:1px solid var(--line);color:var(--text);box-shadow:none}
+body[data-checkout="check"] .pay-mode-card strong{font-size:12px}
+body[data-checkout="check"] .pay-mode-card span span{font-size:11px}
+body[data-checkout="check"] .pay-mode-grid{gap:8px}
+body[data-checkout="check"] .payment-summary{font-size:11px;background:transparent;padding:0;gap:7px}
+body[data-checkout="check"] .payment-method-list,body[data-checkout="check"] .pay-scroll{max-height:none!important;overflow:visible!important;padding:0;border:0;background:transparent;box-shadow:none}
+body[data-checkout="check"] .payment-methods-grid{display:grid;grid-template-columns:1fr;gap:8px}
+body[data-checkout="check"] .payment-method-group{padding:0;margin:0 0 14px;border:0;background:transparent}
+body[data-checkout="check"] .payment-method-group-title{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:0;text-transform:none;margin:0 0 8px}
+body[data-checkout="check"] .pay-method-item{padding:12px;min-height:70px;border:1px solid var(--line);border-radius:10px;background:#fff;gap:10px;box-shadow:none;transform:none;color:var(--text)}
+body[data-checkout="check"] .pm-radio:checked+.pay-method-item{border-color:#2563eb;box-shadow:0 0 0 1px #2563eb;background:#fff}
+body[data-checkout="check"] .p-icon{width:34px;min-width:34px;height:34px;background:#f4f7fb;border:0;border-radius:7px;font-size:18px;color:#334d70}
+body[data-checkout="check"] .p-name{font-size:13px;font-weight:650;line-height:1.4}
+body[data-checkout="check"] .p-sub{font-size:11px;font-weight:400;line-height:1.5;white-space:normal}
+body[data-checkout="check"] .p-chip{font-size:10px;padding:2px 5px;border:0;background:#f1f5fa;color:var(--muted)}
+body[data-checkout="check"] .p-badge{font-size:10px}
+body[data-checkout="check"] .alert{border-radius:9px;font-size:12px;padding:12px;box-shadow:none}
+body[data-checkout="check"] .sticky-payment{position:sticky;bottom:8px;margin:10px -4px 0;padding:8px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 20px #172b4d0d}
+body[data-checkout="check"] .sticky-payment button{min-height:46px;width:100%;font-size:13px}
+body[data-checkout="check"] #payForm>.btn-primary{display:none}
+body[data-checkout="check"] .section-card,body[data-checkout="check"] .payment-state-card{border:1px solid var(--line);background:#fff;box-shadow:none;border-radius:10px;padding:14px}
+body[data-checkout="check"] .section-title{font-size:13px}
+body[data-checkout="check"] .manual-grid{gap:10px}
+body[data-checkout="check"] .manual-item{padding:10px;border-radius:8px;background:#f5f7fb}
+body[data-checkout="check"] .manual-item strong{font-size:13px}
+body[data-checkout="check"] .manual-account{padding:12px;background:#f5f7fb;border-radius:9px;margin:12px 0}
+body[data-checkout="check"] .manual-account strong{font-size:18px;letter-spacing:.5px;color:var(--text)}
+body[data-checkout="check"] .manual-account small,body[data-checkout="check"] .manual-account span{font-size:11px;color:var(--muted)}
+body[data-checkout="check"] .payment-state-label,body[data-checkout="check"] .payment-state-title strong{font-size:14px}
+body[data-checkout="check"] .payment-state-icon{width:32px;height:32px;font-size:16px}
+body[data-checkout="check"] .payment-state-amount strong{font-size:22px;color:var(--text)}
+body[data-checkout="check"] .payment-state-message{font-size:12px;color:var(--muted)}
+body[data-checkout="check"] .payment-state-actions{display:flex;flex-wrap:wrap;gap:8px}
+/* QR payment instruction */
+body[data-checkout="qris"]{padding:0}
+body[data-checkout="qris"] .wrap{max-width:740px;margin:auto;padding:20px 16px}
+body[data-checkout="qris"] .shell{padding:0;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:none;overflow:hidden}
+body[data-checkout="qris"] .wrap>.shell:first-child{border:0;border-radius:0;background:transparent;padding:0 0 12px;margin-bottom:0!important}
+body[data-checkout="qris"] .brand-row{gap:10px}
+body[data-checkout="qris"] .brand-mark{width:36px;height:36px;border:1px solid var(--line);padding:3px;border-radius:8px;background:#fff;box-shadow:none}
+body[data-checkout="qris"] .brand-copy span{font-size:14px;font-weight:650;color:var(--text)}
+body[data-checkout="qris"] .eyebrow{font-size:11px;background:transparent;color:var(--muted);border:0;padding:0;text-transform:none;letter-spacing:0}
+body[data-checkout="qris"] .grid{display:grid;grid-template-columns:1fr;gap:0}
+body[data-checkout="qris"] .panel{background:#fff;border:0;padding:16px}
+body[data-checkout="qris"] .checkout-qr-summary{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:0 0 14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+body[data-checkout="qris"] .checkout-qr-summary small{color:var(--muted);font-size:11px}
+body[data-checkout="qris"] .checkout-qr-summary strong{display:block;font-size:26px;line-height:1.3;font-weight:700;color:var(--text);margin:4px 0}
+body[data-checkout="qris"] .checkout-qr-summary p{font-size:12px;margin:0;color:var(--muted)}
+body[data-checkout="qris"] .qr-box{width:224px;max-width:100%;margin:0 auto;padding:10px;border:1px solid var(--line);background:#fff;border-radius:10px;box-shadow:none;aspect-ratio:1}
+body[data-checkout="qris"] .qr-box img,body[data-checkout="qris"] .qr-box canvas{display:block;width:100%!important;max-width:100%;height:auto!important;padding:0;border-radius:0;object-fit:contain;box-shadow:none}
+body[data-checkout="qris"] .checkout-qr-save{display:flex;justify-content:center;margin:10px 0 14px}
+body[data-checkout="qris"] .amount-card{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;border:0;border-radius:9px;padding:12px;background:#f5f7fb;margin:0;text-align:left}
+body[data-checkout="qris"] .amount-card>span{flex-basis:100%;font-size:11px;color:var(--muted)}
+body[data-checkout="qris"] .amount-card>strong{font-size:20px;line-height:1.4;color:var(--text);margin:0;font-weight:650}
+body[data-checkout="qris"] .amount-card .code-badge{font-size:11px;color:#2563eb;background:transparent;border:0;padding:6px;min-height:36px;margin:0 0 0 auto;box-shadow:none}
+body[data-checkout="qris"] .amount-card>div.code-badge{flex-basis:100%;min-height:0;padding:0;margin:2px 0 0;color:var(--muted);font-size:10px}
+body[data-checkout="qris"] .guide{padding:0 16px 16px;border:0}
+body[data-checkout="qris"] .guide h2{font-size:15px;margin:14px 0 10px;letter-spacing:0}
+body[data-checkout="qris"] .invoice-meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+body[data-checkout="qris"] .meta-card{padding:0;background:transparent;border:0;box-shadow:none}
+body[data-checkout="qris"] .meta-card strong{display:block;font-size:10px;color:var(--muted);font-weight:500;text-transform:none;letter-spacing:0}
+body[data-checkout="qris"] .meta-card span{font-size:12px;font-weight:500;color:var(--text);overflow-wrap:anywhere}
+body[data-checkout="qris"] .payment-steps{gap:12px;margin:18px 0;padding:0}
+body[data-checkout="qris"] .payment-step{padding:0;background:transparent;border:0;box-shadow:none;gap:10px}
+body[data-checkout="qris"] .payment-step-number{width:24px;min-width:24px;height:24px;background:#2563eb;color:#fff;border-radius:50%;font-size:11px}
+body[data-checkout="qris"] .payment-step strong{font-size:12px;font-weight:650}
+body[data-checkout="qris"] .payment-step span span{font-size:11px;line-height:1.6;color:var(--muted)}
+body[data-checkout="qris"] .notice{border:1px solid var(--line);background:#f5f7fb;color:var(--muted);border-radius:9px;padding:11px 12px;font-size:12px;line-height:1.6}
+body[data-checkout="qris"] .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+body[data-checkout="qris"] .actions>.btn-primary{width:100%;order:-1}
+body[data-checkout="qris"] .btn-primary,body[data-checkout="qris"] .btn-soft{border-radius:8px;padding:10px 14px;min-height:44px;font-size:12px;font-weight:600;box-shadow:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+body[data-checkout="qris"] .btn-primary{background:#2563eb;border:1px solid #2563eb;color:#fff}
+body[data-checkout="qris"] .btn-soft{background:#fff;border:1px solid var(--line);color:#2563eb}
+body[data-checkout="qris"] .footer{padding:16px 0;margin:0;color:var(--muted);font-size:10px}
+@media(min-width:760px){body[data-checkout="methods"] .method-grid{grid-template-columns:1fr 1fr}body[data-checkout="qris"] .grid{grid-template-columns:300px 1fr}body[data-checkout="qris"] .panel{border-right:1px solid var(--line);padding:20px}body[data-checkout="qris"] .guide{padding:20px}body[data-checkout="qris"] .checkout-qr-summary strong{font-size:25px}}
+@media(max-width:480px){body[data-checkout="methods"] .payment-shell{margin:14px auto;width:calc(100% - 28px)}body[data-checkout="methods"] .payment-footer-inner{gap:10px}body[data-checkout="methods"] .selected-method{max-width:110px}body[data-checkout="methods"] .continue-button{flex:1;padding:0 12px;font-size:12px}body[data-checkout="check"] .wrap,body[data-checkout="qris"] .wrap{padding:14px 12px}body[data-checkout="check"] .body{padding:14px}body[data-checkout="check"] .p-chip{display:none}body[data-checkout="check"] .pay-method-item:after{flex-shrink:0}body[data-checkout="check"] .payment-state-head{display:block}body[data-checkout="check"] .payment-state-amount{margin:10px 0 0 42px;text-align:left}body[data-checkout="check"] .manual-grid{grid-template-columns:1fr}body[data-checkout="check"] .form-control{font-size:16px}body[data-checkout="qris"] .checkout-qr-summary strong{font-size:26px}}
+@media(prefers-reduced-motion:reduce){body[data-checkout] *,body[data-checkout] *:before,body[data-checkout] *:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+/* Final density and hierarchy adjustments after mobile review. */
+body[data-checkout="methods"] .payment-footer-inner{display:flex;align-items:center;justify-content:space-between}
+body[data-checkout="methods"] .payment-panel-head p{font-weight:400}
+body[data-checkout="check"] .customer-summary-main{grid-column:auto!important}
+body[data-checkout="check"] .customer-summary-stat{grid-column:auto!important}
+body[data-checkout="check"] .customer-summary small,body[data-checkout="check"] .p-sub{font-weight:400}
+body[data-checkout="check"] .customer-summary-stat:nth-child(2){text-align:right}
+body[data-checkout="qris"] .amount-card>span{letter-spacing:0;text-transform:none;font-weight:400}
+body[data-checkout="qris"] .amount-card .code-badge{font-weight:400}
+body[data-checkout="qris"] .checkout-expiry{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;margin:0 0 14px;border-radius:8px;background:#fff8e9;color:#805714;font-size:11px}
+body[data-checkout="qris"] .checkout-expiry span{font-weight:600}
+
+body[data-checkout="methods"] .method-group{margin:0;padding:0}
+body[data-checkout="methods"] .method-card{grid-template-columns:36px minmax(0,1fr) 19px}
+body[data-checkout="qris"] .amount-card{box-shadow:none}
+
+/* Keep checkout decisions visible and explanations on demand. */
+body[data-checkout] .checkout-help-disclosure{background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:0;margin-top:20px}
+body[data-checkout] .checkout-help-disclosure>summary,body[data-checkout] .checkout-method-disclosure>summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;min-height:48px;font-size:12px;font-weight:600;color:var(--text);list-style:none}
+body[data-checkout] .checkout-help-disclosure>summary::-webkit-details-marker,body[data-checkout] .checkout-method-disclosure>summary::-webkit-details-marker{display:none}
+body[data-checkout] .checkout-help-disclosure>summary:after,body[data-checkout] .checkout-method-disclosure>summary:after{content:'+';font-size:18px;font-weight:400;color:var(--muted)}
+body[data-checkout] details[open].checkout-help-disclosure>summary:after,body[data-checkout] details[open].checkout-method-disclosure>summary:after{content:'−'}
+body[data-checkout] .checkout-help-content{padding:4px 0 16px}
+body[data-checkout] .checkout-method-disclosure{border-top:1px solid var(--line)}
+body[data-checkout] .checkout-method-disclosure .method-group,body[data-checkout] .checkout-method-disclosure .payment-method-group{padding-bottom:12px}
+body[data-checkout="methods"] .payment-shell{max-width:560px}
+body[data-checkout="methods"] .payment-summary{padding:22px 0;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;gap:8px;margin-bottom:22px}
+body[data-checkout="methods"] .payment-summary .isp-brand-lockup,body[data-checkout="methods"] .payment-summary-badge{display:none}
+body[data-checkout="methods"] .payment-summary-amount{font-size:28px;letter-spacing:-.6px;font-weight:650;margin:7px 0}
+body[data-checkout="methods"] .payment-summary-label i{display:none}
+body[data-checkout="methods"] .payment-panel-head{margin-top:20px;margin-bottom:12px}
+body[data-checkout="methods"] .payment-panel-head h1{font-size:15px;font-weight:600}
+body[data-checkout="methods"] .method-grid{grid-template-columns:1fr}
+body[data-checkout="methods"] .method-groups{gap:6px}
+body[data-checkout="methods"] .method-card{min-height:62px;border-radius:12px}
+body[data-checkout="methods"] .method-copy>span,body[data-checkout="check"] .p-sub{display:none}
+body[data-checkout="methods"] .method-option:checked+.method-card .method-copy>span,body[data-checkout="check"] .pm-radio:checked+.pay-method-item .p-sub{display:block}
+body[data-checkout="methods"] .payment-footer-inner{max-width:560px}
+body[data-checkout="methods"] .continue-button{min-height:46px;border-radius:12px;font-size:13px;font-weight:600}
+body[data-checkout="qris"] .amount-card{background:transparent;border:0;margin-top:10px;padding:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
+body[data-checkout="qris"] .amount-card .code-badge{margin:0;font-size:11px}
+body[data-checkout="qris"] .notice{font-size:12px;padding:10px 12px}
+
+
+/* Quiet checkout: one main action, short labels, optional explanations. */
+body[data-checkout] .checkout-help-content{font-size:12px;line-height:1.65;color:var(--muted);max-width:460px}
+body[data-checkout] .checkout-help-content ol{gap:12px}
+body[data-checkout] .checkout-simple-note{font-size:11px;line-height:1.6;margin:16px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+body[data-checkout] .invoice-amount-detail{box-shadow:none!important;border-width:0 0 1px!important;border-radius:0!important;background:transparent!important;padding:10px 0!important;margin-top:0!important}
+body[data-checkout] .invoice-amount-detail>summary{font-size:12px;font-weight:500!important;color:var(--muted)}
+body[data-checkout="methods"] .payment-panel{box-shadow:none;border-radius:16px}
+body[data-checkout="methods"] .payment-summary-meta{font-size:12px;color:var(--muted);line-height:1.6}
+body[data-checkout="methods"] .method-group-title{font-size:11px;font-weight:500;color:var(--muted);letter-spacing:0;text-transform:none}
+body[data-checkout="methods"] .method-card{border-radius:10px;min-height:60px;box-shadow:none}
+body[data-checkout="methods"] .method-copy strong{font-size:13px;font-weight:600}
+body[data-checkout="methods"] .method-copy>span{font-size:11px;line-height:1.5}
+body[data-checkout="qris"] .qr-box{max-width:250px;margin:14px auto}
+body[data-checkout="qris"] #qrisPaymentInstruction{background:transparent;border:0;text-align:center;color:var(--muted);padding:0;margin:12px 0!important;font-size:12px}
+body[data-checkout="qris"] .brand-row .eyebrow{background:transparent;border:0;font-size:12px;font-weight:500;color:var(--muted);padding:0}
+body[data-checkout="qris"] .brand-row+.isp-brand-lockup{display:none}
+body[data-checkout="qris"] #paymentStateNotice{background:transparent;border:0;padding:8px 0;font-size:12px}
+body[data-checkout="qris"] #paymentStateNotice.success{color:#087a50}
+body[data-checkout="qris"] .checkout-faq{font-size:12px}
+body[data-checkout="qris"] .checkout-faq>summary{min-height:44px;display:flex;align-items:center;font-weight:500;color:var(--muted);cursor:pointer}
+body[data-checkout="qris"] .footer{font-size:10px;padding:12px 0}
+
+body[data-checkout="qris"] .checkout-faq{padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;margin-top:16px;box-shadow:none;background:transparent}
+body[data-checkout="qris"] .guide{padding-top:4px}
+
+/* Group payment choices by the customer's action, shared with public links. */
+body[data-checkout="methods"] .payment-shell{max-width:520px;margin-top:24px}
+body[data-checkout="methods"] .payment-topbar-inner,body[data-checkout="methods"] .payment-footer-inner{max-width:552px}
+body[data-checkout="methods"] .payment-summary{padding:22px;background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:0 5px 22px rgba(23,43,77,.035);margin-bottom:8px}
+body[data-checkout="methods"] .payment-summary-label{font-size:12px;color:var(--muted)}
+body[data-checkout="methods"] .payment-summary-amount{font-size:30px;letter-spacing:-.9px;font-weight:650;margin:8px 0}
+body[data-checkout="methods"] .payment-summary-meta{font-size:12px;font-weight:400}
+body[data-checkout="methods"] .payment-panel-head{margin:24px 0 12px}
+body[data-checkout="methods"] .method-groups{display:grid;gap:10px}
+body[data-checkout] .checkout-category{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+body[data-checkout] .checkout-category>summary{padding:14px 16px;min-height:58px;font-size:14px;font-weight:600;color:var(--text);gap:12px}
+body[data-checkout] .checkout-category>summary:after{display:none}
+body[data-checkout] .checkout-category-label{display:flex;align-items:center;gap:12px}
+body[data-checkout] .checkout-category-label>i{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--brand-soft);color:var(--brand);font-size:18px}
+body[data-checkout] .checkout-category-arrow{font-size:12px;color:var(--muted);transition:transform .18s ease}
+body[data-checkout] .checkout-category[open]>summary .checkout-category-arrow{transform:rotate(180deg)}
+body[data-checkout] .checkout-category[open]>summary{border-bottom:1px solid var(--line)}
+body[data-checkout] .checkout-category .method-group,body[data-checkout] .checkout-category .payment-method-group{margin:0;padding:4px 10px 6px}
+body[data-checkout] .checkout-category .method-grid,body[data-checkout] .checkout-category .payment-methods-grid{display:grid;grid-template-columns:1fr;gap:0}
+body[data-checkout="methods"] .checkout-category .method-card{border:0;border-radius:9px;min-height:62px;padding:12px 8px;gap:10px;grid-template-columns:36px minmax(0,1fr) 20px;box-shadow:none;background:transparent}
+body[data-checkout="methods"] .checkout-category .method-option:checked+.method-card{background:var(--brand-soft);box-shadow:none;border:0}
+body[data-checkout="methods"] .checkout-category .method-icon{background:transparent;color:var(--muted)}
+body[data-checkout="methods"] .checkout-category .method-copy strong{font-size:13px;font-weight:550}
+body[data-checkout="methods"] .checkout-help-disclosure{margin-top:16px}
+body[data-checkout="methods"] .payment-footer-inner{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+body[data-checkout="methods"] .payment-footer .selected-method{display:block;min-width:0}
+body[data-checkout="methods"] .payment-footer .selected-method strong{font-size:12px;overflow-wrap:anywhere}
+body[data-checkout="methods"] .payment-footer .selected-method>span{font-size:10px;color:var(--muted)}
+body[data-checkout="methods"] .continue-button{width:auto;min-height:48px;padding:0 24px;border-radius:12px}
+body[data-checkout="check"] .checkout-category .pay-method-item{border:0!important;box-shadow:none!important;border-radius:9px;min-height:62px;background:transparent;grid-template-columns:36px minmax(0,1fr) 20px;padding:12px 8px}
+body[data-checkout="check"] .checkout-category .pm-radio:checked+.pay-method-item{background:var(--brand-soft)}
+body[data-checkout="check"] .checkout-category .p-chip{display:none}
+body[data-checkout="check"] .checkout-category .p-icon{background:transparent;border:0;box-shadow:none;width:32px;height:32px}
+body[data-checkout="check"] .checkout-category .p-name{font-size:13px;font-weight:550}
+body[data-checkout="check"] .checkout-category .p-sub{font-size:11px;line-height:1.5}
+@media(max-width:480px){body[data-checkout="methods"] .payment-shell{width:calc(100% - 32px);margin-top:18px}body[data-checkout="methods"] .payment-summary{padding:20px}body[data-checkout="methods"] .payment-summary-amount{font-size:28px}body[data-checkout="methods"] .payment-footer-inner{gap:12px}body[data-checkout="methods"] .continue-button{padding:0 20px}}
+@media(prefers-reduced-motion:reduce){body[data-checkout] .checkout-category-arrow{transition:none}}
+html[data-theme="dark"] body[data-checkout="methods"],html[data-theme="dark"] body[data-checkout="check"]{--bg:#0c1524;--surface:#132035;--surface-soft:#1a2b43;--text:#ecf2fc;--muted:#a5b4cb;--line:#2a3b54;--brand:#8aafff;--brand-soft:#1d3353}
+html[data-theme="dark"] body[data-checkout="methods"] .payment-topbar,html[data-theme="dark"] body[data-checkout="methods"] .payment-footer{background:var(--surface)}
+html[data-theme="dark"] body[data-checkout="methods"] .continue-button{background:#2563eb;color:#fff}
+
+
+/* Preserve readable contrast in both themes and narrow invoice tables. */
+html[data-theme="dark"] body[data-checkout="check"]{--text-main:#ecf2fc;--text-soft:#a5b4cb;--panel-bg:#132035;--panel-soft:#1a2b43;--panel-border:#2a3b54;--field-bg:#1a2b43;--field-border:#2a3b54;--table-border:#2a3b54}
+html[data-theme="dark"] body[data-checkout="check"] .cardx,html[data-theme="dark"] body[data-checkout="check"] .head,html[data-theme="dark"] body[data-checkout="check"] .btn-outline-light,html[data-theme="dark"] body[data-checkout="check"] .sticky-payment{background:var(--surface);color:var(--text);border-color:var(--line)}
+html[data-theme="dark"] body[data-checkout="check"] .customer-summary,html[data-theme="dark"] body[data-checkout="check"] .tbl thead,html[data-theme="dark"] body[data-checkout="check"] .form-control{background:var(--surface-soft);color:var(--text)}
+html[data-theme="dark"] body[data-checkout="check"] .tbl td,html[data-theme="dark"] body[data-checkout="check"] .tbl th,html[data-theme="dark"] body[data-checkout="check"] .invoice-amount-detail{color:var(--text);background:var(--surface)}
+html[data-theme="dark"] body[data-checkout="check"] .checkout-help{color:var(--text)}
+body[data-checkout="check"] .tbl{table-layout:fixed}
+body[data-checkout="check"] .tbl th:last-child,body[data-checkout="check"] .tbl td:last-child{width:48px}
+body[data-checkout="check"] .tbl .invoice-amount-detail{text-align:left;overflow-wrap:anywhere}
+body[data-checkout="check"] .tbl .invoice-amount-detail>summary{font-size:11px;white-space:normal}
+
+
+/* One compact payment status; details remain available on demand. */
+body[data-checkout="check"] .customer-summary{grid-template-columns:minmax(0,1fr) auto;padding:14px;margin-bottom:14px;border-radius:12px;align-items:center}
+body[data-checkout="check"] .customer-summary-main small{display:none}
+body[data-checkout="check"] .customer-summary-main strong{font-size:13px;font-weight:600}
+body[data-checkout="check"] .customer-summary-main span{font-size:10px;margin-top:2px}
+body[data-checkout="check"] .customer-summary-stat{border:0;padding:0;margin:0}
+body[data-checkout="check"] .customer-summary-stat small{font-size:10px;margin-bottom:2px}
+body[data-checkout="check"] .customer-summary-stat:nth-child(2) strong{font-size:20px}
+body[data-checkout="check"] .customer-summary--attempt .customer-summary-stat:nth-child(2) strong{font-size:15px;font-weight:600}
+body[data-checkout="check"] .payment-state-card{padding:16px;border:1px solid var(--line);border-radius:14px;box-shadow:none;background:var(--surface)}
+body[data-checkout="check"] .payment-state-head{display:flex;flex-direction:column;align-items:stretch;gap:14px}
+body[data-checkout="check"] .payment-state-title{align-items:center;gap:9px}
+body[data-checkout="check"] .payment-state-icon{width:32px;height:32px;flex:0 0 32px;border-radius:9px;font-size:16px}
+body[data-checkout="check"] .payment-state-title strong{font-size:13px;font-weight:600}
+body[data-checkout="check"] .payment-state-title small{font-size:11px;margin-top:2px}
+body[data-checkout="check"] .payment-state-amount{margin:0;text-align:left;padding-bottom:12px;border-bottom:1px solid var(--line)}
+body[data-checkout="check"] .payment-state-amount small{font-size:11px;color:var(--muted)}
+body[data-checkout="check"] .payment-state-amount strong{display:block;font-size:27px;font-weight:650;line-height:1.4;letter-spacing:-.7px}
+body[data-checkout="check"] .checkout-status-details{font-size:11px;color:var(--muted);margin:0 0 10px}
+body[data-checkout="check"] .checkout-status-details>summary{min-height:32px;padding:4px 0;cursor:pointer;width:fit-content}
+body[data-checkout="check"] .payment-state-message{font-size:12px;line-height:1.55;margin:5px 0 12px}
+body[data-checkout="check"] .alert{font-size:12px;line-height:1.5;padding:10px 12px;border-radius:10px}
+body[data-checkout="check"] .manual-account{padding:12px;background:var(--surface-soft);border:0;border-radius:10px;margin:8px 0}
+body[data-checkout="check"] .manual-account strong{font-size:18px;font-weight:600;letter-spacing:.2px}
+body[data-checkout="check"] .manual-account small,body[data-checkout="check"] .manual-account span{font-size:11px}
+body[data-checkout="check"] .payment-state-actions{gap:8px;margin-top:12px}
+body[data-checkout="check"] .payment-state-actions .btn{font-size:11px;min-height:38px;padding:6px 10px}
+body[data-checkout="check"] .payment-state-actions #refreshPaymentState{width:38px;padding:0;font-size:15px}
+body[data-checkout="check"] .head .fw-bold{font-size:14px!important}
+body[data-checkout="check"] .head .btn{min-height:36px;font-size:11px}
+
+body[data-checkout="check"] .checkout-other-invoices{border-top:1px solid var(--line);padding-top:6px;margin-top:14px;font-size:12px}body[data-checkout="check"] .checkout-other-invoices>summary{padding:12px 0;cursor:pointer;color:var(--muted);min-height:44px}body[data-checkout="check"] .checkout-other-invoices[open]>summary{margin-bottom:12px}
+</style>

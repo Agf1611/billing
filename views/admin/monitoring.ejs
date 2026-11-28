@@ -57,23 +57,70 @@
     .tone-off{--tone-soft:rgba(239,68,68,.18);--icon-soft:rgba(239,68,68,.14);--icon-color:#ff6f7d}
     .tone-rate{--tone-soft:rgba(6,182,212,.18);--icon-soft:rgba(6,182,212,.14);--icon-color:#4ad8eb}
 
-    .noc-panel{padding:14px;border-radius:20px;background:var(--surface-strong);border:1px solid var(--border);box-shadow:var(--shadow-soft)}
-    .noc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
-    .noc-head h2{margin:0;font-size:17px;letter-spacing:0}
-    .noc-health{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border-radius:999px;font-size:10px;font-weight:900;text-transform:uppercase}
+    .noc-panel{display:grid;gap:12px;min-width:0}
+    .noc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
+    .noc-heading{min-width:0}
+    .noc-kicker{display:flex;align-items:center;gap:6px;color:var(--primary);font-size:10px;font-weight:900;text-transform:uppercase}
+    .noc-head h2{margin:4px 0 0;font-size:20px;line-height:1.25;letter-spacing:0}
+    .noc-head p{max-width:660px;margin:5px 0 0;color:var(--muted);font-size:11px;line-height:1.5}
+    .noc-head-status{display:flex;flex:0 0 auto;align-items:flex-end;flex-direction:column;gap:5px}
+    .noc-head-status time{color:var(--muted);font-size:9px}
+    .noc-health{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid transparent;border-radius:999px;font-size:10px;font-weight:900;text-transform:uppercase}
     .noc-health.healthy{color:var(--success);background:rgba(34,197,94,.12)}
     .noc-health.warning{color:var(--warning);background:rgba(245,158,11,.12)}
     .noc-health.critical{color:var(--danger);background:rgba(239,68,68,.12)}
-    .noc-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-    .noc-metric{padding:10px 11px;border-radius:14px;background:var(--surface);border:1px solid var(--border);min-width:0}
+    .noc-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+    .noc-metric{position:relative;display:grid;grid-template-columns:38px minmax(0,1fr);gap:10px;align-items:center;min-width:0;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-strong);box-shadow:var(--shadow-soft)}
+    .noc-metric-icon{width:38px;height:38px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:var(--surface-soft);color:var(--primary);font-size:17px}
+    .noc-metric-icon i,.noc-issue-summary-icon i,.noc-issue-icon i,.onu-stat .icon i{display:block;line-height:1}
+    .noc-metric.warning .noc-metric-icon{background:rgba(245,158,11,.12);color:var(--warning)}
+    .noc-metric.danger .noc-metric-icon{background:rgba(239,68,68,.12);color:var(--danger)}
+    .noc-metric.success .noc-metric-icon{background:rgba(34,197,94,.12);color:var(--success)}
+    .noc-metric-copy{min-width:0}
     .noc-metric small{display:block;color:var(--muted);font-size:9px;font-weight:800;text-transform:uppercase}
-    .noc-metric strong{display:block;margin-top:4px;font-size:20px;line-height:1;letter-spacing:0}
-    .noc-metric span{display:block;margin-top:4px;color:var(--muted);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .noc-issues{display:grid;gap:7px;margin-top:10px}
-    .noc-issue{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;background:var(--surface);border:1px solid var(--border)}
+    .noc-metric strong{display:block;margin-top:2px;font-size:21px;line-height:1.1;letter-spacing:0}
+    .noc-metric-copy>span{display:block;margin-top:3px;color:var(--muted);font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .noc-issue-panel{overflow:hidden;border:1px solid var(--border);border-radius:12px;background:var(--surface-strong);box-shadow:var(--shadow-soft)}
+    .noc-issue-panel>summary{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:11px;min-height:66px;padding:11px 13px;cursor:pointer;list-style:none}
+    .noc-issue-panel>summary::-webkit-details-marker{display:none}
+    .noc-issue-summary-icon{width:40px;height:40px;display:grid;place-items:center;border-radius:10px;background:rgba(239,68,68,.12);color:var(--danger);font-size:18px}
+    .noc-issue-summary-copy strong,.noc-issue-summary-copy small{display:block}
+    .noc-issue-summary-copy strong{font-size:12px}
+    .noc-issue-summary-copy small{margin-top:2px;color:var(--muted);font-size:10px}
+    .noc-issue-summary-action{display:flex;align-items:center;gap:7px;color:var(--primary);font-size:10px;font-weight:800}
+    .noc-issue-summary-action i{transition:transform .18s ease}
+    .noc-issue-panel[open] .noc-issue-summary-action i{transform:rotate(180deg)}
+    .noc-issue-panel-body{padding:0 12px 12px;border-top:1px solid var(--border)}
+    .noc-issue-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 1px}
+    .noc-issue-toolbar p{margin:0;color:var(--muted);font-size:10px;line-height:1.45}
+    .noc-dismiss-button{min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 10px;border:1px solid color-mix(in srgb,var(--danger) 42%,var(--border));border-radius:9px;background:transparent;color:var(--danger);font-size:9px;font-weight:800;white-space:nowrap}
+    .noc-issues{display:grid;gap:7px}
+    .noc-issue{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px;border-radius:10px;background:var(--surface);border:1px solid var(--border)}
+    .noc-issue-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:9px;background:var(--surface-soft);color:var(--primary);font-size:15px}
+    .noc-issue-icon.whatsapp{background:rgba(34,197,94,.12);color:var(--success)}
+    .noc-issue-icon.push{background:rgba(59,130,246,.12);color:#3b82f6}
+    .noc-issue-icon.webhook{background:rgba(245,158,11,.12);color:var(--warning)}
+    .noc-issue-icon.network{background:rgba(239,68,68,.12);color:var(--danger)}
+    .noc-issue-main{min-width:0}
+    .noc-issue-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
+    .noc-issue-meta span{color:var(--muted);font-size:8px;font-weight:800;text-transform:uppercase}
+    .noc-issue-meta time{color:var(--muted);font-size:8px;white-space:nowrap}
     .noc-issue strong{display:block;font-size:11px;overflow-wrap:anywhere}
-    .noc-issue span{display:block;margin-top:2px;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+    .noc-issue-main>span{display:block;margin-top:2px;color:var(--muted);font-size:9px;overflow-wrap:anywhere}
+    .noc-issue-main>small{display:block;margin-top:4px;color:var(--muted);font-size:8px}
     .noc-issue form{margin:0}
+    .noc-retry-button{min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-strong);color:var(--text);font-size:9px;font-weight:800;white-space:nowrap}
+    .noc-clear-state{display:flex;align-items:center;gap:9px;padding:11px 12px;border:1px solid rgba(34,197,94,.2);border-radius:10px;background:rgba(34,197,94,.08);color:var(--success);font-size:10px;font-weight:700}
+    .noc-flash{margin:0}
+    .isp-panel{display:grid;gap:12px;padding:16px;border:1px solid var(--border);border-radius:18px;background:var(--surface);box-shadow:var(--shadow-soft)}
+    .isp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.isp-head h2{margin:3px 0 4px;font-size:18px}.isp-head p{margin:0;color:var(--muted);font-size:11px}
+    .isp-actions{display:flex;gap:7px;flex-wrap:wrap}.isp-actions form{margin:0}.isp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .isp-card{padding:13px;border:1px solid var(--border);border-radius:14px;background:var(--surface-strong)}.isp-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.isp-card h3{margin:0;font-size:14px}.isp-card small{color:var(--muted)}
+    .isp-status{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:999px;font-size:9px;font-weight:900;text-transform:uppercase}.isp-status.up{color:var(--success);background:rgba(34,197,94,.12)}.isp-status.down{color:var(--danger);background:rgba(239,68,68,.12)}.isp-status.unknown{color:var(--warning);background:rgba(245,158,11,.12)}
+    .isp-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:12px}.isp-metrics div{padding:8px;border-radius:9px;background:var(--surface-soft)}.isp-metrics small,.isp-metrics strong{display:block}.isp-metrics small{font-size:8px;text-transform:uppercase}.isp-metrics strong{margin-top:3px;font-size:12px}
+    .isp-empty{padding:14px;border:1px dashed var(--border);border-radius:12px;color:var(--muted);font-size:11px;text-align:center}.isp-config{border-top:1px solid var(--border);padding-top:12px}.isp-config summary{cursor:pointer;color:var(--primary);font-size:11px;font-weight:800}
+    .isp-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:12px}.isp-field{display:grid;gap:5px}.isp-field.span-2{grid-column:span 2}.isp-field label{font-size:9px;font-weight:800;color:var(--muted);text-transform:uppercase}.isp-field input,.isp-field select{width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-strong);color:var(--text)}
+    .isp-checks{grid-column:1/-1;display:flex;gap:14px;flex-wrap:wrap}.isp-checks label{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700}.isp-history{overflow-x:auto}.isp-history table{width:100%;border-collapse:collapse;font-size:10px}.isp-history th,.isp-history td{padding:8px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}.isp-history th{color:var(--muted);font-size:8px;text-transform:uppercase}
 
     .onu-tools{
       display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:20px;
@@ -108,13 +155,34 @@
       -webkit-overflow-scrolling:touch;
       scrollbar-width:thin;
     }
-    .onu-table-wrap{
-      width:max-content;
-      min-width:100%;
-    }
-    .onu-table{width:100%;min-width:1080px;border-collapse:collapse}
-    .onu-table th{padding:12px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);text-align:left;border-bottom:1px solid var(--border)}
-    .onu-table td{padding:12px 10px;vertical-align:top;border-bottom:1px solid var(--border);font-size:13px;white-space:nowrap}
+    .onu-table-wrap{width:100%;min-width:1280px}
+    .onu-table{width:100%;min-width:1280px;border-collapse:collapse;table-layout:fixed}
+    .onu-table th{padding:12px 10px;font-size:11px;font-weight:600;letter-spacing:0;color:var(--muted);text-align:left;border-bottom:1px solid var(--border);background:var(--surface-soft);white-space:nowrap}
+    .onu-table td{height:50px;box-sizing:border-box;padding:8px 10px;vertical-align:middle;border-bottom:1px solid var(--border);font-size:12px;white-space:nowrap}
+    .onu-table tbody tr:hover{background:color-mix(in srgb,var(--primary) 3%,var(--surface-strong))}
+    .onu-cell{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+    .onu-cell.serial{font-size:11px;font-variant-numeric:tabular-nums}
+    .onu-tag{display:inline-block;max-width:100%;box-sizing:border-box;padding:3px 7px;border-radius:5px;background:rgba(59,130,246,.12);color:var(--primary);font-size:10px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+    .onu-rx{display:inline-flex;align-items:center;gap:5px;padding:5px 7px;border-radius:999px;font-size:11px;font-variant-numeric:tabular-nums;background:var(--surface-soft);color:var(--muted)}
+    .onu-rx.good{background:rgba(34,197,94,.12);color:var(--success)}
+    .onu-rx.fair{background:rgba(245,158,11,.14);color:var(--warning)}
+    .onu-rx.poor{background:rgba(239,68,68,.12);color:var(--danger)}
+    .onu-actions .btn{width:30px;min-width:30px;height:30px;min-height:30px;padding:0;border-radius:6px;box-shadow:none;font-size:13px}
+    .onu-actions .btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+    .onu-list-card{overflow:hidden;border-radius:12px;box-shadow:none!important;scroll-margin-top:100px}
+    .onu-list-card .onu-tools{border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;padding:10px 14px;gap:8px;background:transparent}
+    #onu-device-list .onu-tools .sinput{flex:1 1 260px;width:auto;min-width:0}
+    #onu-device-list .onu-tools .fs{flex:0 0 145px;width:145px}
+    #onu-device-list .onu-tools>.btn{flex:0 0 auto;width:auto}
+    .onu-list-card .onu-tools .fc,.onu-list-card .onu-tools .fs{min-height:36px;font-size:12px}
+    .onu-list-card .onu-list-head{padding:12px 14px}
+    .onu-list-card .onu-list-head h3{font-size:14px;font-weight:600}
+    .onu-stat-grid .onu-stat{padding:12px 14px;border-radius:9px;box-shadow:none;min-height:72px;box-sizing:border-box}
+    .onu-stat-grid .onu-stat::after{display:none}
+    .onu-stat-grid .onu-stat .icon{position:absolute;right:14px;top:18px;width:34px;height:34px;border-radius:50%;font-size:16px}
+    .onu-stat-grid .onu-stat small{margin:0 42px 0 0;text-transform:none;letter-spacing:0;font-size:11px;font-weight:500}
+    .onu-stat-grid .onu-stat strong{margin-top:6px;font-size:22px;font-weight:700}
+    .onu-stat-grid .onu-stat>span{font-size:10px;margin-top:3px}
     .onu-table tbody tr:last-child td{border-bottom:none}
     .onu-device-name{font-weight:800;font-size:13px;line-height:1.2}
     .onu-sub{font-size:11px;color:var(--muted);margin-top:3px}
@@ -125,12 +193,27 @@
     .onu-chip.offline{background:rgba(239,68,68,.12);color:var(--danger);border:1px solid rgba(239,68,68,.22)}
     .onu-chip i{font-size:9px}
     .onu-metrics{display:grid;gap:4px}
-    .onu-actions{display:flex;flex-wrap:wrap;gap:6px}
+    .onu-actions{display:flex;flex-wrap:nowrap;gap:6px}
     .onu-actions .btn{min-width:auto}
     .onu-loading{padding:26px 16px;text-align:center;color:var(--muted);font-size:12px}
 
     .onu-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px}
     .onu-summary-body{padding:0 14px 14px}
+    .onu-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)}
+    .onu-pagination-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .onu-pagination button,.onu-pagination select{min-height:40px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit}
+    .onu-pagination button:disabled{opacity:.45;cursor:not-allowed}
+    .onu-view-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border)}
+    .onu-view-tools select,.onu-columns summary{min-height:34px;box-sizing:border-box;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:var(--surface-strong);color:var(--text);font:inherit;font-size:11px}
+    .onu-view-tools select{max-width:210px;min-width:145px}
+    .onu-signal-note{font-size:10px;color:var(--muted);margin-left:auto;line-height:1.5}
+    .onu-columns{position:relative;font-size:11px}
+    .onu-columns summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px}
+    .onu-columns-menu{position:absolute;right:0;top:38px;z-index:10;min-width:180px;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-strong);box-shadow:var(--shadow-soft);display:grid;gap:8px}
+    .onu-columns-menu label{display:flex;align-items:center;gap:8px;min-height:28px}
+    .onu-view-tools select:focus-visible,.onu-columns summary:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+    .onu-table [hidden]{display:none!important}
+    @media(max-width:640px){.onu-view-tools>select{flex:1 1 140px;min-width:0;max-width:none;min-height:40px}.onu-signal-note{width:100%;margin-left:0}.onu-columns summary{min-height:40px}}
     .onu-inline-list{display:grid;gap:8px}
     .onu-inline-row{
       display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:14px;
@@ -168,8 +251,10 @@
       .onu-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
       .onu-summary-grid{grid-template-columns:1fr}
       .noc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .isp-form{grid-template-columns:repeat(2,minmax(0,1fr))}
     }
     @media (max-width: 640px){
+      .isp-grid,.isp-form{grid-template-columns:1fr}.isp-field.span-2{grid-column:span 1}.isp-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.isp-head{display:grid}
       .onu-hero{padding:12px 12px 13px;border-radius:18px;flex-direction:column}
       .onu-hero h2{font-size:18px}
       .onu-hero p{font-size:11px}
@@ -185,9 +270,28 @@
       .onu-list-head h3,.onu-summary-head h3{font-size:14px}
       .onu-tiny-grid{grid-template-columns:1fr 1fr}
       .onu-detail-grid{grid-template-columns:1fr}
-      .onu-table{min-width:980px}
-      .noc-panel{padding:11px;border-radius:18px}
-      .noc-head h2{font-size:15px}
+      .onu-table-wrap,.onu-table{min-width:1330px}
+      .onu-table col:last-child{width:240px!important}
+      #onu-device-list .onu-tools .sinput{flex-basis:100%}
+      #onu-device-list .onu-tools .fs{flex:1 1 130px;width:auto}
+      .onu-actions .btn{width:40px;min-width:40px;height:40px;min-height:40px}
+      .onu-table td{height:56px}
+      .noc-head{align-items:flex-start;flex-direction:column;gap:9px}
+      .noc-head h2{font-size:17px}
+      .noc-head-status{width:100%;align-items:center;justify-content:space-between;flex-direction:row}
+      .noc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .noc-metric{grid-template-columns:34px minmax(0,1fr);padding:10px;gap:8px}
+      .noc-metric-icon{width:34px;height:34px;font-size:15px}
+      .noc-metric strong{font-size:18px}
+      .noc-issue-panel>summary{grid-template-columns:36px minmax(0,1fr) 16px;padding:10px}
+      .noc-issue-summary-icon{width:36px;height:36px}
+      .noc-issue-summary-action span{display:none}
+      .noc-issue-toolbar{align-items:flex-start;flex-direction:column}
+      .noc-dismiss-button{width:100%}
+      .noc-issue{grid-template-columns:34px minmax(0,1fr);padding:9px}
+      .noc-issue-icon{width:34px;height:34px}
+      .noc-issue form,.noc-issue>a{grid-column:2;width:100%}
+      .noc-retry-button,.noc-issue>a.btn{width:100%;min-height:40px}
       .mo .mb{max-width:100%!important;width:calc(100% - 18px)!important;margin:9px}
       .mbody{padding:12px!important}
       .mh,.mf{padding:11px 12px!important}
@@ -204,6 +308,21 @@
     healthStatus.status === 'warning' ? 'warn' : 'bad';
   const noc = (typeof nocSnapshot !== 'undefined' && nocSnapshot) ? nocSnapshot : {
     severity: 'warning', queue: {}, payments: {}, operations: {}, failedJobs: [], failedWebhooks: [], failedNetworkSyncs: []
+  };
+  const isp = (typeof ispMonitoring !== 'undefined' && ispMonitoring) ? ispMonitoring : { days: 30, uplinks: [], incidents: [] };
+  const ispDuration = (seconds) => {
+    const total = Math.max(0, Number(seconds || 0));
+    if (total < 60) return `${Math.round(total)} dtk`;
+    if (total < 3600) return `${Math.round(total / 60)} mnt`;
+    return `${Math.floor(total / 3600)}j ${Math.round((total % 3600) / 60)}m`;
+  };
+  const nocUnmatchedPayments = Number(noc.payments?.unmatched24h || 0);
+  const nocFailedPayments = Number(noc.payments?.failed || 0);
+  const nocIssueCount = Number((noc.failedJobs || []).length) + Number((noc.failedWebhooks || []).length) + Number((noc.failedNetworkSyncs || []).length) + nocUnmatchedPayments;
+  const nocTime = (value) => {
+    if (!value) return '-';
+    const parsed = new Date(String(value).replace(' ', 'T'));
+    return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   };
 %>
 <div class="mw">
@@ -227,68 +346,174 @@
 
   <div class="page admin-shell-page">
     <div class="onu-shell">
+      <% if (typeof msg !== 'undefined' && msg) { %>
+        <div class="alert noc-flash alert-<%= msg.type === 'error' ? 'danger' : (msg.type === 'warning' ? 'warning' : 'success') %>" role="status">
+          <i class="bi bi-<%= msg.type === 'error' ? 'exclamation-circle' : (msg.type === 'warning' ? 'info-circle' : 'check-circle') %>"></i>
+          <span><%= msg.text %></span>
+        </div>
+      <% } %>
       <section class="noc-panel" id="noc">
         <div class="noc-head">
-          <h2><i class="bi bi-activity"></i> NOC Operasional</h2>
-          <span class="noc-health <%= noc.severity %>">
-            <i class="bi bi-circle-fill"></i> <%= noc.severity === 'healthy' ? 'Normal' : (noc.severity === 'warning' ? 'Perhatian' : 'Kritis') %>
-          </span>
+          <div class="noc-heading">
+            <span class="noc-kicker"><i class="bi bi-activity"></i> Pusat Kendali</span>
+            <h2>Kesehatan Sistem</h2>
+            <p>Memantau antrean notifikasi, callback pembayaran, dan sinkronisasi jaringan. Rincian hanya perlu dibuka ketika ada masalah.</p>
+          </div>
+          <div class="noc-head-status">
+            <span class="noc-health <%= noc.severity %>">
+              <i class="bi bi-circle-fill"></i> <%= noc.severity === 'healthy' ? 'Normal' : (noc.severity === 'warning' ? 'Perlu Perhatian' : 'Tindakan Diperlukan') %>
+            </span>
+            <time datetime="<%= noc.generatedAt || '' %>">Diperiksa <%= nocTime(noc.generatedAt) %></time>
+          </div>
         </div>
         <div class="noc-grid">
           <div class="noc-metric">
-            <small>Antrean</small>
-            <strong><%= Number(noc.queue?.pending || 0) %></strong>
-            <span><%= Number(noc.queue?.processing || 0) %> diproses</span>
+            <span class="noc-metric-icon"><i class="bi bi-inboxes"></i></span>
+            <div class="noc-metric-copy"><small>Antrean</small><strong><%= Number(noc.queue?.pending || 0) %></strong><span><%= Number(noc.queue?.processing || 0) %> sedang diproses</span></div>
           </div>
-          <div class="noc-metric">
-            <small>Pesan Gagal</small>
-            <strong><%= Number(noc.queue?.failed || 0) %></strong>
-            <span><%= Number(noc.queue?.sent || 0) %> terkirim</span>
+          <div class="noc-metric <%= Number(noc.queue?.failed || 0) > 0 ? 'danger' : 'success' %>">
+            <span class="noc-metric-icon"><i class="bi bi-<%= Number(noc.queue?.failed || 0) > 0 ? 'exclamation-triangle' : 'check2-circle' %>"></i></span>
+            <div class="noc-metric-copy"><small>Pengiriman</small><strong><%= Number(noc.queue?.failed || 0) %> gagal</strong><span><%= Number(noc.queue?.sent || 0) %> berhasil terkirim</span></div>
           </div>
-          <div class="noc-metric">
-            <small>Webhook</small>
-            <strong><%= Number(noc.payments?.failed || 0) %></strong>
-            <span><%= Number(noc.payments?.completed24h || 0) %> sukses 24 jam</span>
+          <div class="noc-metric <%= nocFailedPayments > 0 ? 'danger' : (nocUnmatchedPayments > 0 ? 'warning' : 'success') %>">
+            <span class="noc-metric-icon"><i class="bi bi-arrow-left-right"></i></span>
+            <div class="noc-metric-copy"><small>Pembayaran</small><strong><%= nocFailedPayments + nocUnmatchedPayments %> perlu ditinjau</strong><span><%= nocUnmatchedPayments %> mutasi belum cocok · <%= Number(noc.payments?.completed24h || 0) %> callback sukses</span></div>
           </div>
-          <div class="noc-metric">
-            <small>Operasional</small>
-            <strong><%= Number(noc.operations?.openTickets || 0) + Number(noc.operations?.approvals || 0) + Number(noc.operations?.networkFailed || 0) %></strong>
-            <span><%= Number(noc.operations?.networkFailed || 0) %> sinkron gagal</span>
+          <div class="noc-metric <%= Number(noc.operations?.networkFailed || 0) > 0 ? 'warning' : '' %>">
+            <span class="noc-metric-icon"><i class="bi bi-diagram-3"></i></span>
+            <div class="noc-metric-copy"><small>Operasional</small><strong><%= Number(noc.operations?.openTickets || 0) + Number(noc.operations?.approvals || 0) + Number(noc.operations?.networkFailed || 0) + Number(noc.operations?.openIspOutages || 0) %></strong><span><%= Number(noc.operations?.openIspOutages || 0) %> gangguan ISP · <%= Number(noc.operations?.networkFailed || 0) %> sinkronisasi gagal</span></div>
           </div>
         </div>
-        <% if ((noc.failedJobs || []).length || (noc.failedWebhooks || []).length || (noc.failedNetworkSyncs || []).length) { %>
-          <div class="noc-issues">
-            <% (noc.failedJobs || []).forEach((job) => { %>
-              <div class="noc-issue">
-                <div>
-                  <strong><%= String(job.channel || '').toUpperCase() %> #<%= job.id %> - <%= job.job_type %></strong>
-                  <span><%= job.last_error || 'Pengiriman gagal' %></span>
-                </div>
-                <form method="post" action="/admin/noc/notification-jobs/<%= job.id %>/retry">
-                  <button class="btn btn-g btn-sm" type="submit" title="Kirim ulang"><i class="bi bi-arrow-repeat"></i></button>
-                </form>
+        <% if ((noc.failedJobs || []).length || (noc.failedWebhooks || []).length || (noc.failedNetworkSyncs || []).length || nocUnmatchedPayments > 0) { %>
+          <details class="noc-issue-panel">
+            <summary>
+              <span class="noc-issue-summary-icon"><i class="bi bi-exclamation-triangle"></i></span>
+              <span class="noc-issue-summary-copy"><strong><%= nocIssueCount %> masalah terbaru perlu ditinjau</strong><small>Riwayat disembunyikan agar halaman tetap ringkas.</small></span>
+              <span class="noc-issue-summary-action"><span>Lihat rincian</span><i class="bi bi-chevron-down"></i></span>
+            </summary>
+            <div class="noc-issue-panel-body">
+              <div class="noc-issue-toolbar">
+                <p>Coba kirim ulang jika layanan sudah pulih. Pembersihan hanya mengarsipkan kegagalan notifikasi; masalah baru tetap akan muncul.</p>
+                <% if ((noc.failedJobs || []).length) { %>
+                  <form method="post" action="/admin/noc/notification-jobs/failed/dismiss" onsubmit="return confirm('Bersihkan semua pesan gagal dari panel NOC? Data akan diarsipkan dan dihapus otomatis setelah masa retensi.')">
+                    <button class="noc-dismiss-button" type="submit"><i class="bi bi-archive"></i> Bersihkan daftar gagal</button>
+                  </form>
+                <% } %>
               </div>
-            <% }) %>
-            <% (noc.failedWebhooks || []).forEach((event) => { %>
-              <div class="noc-issue">
-                <div>
-                  <strong>WEBHOOK <%= String(event.provider || '').toUpperCase() %> #<%= event.id %></strong>
-                  <span><%= event.last_error || 'Proses webhook berhenti' %></span>
-                </div>
-                <a class="btn btn-g btn-sm" href="/admin/settings#settings-monitoring" title="Buka log"><i class="bi bi-box-arrow-up-right"></i></a>
+              <div class="noc-issues">
+                <% if (nocUnmatchedPayments > 0) { %>
+                  <div class="noc-issue">
+                    <span class="noc-issue-icon webhook"><i class="bi bi-receipt"></i></span>
+                    <div class="noc-issue-main"><div class="noc-issue-meta"><span>Mutasi 24 jam terakhir</span></div><strong><%= nocUnmatchedPayments %> pembayaran belum cocok</strong><span>Periksa nama pengirim dan nominal sebelum menautkan ke tagihan. Jangan melunasi otomatis jika identitas ambigu.</span></div>
+                    <a class="noc-retry-button" href="/admin/settings#settings-monitoring"><i class="bi bi-box-arrow-up-right"></i><span>Buka log</span></a>
+                  </div>
+                <% } %>
+                <% (noc.failedJobs || []).forEach((job) => { const channel = String(job.channel || '').toLowerCase(); %>
+                  <div class="noc-issue">
+                    <span class="noc-issue-icon <%= channel %>"><i class="bi bi-<%= channel === 'whatsapp' ? 'whatsapp' : 'bell' %>"></i></span>
+                    <div class="noc-issue-main">
+                      <div class="noc-issue-meta"><span><%= channel === 'whatsapp' ? 'WhatsApp' : 'Push Notification' %> #<%= job.id %></span><time><%= nocTime(job.updated_at) %></time></div>
+                      <strong><%= job.job_type === 'external_ids' ? 'Notifikasi aplikasi' : 'Pesan pelanggan' %></strong>
+                      <span><%= job.last_error || 'Pengiriman gagal' %></span>
+                      <small>Sudah dicoba <%= Number(job.attempts || 0) %> kali</small>
+                    </div>
+                    <form method="post" action="/admin/noc/notification-jobs/<%= job.id %>/retry">
+                      <button class="noc-retry-button" type="submit" title="Kirim ulang"><i class="bi bi-arrow-repeat"></i><span>Kirim ulang</span></button>
+                    </form>
+                  </div>
+                <% }) %>
+                <% (noc.failedWebhooks || []).forEach((event) => { %>
+                  <div class="noc-issue">
+                    <span class="noc-issue-icon webhook"><i class="bi bi-arrow-left-right"></i></span>
+                    <div class="noc-issue-main"><div class="noc-issue-meta"><span>Webhook <%= String(event.provider || '').toUpperCase() %> #<%= event.id %></span><time><%= nocTime(event.updated_at) %></time></div><strong>Callback pembayaran perlu diperiksa</strong><span><%= event.last_error || 'Proses webhook berhenti' %></span></div>
+                    <a class="noc-retry-button" href="/admin/settings#settings-monitoring"><i class="bi bi-box-arrow-up-right"></i><span>Buka log</span></a>
+                  </div>
+                <% }) %>
+                <% (noc.failedNetworkSyncs || []).forEach((event) => { %>
+                  <div class="noc-issue">
+                    <span class="noc-issue-icon network"><i class="bi bi-router"></i></span>
+                    <div class="noc-issue-main"><div class="noc-issue-meta"><span><%= String(event.provider || '').toUpperCase() %></span><time><%= nocTime(event.created_at) %></time></div><strong><%= event.customer_name || event.customer_code || ('Pelanggan #' + event.customer_id) %></strong><span><%= event.message || 'Sinkron jaringan gagal' %></span></div>
+                    <a class="noc-retry-button" href="/admin/customers?search=<%= encodeURIComponent(event.customer_code || event.customer_name || '') %>"><i class="bi bi-person"></i><span>Pelanggan</span></a>
+                  </div>
+                <% }) %>
               </div>
-            <% }) %>
-            <% (noc.failedNetworkSyncs || []).forEach((event) => { %>
-              <div class="noc-issue">
-                <div>
-                  <strong><%= String(event.provider || '').toUpperCase() %> - <%= event.customer_name || event.customer_code || ('Pelanggan #' + event.customer_id) %></strong>
-                  <span><%= event.message || 'Sinkron jaringan gagal' %></span>
+            </div>
+          </details>
+        <% } else { %>
+          <div class="noc-clear-state"><i class="bi bi-check-circle-fill"></i><span>Tidak ada kegagalan terbaru yang memerlukan tindakan.</span></div>
+        <% } %>
+      </section>
+
+      <section class="isp-panel" id="isp-monitoring">
+        <div class="isp-head">
+          <div>
+            <span class="noc-kicker"><i class="bi bi-reception-4"></i> Kesehatan Uplink</span>
+            <h2>Monitoring Jalur ISP</h2>
+            <p>Gangguan dikonfirmasi sesudah 3 pemeriksaan gagal dan dinyatakan pulih sesudah 2 pemeriksaan berhasil.</p>
+          </div>
+          <div class="isp-actions">
+            <form method="post" action="/admin/monitoring/isp-check"><button class="btn btn-g btn-sm" type="submit"><i class="bi bi-arrow-repeat"></i> Periksa sekarang</button></form>
+            <a class="btn btn-g btn-sm" href="/admin/monitoring?ispDays=30#isp-monitoring">30 hari</a>
+            <a class="btn btn-g btn-sm" href="/admin/monitoring?ispDays=90#isp-monitoring">90 hari</a>
+          </div>
+        </div>
+
+        <% if ((isp.uplinks || []).length) { %>
+          <div class="isp-grid">
+            <% (isp.uplinks || []).forEach((link) => { const state = ['up','down'].includes(link.current_status) ? link.current_status : 'unknown'; %>
+              <article class="isp-card">
+                <div class="isp-card-top">
+                  <div><h3><%= link.name %></h3><small><%= link.provider || 'Provider belum diisi' %> · <%= link.router_name || 'Router belum dipilih' %> · <%= link.role === 'backup' ? 'Cadangan' : 'Utama' %></small></div>
+                  <span class="isp-status <%= state %>"><i class="bi bi-circle-fill"></i><%= state === 'up' ? 'Normal' : (state === 'down' ? 'Gangguan' : 'Menunggu data') %></span>
                 </div>
-                <a class="btn btn-g btn-sm" href="/admin/customers?search=<%= encodeURIComponent(event.customer_code || event.customer_name || '') %>" title="Buka pelanggan"><i class="bi bi-person"></i></a>
-              </div>
+                <div class="isp-metrics">
+                  <div><small>Ketersediaan</small><strong><%= Number(link.availability_percent || 0).toFixed(3) %>%</strong></div>
+                  <div><small>Gangguan <%= isp.days %>h</small><strong><%= Number(link.incident_count || 0) %> kali</strong></div>
+                  <div><small>Total down</small><strong><%= ispDuration(link.downtime_seconds) %></strong></div>
+                  <div><small>Rata pulih</small><strong><%= ispDuration(link.mttr_seconds) %></strong></div>
+                </div>
+                <small style="display:block;margin-top:9px">Terakhir diperiksa <%= nocTime(link.last_checked_at) %> · Latensi <%= Number.isFinite(Number(link.last_latency_ms)) ? Number(link.last_latency_ms).toFixed(1) + ' ms' : '-' %><%= link.failover_uplink_name ? ' · Cadangan: ' + link.failover_uplink_name : '' %></small>
+              </article>
             <% }) %>
           </div>
+        <% } else { %>
+          <div class="isp-empty"><i class="bi bi-info-circle"></i> Belum ada jalur ISP. Tambahkan ISP utama terlebih dahulu, lalu Starlink sebagai jalur cadangan ketika sudah terpasang.</div>
         <% } %>
+
+        <% if ((isp.incidents || []).length) { %>
+          <details class="isp-history">
+            <summary>Riwayat gangguan <%= isp.days %> hari (<%= isp.incidents.length %>)</summary>
+            <table>
+              <thead><tr><th>Jalur</th><th>Mulai</th><th>Pulih</th><th>Durasi</th><th>Failover</th><th>Status</th></tr></thead>
+              <tbody><% isp.incidents.slice(0, 30).forEach((incident) => { %><tr>
+                <td><%= incident.uplink_name %></td><td><%= nocTime(incident.started_at) %></td><td><%= nocTime(incident.recovered_at) %></td>
+                <td><%= ispDuration(incident.duration_seconds) %></td><td><%= incident.failover_uplink_name || incident.failover_status || '-' %></td><td><%= incident.status === 'open' ? 'Aktif' : 'Pulih' %></td>
+              </tr><% }) %></tbody>
+            </table>
+          </details>
+        <% } %>
+
+        <details class="isp-config" <%= !(isp.uplinks || []).length ? 'open' : '' %>>
+          <summary><i class="bi bi-gear"></i> Tambah atau perbarui jalur ISP</summary>
+          <form class="isp-form" method="post" action="/admin/monitoring/isp-uplinks">
+            <div class="isp-field"><label>ID untuk pembaruan</label><input type="number" name="id" min="1" placeholder="Kosong = jalur baru"></div>
+            <div class="isp-field"><label>Nama jalur</label><input name="name" required placeholder="ISP Utama / Starlink"></div>
+            <div class="isp-field"><label>Provider</label><input name="provider" placeholder="Nama provider"></div>
+            <div class="isp-field"><label>Peran</label><select name="role"><option value="primary">Utama</option><option value="backup">Cadangan</option></select></div>
+            <div class="isp-field"><label>Router pemantau</label><select name="router_id" required><option value="">Pilih router</option><% (routers || []).forEach((router) => { %><option value="<%= router.id %>"><%= router.name %></option><% }) %></select></div>
+            <div class="isp-field"><label>Interface WAN</label><input name="interface_name" placeholder="contoh: pppoe-out1"></div>
+            <div class="isp-field"><label>Routing table</label><input name="routing_table" placeholder="opsional, contoh: to-isp1"></div>
+            <div class="isp-field"><label>Jalur failover</label><select name="failover_uplink_id"><option value="">Belum ada</option><% (isp.uplinks || []).filter((item) => item.role === 'backup').forEach((item) => { %><option value="<%= item.id %>"><%= item.name %></option><% }) %></select></div>
+            <div class="isp-field span-2"><label>Target uji, pisahkan koma</label><input name="probe_targets" required value="1.1.1.1, 8.8.8.8, 9.9.9.9"></div>
+            <div class="isp-checks">
+              <label><input type="checkbox" name="is_enabled" value="1" checked> Aktif dipantau</label>
+              <label><input type="checkbox" name="notify_admin" value="1" checked> Notifikasi aplikasi admin</label>
+              <label><input type="checkbox" name="notify_customers" value="1"> Notifikasi aplikasi pelanggan</label>
+              <label><input type="checkbox" name="failover_enabled" value="1"> Tandai failover aktif</label>
+            </div>
+            <div><button class="btn btn-p btn-sm" type="submit"><i class="bi bi-check2"></i> Simpan jalur</button></div>
+          </form>
+        </details>
       </section>
 
       <section class="onu-hero">
@@ -297,7 +522,7 @@
         </div>
         <div class="onu-hero-badges">
           <span class="onu-pill <%= systemStatusClass %>">
-            <i class="bi bi-heart-pulse"></i> Sistem <%= String(healthStatus.status || '').toUpperCase() %>
+            <i class="bi bi-heart-pulse"></i> Aplikasi <%= String(healthStatus.status || '').toUpperCase() %>
           </span>
           <span class="onu-pill <%= dependencies.genieacs.status === 'online' ? 'good' : 'bad' %>">
             <i class="bi bi-router"></i> GenieACS <%= String(dependencies.genieacs.status || '-').toUpperCase() %>
@@ -340,10 +565,15 @@
         </div>
       </section>
 
-      <section class="onu-tools">
+      <section class="onu-list-card" id="onu-device-list">
+        <div class="onu-list-head">
+          <div><h3>Daftar ONU</h3><p>Geser tabel untuk melihat semua kolom. Detail lengkap tersedia di tombol mata.</p></div>
+          <span class="onu-count" id="device-count">-</span>
+        </div>
+      <div class="onu-tools">
         <div class="sinput">
           <i class="bi bi-search"></i>
-          <input class="fc" id="search-device" placeholder="Cari tag, serial number, IP, atau username PPPoE">
+          <input class="fc" id="search-device" aria-label="Cari ONU atau pelanggan" placeholder="Cari nama WiFi (SSID), pelanggan, tag, SN, IP, atau PPPoE">
         </div>
         <select class="fs" id="filter-status">
           <option value="all">Semua Status</option>
@@ -358,35 +588,64 @@
           <span class="live-dot"></span>
           <span>Realtime GenieACS</span>
         </div>
-      </section>
-
-      <section class="onu-list-card">
-        <div class="onu-list-head">
-          <div>
-            <h3>Daftar ONU</h3>
-            <p>Geser kiri kanan di HP.</p>
-          </div>
-          <span class="onu-count" id="device-count">-</span>
+      </div>
+        <div class="onu-view-tools">
+          <select id="filter-signal" aria-label="Filter kualitas RX">
+            <option value="all">Semua kualitas RX</option>
+            <option value="good">RX baik</option><option value="fair">RX sedang</option><option value="poor">RX lemah</option><option value="unknown">RX tidak tersedia</option>
+          </select>
+          <select id="filter-model" aria-label="Filter model ONU"><option value="all">Semua model</option></select>
+          <select id="onu-sort" aria-label="Urutan perangkat">
+            <option value="default">Urutan ACS</option><option value="recent">Inform terbaru</option><option value="oldest">Inform terlama</option><option value="weakest">RX terlemah</option>
+          </select>
+          <details class="onu-columns"><summary><i class="bi bi-layout-three-columns" aria-hidden="true"></i>Kolom</summary>
+            <div class="onu-columns-menu">
+              <label><input type="checkbox" data-onu-column="1" checked>Tag pelanggan</label>
+              <label><input type="checkbox" data-onu-column="2" checked>Model</label>
+              <label><input type="checkbox" data-onu-column="3" checked>RX Power</label>
+              <label><input type="checkbox" data-onu-column="5" checked>PPPoE</label>
+              <label><input type="checkbox" data-onu-column="6" checked>IP</label>
+              <label><input type="checkbox" data-onu-column="7" checked>SSID</label>
+              <label><input type="checkbox" data-onu-column="8" checked>Last Inform</label>
+            </div>
+          </details>
+          <span class="onu-signal-note">RX baik ≥ −25 · sedang ≥ −28 dBm<br>RX terakhir dilaporkan; cek status dan waktu inform.</span>
         </div>
         <div id="loading-devices" class="onu-loading">Memuat data ONU...</div>
         <div class="onu-table-shell">
           <div class="onu-table-wrap">
             <table class="onu-table">
+              <colgroup><col style="width:135px"><col style="width:120px"><col style="width:120px"><col style="width:100px"><col style="width:85px"><col style="width:130px"><col style="width:115px"><col style="width:115px"><col style="width:110px"><col style="width:190px"></colgroup>
               <thead>
                 <tr>
-                  <th>Pelanggan</th>
-                  <th>Perangkat</th>
-                  <th>Jaringan</th>
-                  <th>Status</th>
-                  <th>Aksi</th>
+                  <th scope="col">Serial Number</th>
+                  <th scope="col">Pelanggan / Tag</th>
+                  <th scope="col">Model</th>
+                  <th scope="col">RX Power</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">PPPoE</th>
+                  <th scope="col">IP</th>
+                  <th scope="col">SSID</th>
+                  <th scope="col">Last Inform</th>
+                  <th scope="col">Aksi</th>
                 </tr>
               </thead>
               <tbody id="devices-tbody">
-                <tr><td colspan="5" class="onu-loading">Memuat perangkat...</td></tr>
+                <tr><td colspan="10" class="onu-loading">Memuat perangkat...</td></tr>
               </tbody>
             </table>
           </div>
         </div>
+      <nav class="onu-pagination" aria-label="Halaman daftar ONU">
+        <span id="onu-page-summary" role="status" aria-live="polite">Memuat perangkat...</span>
+        <div class="onu-pagination-controls">
+          <label for="onu-page-size">Per halaman</label>
+          <select id="onu-page-size"><option value="10">10</option><option value="20" selected>20</option><option value="50">50</option></select>
+          <button type="button" id="onu-page-prev" disabled>Sebelumnya</button>
+          <span id="onu-page-number">1 / 1</span>
+          <button type="button" id="onu-page-next" disabled>Berikutnya</button>
+        </div>
+      </nav>
       </section>
 
       <section class="onu-summary-grid">
@@ -546,6 +805,8 @@ const I18N = {
 let devicesData = [];
 let allDevicesData = [];
 let activeOnuFilter = 'all';
+let onuPage = 1;
+let onuPageSize = 20;
 const requestedDeviceTag = String(new URLSearchParams(window.location.search).get('device') || '').trim();
 let requestedDeviceHandled = false;
 
@@ -650,11 +911,70 @@ function deviceLastInform(value) {
   }
 }
 
+function compactLastInform(value) {
+  const timestamp = value ? new Date(value).getTime() : NaN;
+  if (!Number.isFinite(timestamp)) return '-';
+  const elapsed = Math.max(0, Date.now() - timestamp);
+  if (elapsed < 60000) return 'Baru saja';
+  if (elapsed < 3600000) return `${Math.floor(elapsed / 60000)} menit lalu`;
+  if (elapsed < 86400000) return `${Math.floor(elapsed / 3600000)} jam lalu`;
+  return `${Math.floor(elapsed / 86400000)} hari lalu`;
+}
+
+function getOnuSignal(value) {
+  const raw = String(value ?? '').trim();
+  const valid = /^-?\d+(?:[.,]\d+)?(?:\s*dBm)?$/i.test(raw);
+  const number = valid ? Number(raw.replace(/\s*dBm$/i, '').replace(',', '.')) : NaN;
+  const known = Number.isFinite(number) && number < 0 && number >= -60;
+  const tone = known ? (number >= -25 ? 'good' : number >= -28 ? 'fair' : 'poor') : 'unknown';
+  const label = known ? `${number} dBm` : (raw && raw !== 'N/A' ? raw : '-');
+  return { tone, label, number: known ? number : null };
+}
+
+function signalChip(value) {
+  const signal = getOnuSignal(value);
+  return `<span class="onu-rx ${signal.tone}" title="RX terakhir dilaporkan ONU; bukan pengukuran langsung"><i class="bi bi-reception-3" aria-hidden="true"></i>${escapeHtml(signal.label)}</span>`;
+}
+
+function syncOnuColumns() {
+  const table = document.querySelector('.onu-table');
+  document.querySelectorAll('[data-onu-column]').forEach((input) => {
+    const index = Number(input.dataset.onuColumn);
+    table.querySelectorAll('tr').forEach(row => {
+      if (row.cells.length === 10) row.cells[index].hidden = !input.checked;
+    });
+    const column = table.querySelectorAll('col')[index];
+    if (column) column.hidden = !input.checked;
+  });
+  const columns = [...table.querySelectorAll('col')];
+  const visible = columns.filter(column => !column.hidden);
+  const minimumWidth = visible.reduce((sum, column) => sum + parseInt(column.style.width, 10), 0)
+    + (window.matchMedia('(max-width:640px)').matches ? 50 : 0);
+  table.style.minWidth = `${minimumWidth}px`;
+  table.parentElement.style.minWidth = `${minimumWidth}px`;
+  table.querySelectorAll('td[colspan]').forEach(cell => { cell.colSpan = visible.length; });
+}
+
+function refreshOnuFilterOptions() {
+  const modelSelect = document.getElementById('filter-model');
+  const selected = modelSelect.value;
+  const models = [...new Set(allDevicesData.map(device => String(device.model || '-')))].sort((a, b) => a.localeCompare(b));
+  modelSelect.innerHTML = '<option value="all">Semua model</option>' + models.map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join('');
+  modelSelect.value = models.includes(selected) ? selected : 'all';
+  const counts = {good:0,fair:0,poor:0,unknown:0};
+  allDevicesData.forEach(device => { counts[getOnuSignal(device.rxPower).tone] += 1; });
+  const names = {good:'RX baik',fair:'RX sedang',poor:'RX lemah',unknown:'RX tidak tersedia'};
+  for (const [tone, name] of Object.entries(names)) {
+    document.querySelector(`#filter-signal option[value="${tone}"]`).textContent = `${name} (${counts[tone]})`;
+  }
+}
+
 function renderDesktopRows(devices) {
   const tbody = document.getElementById('devices-tbody');
   if (!tbody) return;
   if (!devices.length) {
-    tbody.innerHTML = `<tr><td colspan="5" class="onu-loading">${I18N.noDevices}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="onu-loading">${I18N.noDevices}</td></tr>`;
+    syncOnuColumns();
     return;
   }
 
@@ -665,36 +985,29 @@ function renderDesktopRows(devices) {
     const safeIp = escapeHtml(device.pppoeIP && device.pppoeIP !== '-' ? device.pppoeIP : I18N.noIp);
     const safeModel = escapeHtml(device.model && device.model !== '-' ? device.model : 'ONU Device');
     const safeSn = escapeHtml(device.serialNumber || '-');
-    const safeRx = escapeHtml(device.rxPower || '-');
-    const safeUptime = escapeHtml(device.uptime || '-');
+    const safeTags = escapeHtml(Array.isArray(device.tags) ? device.tags.join(', ') : '');
+    const customerId = Number(device.customerId);
+    const customerLink = device.customerMatchStatus === 'matched' && Number.isSafeInteger(customerId) && customerId > 0
+      ? `<a class="btn btn-g btn-icon btn-sm" href="/admin/customers?openDetail=${customerId}" title="Detail pelanggan: ${escapeHtml(device.customerName || tag)}" aria-label="Detail pelanggan ${escapeHtml(device.customerName || tag)}"><i class="bi bi-person-vcard" aria-hidden="true"></i></a>`
+      : `<button class="btn btn-g btn-icon btn-sm" type="button" disabled title="${device.customerMatchStatus === 'ambiguous' ? 'Identitas ONU cocok dengan beberapa pelanggan; perlu diperiksa' : 'ONU belum terhubung dengan pelanggan billing'}" aria-label="Detail pelanggan belum tersedia"><i class="bi bi-person-vcard" aria-hidden="true"></i></button>`;
     return `
       <tr>
-        <td>
-          <div class="onu-device-name">${tag}</div>
-          <div class="onu-sub">${deviceLastInform(device.lastInform)}</div>
-        </td>
-        <td>
-          <div class="onu-device-name">${safeModel}</div>
-          <div class="onu-sub">SN: ${safeSn}</div>
-        </td>
-        <td>
-          <div class="onu-metrics">
-            <div>${safePppoe}</div>
-            <div class="onu-sub">${safeIp}</div>
-            <div class="onu-sub">${safeSsid}</div>
-          </div>
-        </td>
-        <td>
-          ${statusChip(device.status)}
-          <div class="onu-sub">RX ${safeRx}</div>
-          <div class="onu-sub">${safeUptime}</div>
-        </td>
+        <td><span class="onu-cell serial" title="${safeSn}">${safeSn}</span></td>
+        <td><span class="onu-tag" title="${safeTags || tag}">${safeTags || '-'}</span></td>
+        <td><span class="onu-cell" title="${safeModel}">${safeModel}</span></td>
+        <td>${signalChip(device.rxPower)}</td>
+        <td>${statusChip(device.status)}</td>
+        <td><span class="onu-cell" title="${safePppoe}">${safePppoe}</span></td>
+        <td><span class="onu-cell" title="${safeIp}">${safeIp}</span></td>
+        <td><span class="onu-cell" title="${safeSsid}">${safeSsid}</span></td>
+        <td><span class="onu-cell" title="${escapeHtml(deviceLastInform(device.lastInform))}">${compactLastInform(device.lastInform)}</span></td>
         <td>
           <div class="onu-actions">
-            <button class="btn btn-g btn-icon btn-sm" type="button" title="Detail" data-device-action="detail" data-device-tag="${tag}"><i class="bi bi-eye"></i></button>
-            <button class="btn btn-p btn-icon btn-sm" type="button" title="SSID" data-device-action="ssid" data-device-tag="${tag}" data-device-ssid="${escapeHtml(device.ssid || '')}"><i class="bi bi-wifi"></i></button>
-            <button class="btn btn-g btn-icon btn-sm" type="button" title="Password" data-device-action="password" data-device-tag="${tag}"><i class="bi bi-key"></i></button>
-            <button class="btn btn-d btn-icon btn-sm" type="button" title="Reboot" data-device-action="reboot" data-device-tag="${tag}"><i class="bi bi-power"></i></button>
+            ${customerLink}
+            <button class="btn btn-g btn-icon btn-sm" type="button" title="Detail" aria-label="Lihat detail ${tag}" data-device-action="detail" data-device-tag="${tag}"><i class="bi bi-eye" aria-hidden="true"></i></button>
+            <button class="btn btn-p btn-icon btn-sm" type="button" title="SSID" aria-label="Ubah SSID ${tag}" data-device-action="ssid" data-device-tag="${tag}" data-device-ssid="${escapeHtml(device.ssid || '')}"><i class="bi bi-wifi" aria-hidden="true"></i></button>
+            <button class="btn btn-g btn-icon btn-sm" type="button" title="Password" aria-label="Ubah password ${tag}" data-device-action="password" data-device-tag="${tag}"><i class="bi bi-key" aria-hidden="true"></i></button>
+            <button class="btn btn-d btn-icon btn-sm" type="button" title="Reboot" aria-label="Reboot ${tag}" data-device-action="reboot" data-device-tag="${tag}"><i class="bi bi-power" aria-hidden="true"></i></button>
           </div>
         </td>
       </tr>
@@ -710,18 +1023,24 @@ function renderDesktopRows(devices) {
       else if (action === 'reboot') rebootDevice(tag);
     });
   });
+  syncOnuColumns();
 }
 
 function getFilteredDevices() {
   const searchTerm = String(document.getElementById('search-device')?.value || '').trim().toLowerCase();
-  return allDevicesData.filter((device) => {
+  const signalFilter = document.getElementById('filter-signal').value;
+  const modelFilter = document.getElementById('filter-model').value;
+  const filtered = allDevicesData.filter((device) => {
     const matchesStat = matchesOnuStatFilter(device, activeOnuFilter);
     if (!matchesStat) return false;
+    if (signalFilter !== 'all' && getOnuSignal(device.rxPower).tone !== signalFilter) return false;
+    if (modelFilter !== 'all' && String(device.model || '-') !== modelFilter) return false;
 
     if (!searchTerm) return true;
 
     const haystack = [
       device.id,
+      device.customerName,
       ...(Array.isArray(device.tags) ? device.tags : []),
       device.serialNumber,
       device.pppoeIP,
@@ -736,13 +1055,37 @@ function getFilteredDevices() {
 
     return haystack.includes(searchTerm);
   });
+  const order = document.getElementById('onu-sort').value;
+  const informTime = device => {
+    const time = device.lastInform ? new Date(device.lastInform).getTime() : NaN;
+    return Number.isFinite(time) ? time : null;
+  };
+  if (order === 'recent' || order === 'oldest') filtered.sort((a,b) => {
+    const left = informTime(a), right = informTime(b);
+    if (left === null) return right === null ? 0 : 1;
+    if (right === null) return -1;
+    return order === 'recent' ? right - left : left - right;
+  });
+  if (order === 'weakest') filtered.sort((a,b) => (getOnuSignal(a.rxPower).number ?? Infinity) - (getOnuSignal(b.rxPower).number ?? Infinity));
+  return filtered;
 }
 
-function applyDeviceFilters() {
+function applyDeviceFilters(resetPage = true) {
+  if (resetPage) onuPage = 1;
   devicesData = getFilteredDevices();
   const countEl = document.getElementById('device-count');
   if (countEl) countEl.textContent = String(devicesData.length);
-  renderDesktopRows(devicesData);
+  const total = devicesData.length;
+  const pages = Math.max(1, Math.ceil(total / onuPageSize));
+  onuPage = Math.max(1, Math.min(onuPage, pages));
+  const start = (onuPage - 1) * onuPageSize;
+  renderDesktopRows(devicesData.slice(start, start + onuPageSize));
+  document.getElementById('onu-page-summary').textContent = total
+    ? `${start + 1}–${Math.min(start + onuPageSize, total)} dari ${total} ONU`
+    : 'Tidak ada ONU yang sesuai';
+  document.getElementById('onu-page-number').textContent = `${onuPage} / ${pages}`;
+  document.getElementById('onu-page-prev').disabled = onuPage <= 1;
+  document.getElementById('onu-page-next').disabled = onuPage >= pages;
 }
 
 async function loadDevices() {
@@ -755,6 +1098,7 @@ async function loadDevices() {
       throw new Error(data?.detail || data?.message || data?.error || I18N.loadFailed);
     }
     allDevicesData = Array.isArray(data.devices) ? data.devices : [];
+    refreshOnuFilterOptions();
     renderStatCards(allDevicesData);
     const shouldOpenRequestedDevice = Boolean(requestedDeviceTag && !requestedDeviceHandled);
     if (shouldOpenRequestedDevice) {
@@ -762,16 +1106,23 @@ async function loadDevices() {
       const searchInput = document.getElementById('search-device');
       if (searchInput) searchInput.value = requestedDeviceTag;
     }
-    applyDeviceFilters();
+    applyDeviceFilters(shouldOpenRequestedDevice);
     if (shouldOpenRequestedDevice) {
       await showDetail(requestedDeviceTag);
     }
   } catch (error) {
     console.error('loadDevices failed', error);
     allDevicesData = [];
+    refreshOnuFilterOptions();
     devicesData = [];
+    onuPage = 1;
+    document.getElementById('device-count').textContent = '-';
+    document.getElementById('onu-page-summary').textContent = I18N.loadFailed;
+    document.getElementById('onu-page-number').textContent = '1 / 1';
+    document.getElementById('onu-page-prev').disabled = true;
+    document.getElementById('onu-page-next').disabled = true;
     const tbody = document.getElementById('devices-tbody');
-    if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="onu-loading" style="color:var(--danger)">${I18N.loadFailed}</td></tr>`;
+    if (tbody) tbody.innerHTML = `<tr><td colspan="10" class="onu-loading" style="color:var(--danger)">${I18N.loadFailed}</td></tr>`;
   } finally {
     if (loadingEl) loadingEl.style.display = 'none';
   }
@@ -786,7 +1137,7 @@ async function showDetail(tag) {
   const detailEl = document.getElementById('device-detail');
   if (detailEl) detailEl.innerHTML = `<div class="onu-loading">${I18N.loading}</div>`;
   try {
-    const response = await fetch('/admin/api/device/' + encodeURIComponent(tag));
+    const response = await fetch('/admin/api/device/' + encodeURIComponent(tag) + '?inform=1');
     const data = await response.json();
     const detailHtml = `
       <div class="onu-detail-grid">
@@ -939,6 +1290,25 @@ document.getElementById('btn-save-password')?.addEventListener('click', async fu
   }
 });
 
+['filter-signal','filter-model','onu-sort'].forEach(id => {
+  document.getElementById(id).addEventListener('change', () => applyDeviceFilters());
+});
+document.querySelectorAll('[data-onu-column]').forEach(input => {
+  input.addEventListener('change', syncOnuColumns);
+});
+window.addEventListener('resize', syncOnuColumns);
+document.getElementById('onu-page-prev').addEventListener('click', () => {
+  onuPage -= 1;
+  applyDeviceFilters(false);
+});
+document.getElementById('onu-page-next').addEventListener('click', () => {
+  onuPage += 1;
+  applyDeviceFilters(false);
+});
+document.getElementById('onu-page-size').addEventListener('change', (event) => {
+  onuPageSize = [10, 20, 50].includes(Number(event.target.value)) ? Number(event.target.value) : 20;
+  applyDeviceFilters();
+});
 document.getElementById('filter-status')?.addEventListener('change', () => {
   activeOnuFilter = document.getElementById('filter-status')?.value || 'all';
   syncOnuStatCards();

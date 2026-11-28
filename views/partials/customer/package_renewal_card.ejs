@@ -1,0 +1,17 @@
+<section class="home-bill-card" aria-label="Paket prabayar">
+  <div class="home-bill-heading"><i class="bi bi-calendar2-check" aria-hidden="true"></i><strong>Prabayar · isi paket</strong><span class="home-billing-state tone-<%= packagePeriodData?.packageActive ? 'success' : 'warning' %>"><%= packagePeriodData?.packageActive ? 'Aktif' : packagePeriodData?.packagePending ? 'Aktivasi' : 'Perlu diisi' %></span></div>
+  <strong class="home-billing-amount"><%= packagePeriodData?.packageActive ? 'Paket aktif' : packagePeriodData?.packagePending ? 'Menunggu aktivasi' : 'Isi paket kembali' %></strong>
+  <small class="home-bill-meta"><%= packagePeriodData?.statusLabel || 'Belum ada masa aktif paket' %></small>
+  <% if (packagePeriodData?.due) { %><div class="home-due-note"><i class="bi bi-calendar3" aria-hidden="true"></i><span>Berlaku hingga <strong><%= packagePeriodData.dueLabel %></strong></span><span class="home-due-count"><%= packagePeriodData.countdownLabel %></span></div><% } %>
+  <small class="home-bill-meta">Paket berlaku 1 bulan. Bulan yang tidak diisi tidak menjadi tunggakan.</small>
+  <% if (profileData.status==='inactive') { %>
+    <button class="home-primary-action" type="button" onclick="openAppTab('ticketing')">Hubungi admin untuk aktivasi <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+  <% } else if (packagePeriodData?.packagePending) { %>
+    <small class="home-bill-meta">Pembayaran sudah diterima. Layanan sedang diaktifkan; Anda tidak perlu membeli paket lagi.</small>
+  <% } else if (homeHasUnpaid) { %>
+    <div class="home-due-note"><span>Pesanan perpanjangan</span><strong><%= formatCurrency(homeTotalUnpaid) %></strong></div>
+    <button class="home-primary-action" type="button" onclick="openPaymentModal()">Bayar pesanan paket <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+  <% } else { %>
+    <form method="POST" action="/customer/package/renew"><button class="home-primary-action" type="submit">Perpanjang paket 1 bulan <i class="bi bi-arrow-right" aria-hidden="true"></i></button></form>
+  <% } %>
+</section>

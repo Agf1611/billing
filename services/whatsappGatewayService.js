@@ -3,6 +3,8 @@ const QRCode = require('qrcode');
 const { getSetting } = require('../config/settingsManager');
 const { logger } = require('../config/logger');
 const { normalizePhoneDigits } = require('./phoneService');
+const { buildLinkButtonMessage } = require('./whatsappLinkButtons');
+const { appendAutomaticNotice } = require('./automaticMessageNotice');
 
 function getProvider() {
   const provider = String(getSetting('whatsapp_provider', 'local') || 'local').trim().toLowerCase();
@@ -187,19 +189,40 @@ async function sendText(to, text) {
 
   if (getProvider() === 'mpwa') {
     const config = getMpwaConfig();
+    const buttons = getSetting('whatsapp_mpwa_url_buttons_enabled', true) !== false
+      ? buildLinkButtonMessage(message) : null;
+    if (buttons) return sendMpwaLinkButtons(digits, buttons, config);
     const payload = {
       [config.numberField]: digits,
-      [config.messageField]: message
+      [config.messageField]: appendAutomaticNotice(message)
     };
     if (config.numberField !== 'phone') payload.phone = digits;
     if (config.numberField !== 'to') payload.to = digits;
-    if (config.messageField !== 'text') payload.text = message;
+    if (config.messageField !== 'text') payload.text = appendAutomaticNotice(message);
     await postMpwa(config.sendPath, payload);
     return true;
   }
 
   const mod = await getLocalModule();
-  return Boolean(await mod.sendWA(digits, message));
+  return Boolean(await mod.sendWA(digits, appendAutomaticNotice(message)));
+}
+
+async function sendMpwaLinkButtons(digits, buttons, config, mediaUrl = '') {
+  try {
+    await postMpwa('/send-template', {
+      number: digits,
+      sender: config.device,
+      ...buttons,
+      message: appendAutomaticNotice(buttons.message),
+      ...(mediaUrl ? { url: mediaUrl } : {})
+    });
+    return true;
+  } catch (error) {
+    // A relay may have completed before a response was lost. Do not send a second
+    // plain-text message from the media fallback for the same attempt.
+    error.suppressWhatsappFallback = true;
+    throw error;
+  }
 }
 
 async function sendImage(to, imageBuffer, caption = '', options = {}) {
@@ -213,6 +236,9 @@ async function sendImage(to, imageBuffer, caption = '', options = {}) {
 
   if (getProvider() === 'mpwa') {
     const config = getMpwaConfig();
+    const buttons = getSetting('whatsapp_mpwa_url_buttons_enabled', true) !== false
+      ? buildLinkButtonMessage(captionText) : null;
+    if (buttons && mediaUrl) return sendMpwaLinkButtons(digits, buttons, config, mediaUrl);
     if (!config.imagePath) {
       logger.warn('[MPWA] Endpoint gambar belum diisi, mengirim caption sebagai teks.');
       return sendText(digits, captionText || 'Lampiran gambar tersedia.');
@@ -220,11 +246,11 @@ async function sendImage(to, imageBuffer, caption = '', options = {}) {
     if (mediaUrl) {
       const payload = {
         [config.numberField]: digits,
-        [config.messageField]: captionText,
+        [config.messageField]: appendAutomaticNotice(captionText || 'Lampiran informasi layanan.'),
         phone: digits,
         to: digits,
         media_type: 'image',
-        caption: captionText,
+        caption: appendAutomaticNotice(captionText || 'Lampiran informasi layanan.'),
         url: mediaUrl
       };
       await postMpwa(config.imagePath, payload);
@@ -235,7 +261,7 @@ async function sendImage(to, imageBuffer, caption = '', options = {}) {
   }
 
   const mod = await getLocalModule();
-  return Boolean(await mod.sendWAImage(digits, buffer, captionText));
+  return Boolean(await mod.sendWAImage(digits, buffer, appendAutomaticNotice(captionText || 'Lampiran informasi layanan.')));
 }
 
 async function restartLocalBot() {

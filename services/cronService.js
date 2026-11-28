@@ -13,8 +13,14 @@ const databaseMaintenanceSvc = require('./databaseMaintenanceService');
 const agentVoucherCleanupSvc = require('./agentVoucherCleanupService');
 const whatsappTemplateMedia = require('./whatsappTemplateMediaService');
 const notificationQueue = require('./notificationQueueService');
+const reminderEligibility = require('./billingReminderEligibilityService');
 const nocMonitoringSvc = require('./nocMonitoringService');
+const ticketSvc = require('./ticketService');
+const { notifyTicketSlaBreach } = require('./adminPaymentNotificationService');
 const isolationWhatsappNotificationSvc = require('./isolationWhatsappNotificationService');
+const networkSyncQueueSvc = require('./networkSyncQueueService');
+const serviceOrchestratorSvc = require('./serviceOrchestratorService');
+const networkIntegrationSvc = require('./networkIntegrationService');
 const { getSetting } = require('../config/settingsManager');
 const { hasStaticQrisEnabled } = require('./qrisService');
 const {
@@ -30,9 +36,12 @@ const {
   ensureDueDateLine
 } = require('./publicLinkService');
 
-let usageTrackingRunning = false;
 let fupCheckRunning = false;
 let agentVoucherCleanupRunning = false;
+let ticketMaintenanceRunning = false;
+let ticketCustomerWaitRunning = false;
+let isolationWatchdogRunning = false;
+let serviceOrchestratorRunning = false;
 
 function getEffectiveCustomerBillingDay(rawDay, month, year) {
   const day = Number(rawDay || 0) || Number(getSetting('isolir_day', 10) || 10) || 10;
@@ -52,9 +61,22 @@ function startOfLocalDay(date = new Date()) {
 function getDaysUntilInvoiceDue(invoice, customer, today = new Date()) {
   const dueAt = billingSvc.getInvoiceDueDate(invoice, customer?.isolate_day);
   if (!dueAt) return null;
-  const dueDay = startOfLocalDay(dueAt);
-  const currentDay = startOfLocalDay(today);
-  return Math.round((dueDay.getTime() - currentDay.getTime()) / (24 * 60 * 60 * 1000));
+  const current = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(today);
+  const parts = Object.fromEntries(current.map(part => [part.type, part.value]));
+  // Invoice due dates are calendar dates; compare them with the WIB calendar.
+  return Math.round((Date.UTC(dueAt.getFullYear(), dueAt.getMonth(), dueAt.getDate())
+    - Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day))) / 86400000);
+}
+
+function normalizeReminderDays(value, fallback = [3]) {
+  const values = Array.isArray(value) ? value : String(value ?? '').split(',');
+  const days = [...new Set(values
+    .map((item) => Number(String(item).trim()))
+    .filter((day) => [7, 3, 2, 1].includes(day)))]
+    .sort((a, b) => b - a);
+  return days.length ? days : [...fallback];
 }
 
 function isCustomerSpeedBoostActive(customer, now = new Date()) {
@@ -108,7 +130,7 @@ async function sendCustomerWhatsapp(phone, message, templateKey = '', options = 
     phone,
     String(message || '').trim(),
     templateKey,
-    { baseUrl: options.baseUrl || '' },
+    { baseUrl: options.baseUrl || '', reminderGuard: options.reminderGuard },
     options.queue || {}
   )?.id);
 }
@@ -124,69 +146,8 @@ function formatRupiahValue(value) {
   return Number(Math.max(0, Number(value || 0) || 0)).toLocaleString('id-ID');
 }
 
-function buildPaymentGuideMessage(customer, invoices = []) {
-  const invoiceList = Array.isArray(invoices) ? invoices.filter(Boolean) : [];
-  let primaryInvoice = invoiceList[0] || null;
-  if (
-    primaryInvoice &&
-    String(primaryInvoice.status || 'unpaid').toLowerCase() === 'unpaid' &&
-    (!Number(primaryInvoice.qris_amount_unique || 0) || !Number(primaryInvoice.qris_unique_code || 0)) &&
-    hasStaticQrisEnabled({
-      qris_static_enabled: getSetting('qris_static_enabled', undefined),
-      qris_static_payload: getSetting('qris_static_payload', ''),
-      qris_static_qr_url: getSetting('qris_static_qr_url', '')
-    }) &&
-    String(getSetting('qris_static_payload', '') || '').trim()
-  ) {
-    try {
-      const assigned = billingSvc.assignUniqueQrisForInvoice(primaryInvoice.id);
-      if (assigned) {
-        primaryInvoice = { ...primaryInvoice, ...assigned };
-        const idx = invoiceList.findIndex((inv) => Number(inv.id || 0) === Number(primaryInvoice.id || 0));
-        if (idx >= 0) invoiceList[idx] = { ...invoiceList[idx], ...assigned };
-      }
-    } catch (error) {
-      logger.warn(`[CRON] Gagal auto-assign kode unik INV-${primaryInvoice.id}: ${error.message || error}`);
-    }
-  }
-  const totalTagihan = invoiceList.reduce((sum, inv) => sum + (Number(inv.amount || 0) || 0), 0);
-  const includePpn = Number(customer?.package_include_ppn || 0) === 1;
-  const ppnPercent = includePpn ? Math.max(0, Number(customer?.package_ppn_percent || 0) || 0) : 0;
-  const lines = [];
-
-  if (includePpn && ppnPercent > 0 && totalTagihan > 0) {
-    const saleAmount = Math.round(totalTagihan / (1 + (ppnPercent / 100)));
-    const ppnAmount = Math.max(0, totalTagihan - saleAmount);
-    lines.push(
-      '',
-      `Rincian: Dasar Rp ${formatRupiahValue(saleAmount)} + PPN ${Number(ppnPercent || 0).toLocaleString('id-ID')}% Rp ${formatRupiahValue(ppnAmount)}`
-    );
-  }
-
-  if (invoiceList.length > 1) {
-    lines.push(
-      '',
-      `Total semua tagihan aktif: Rp ${formatRupiahValue(totalTagihan)} (${invoiceList.length} bulan/tagihan)`,
-      'Bayar Online bisa sekaligus semua tagihan atau pilih 1 bulan saja.',
-      'Jika transfer manual, bayar sesuai total bulan yang dipilih lalu kirim bukti ke admin.'
-    );
-    return lines.join('\n').trim();
-  }
-
-  const baseAmount = Number(primaryInvoice?.amount || 0) || 0;
-  const uniqueAmount = Number(primaryInvoice?.qris_amount_unique || 0) || 0;
-  const uniqueCode = Number(primaryInvoice?.qris_unique_code || 0) || 0;
-  const uniqueDelta = uniqueAmount > baseAmount ? (uniqueAmount - baseAmount) : uniqueCode;
-  if (baseAmount > 0 && uniqueAmount > 0 && uniqueDelta > 0) {
-    lines.push(
-      '',
-      `Nominal transfer: Rp ${formatRupiahValue(uniqueAmount)}`,
-      `Kode pembayaran: ${String(uniqueCode || uniqueDelta).padStart(3, '0')}`,
-      'Transfer sesuai nominal tersebut, lalu kirim bukti pembayaran ke admin.'
-    );
-  }
-
-  return lines.join('\n').trim();
+function buildPaymentGuideMessage() {
+  return "Pilih metode pembayaran dan ikuti nominal yang tertera di halaman Cek & Bayar.";
 }
 
 function buildWhatsappMessageContext(customer, invoices = []) {
@@ -196,6 +157,7 @@ function buildWhatsappMessageContext(customer, invoices = []) {
   const groupLink = String(getSetting('whatsapp_group_invite_link', '') || '').trim();
   return {
     nama: customer?.name || 'Pelanggan',
+    id_pelanggan: require('./publicLinkService').customerMessageCode(customer),
     paket: String(customer?.package_name || primaryInvoice?.package_name || '-').trim() || '-',
     tagihan: Number(totalTagihan || 0).toLocaleString('id-ID'),
     rincian: buildInvoicePeriods(invoiceList),
@@ -207,46 +169,9 @@ function buildWhatsappMessageContext(customer, invoices = []) {
     login_id: String(customer?.pppoe_username || customer?.genieacs_tag || customer?.phone || customer?.id || '').trim(),
     group_link: groupLink,
     group_line: groupLink ? `Grup pelanggan: ${groupLink}` : '',
-    payment_guide: buildPaymentGuideMessage(customer, invoiceList),
+    payment_guide: [require('./invoiceAmountPresentationService').invoiceMessageBreakdown(invoiceList, customer), buildPaymentGuideMessage(customer, invoiceList)].filter(Boolean).join('\n'),
     company: getSetting('company_header', 'ISP')
   };
-}
-
-function normalizeUsageTrackingUsername(value) {
-  return String(value || '').trim().toLowerCase();
-}
-
-// Helper: Message variation untuk menghindari spam detection
-function addMessageVariation(message, index) {
-  const variations = [
-    '',
-    '\n\n_',
-    '\n\n•',
-    '\n\n▪',
-    '\n\n▫'
-  ];
-  const suffix = variations[index % variations.length];
-  return message + suffix;
-}
-
-function isSqliteBusyError(error) {
-  const msg = String(error?.message || error || '').toLowerCase();
-  return msg.includes('database is locked') || msg.includes('sqlite_busy');
-}
-
-async function syncUsageTotalsWithRetry(customerId, totalIn, totalOut, at, meta, retries = 3) {
-  let lastError = null;
-  for (let attempt = 1; attempt <= retries; attempt += 1) {
-    try {
-      return usageSvc.syncUsageTotals(customerId, totalIn, totalOut, at, meta);
-    } catch (error) {
-      lastError = error;
-      if (!isSqliteBusyError(error) || attempt >= retries) throw error;
-      const waitMs = 150 * attempt;
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
-    }
-  }
-  throw lastError || new Error('sync usage failed');
 }
 
 async function repairPrepaidCoverageOnStartup() {
@@ -260,7 +185,7 @@ async function repairPrepaidCoverageOnStartup() {
       const coverage = billingSvc.reconcilePrepaidCoverage(customer.id, now, 'Pemulihan prabayar');
       voidedCount += Number(coverage.voided || 0);
       const status = String(customer.status || '').trim().toLowerCase();
-      if (coverage.covered && ['suspended', 'inactive'].includes(status)) {
+      if (coverage.covered && status === 'suspended') {
         await customerSvc.activateCustomer(customer.id);
         reactivatedCount++;
       }
@@ -276,16 +201,28 @@ async function repairPrepaidCoverageOnStartup() {
   }
 }
 
-function runMissingDueInvoiceCatchUp() {
+function runMissingDueInvoiceCatchUp(now = new Date()) {
   try {
-    const catchUp = billingSvc.generateMissingDueInvoices();
-    logger.info(
-      `[CRON] Catch-up tagihan selesai: periode=${catchUp.periodMonth}/${catchUp.periodYear}, ` +
-      `sampai_tgl=${catchUp.dueThroughDay}, eligible=${catchUp.eligible}, dibuat=${catchUp.count}.`
+    const result = billingSvc.ensureBillingCycleInvoices(now);
+    if (result.count > 0) logger.info(
+      '[CRON] Tagihan bulanan dan awal bulan berikutnya dilengkapi: dibuat=' + result.count
     );
-    return catchUp;
+    return result;
   } catch (error) {
-    logger.error(`[CRON] Gagal catch-up tagihan yang terlewat: ${error.message}`);
+    logger.error('[CRON] Gagal melengkapi tagihan bulanan: ' + error.message);
+    return null;
+  }
+}
+
+function runPostpaidInvoiceCatchUp() {
+  try {
+    const result = billingSvc.generatePostpaidInvoices();
+    if (result.count > 0) {
+      logger.info(`[CRON] Tagihan pascabayar ${result.periodMonth}/${result.periodYear}: dibuat=${result.count}.`);
+    }
+    return result;
+  } catch (error) {
+    logger.error(`[CRON] Gagal generate tagihan pascabayar: ${error.message}`);
     return null;
   }
 }
@@ -315,163 +252,11 @@ async function runVoucherExpiryCleanup(source = 'cron') {
   }
 }
 
-function startCronJobs() {
-  setImmediate(() => {
-    repairPrepaidCoverageOnStartup().catch((error) => {
-      logger.error(`[CRON] Pemulihan prabayar saat startup gagal: ${error.message}`);
-    });
-    runVoucherExpiryCleanup('startup').catch((error) => {
-      logger.error(`[CRON] Cleanup voucher saat startup gagal: ${error.message}`);
-    });
-  });
-
+let billingReminderRunning = false;
+async function runBillingReminders(now = new Date()) {
+  if (billingReminderRunning) return { skipped: true };
+  billingReminderRunning = true;
   try {
-    const pruned = customerSvc.pruneOldPortalNotifications(30);
-    if (Number(pruned?.changes || 0) > 0) {
-      logger.info(`[CRON] Membersihkan ${pruned.changes} pesan inbox pelanggan lama.`);
-    }
-  } catch (error) {
-    logger.warn(`[CRON] Gagal membersihkan inbox pelanggan saat startup: ${error.message}`);
-  }
-
-  cron.schedule('10,40 * * * *', async () => {
-    try {
-      const processed = await packageChangeSvc.processDueScheduledRequests(50);
-      if (processed > 0) {
-        logger.info(`[CRON] Berhasil memproses ${processed} request perubahan paket terjadwal.`);
-      }
-    } catch (error) {
-      logger.error(`[CRON] Gagal memproses request perubahan paket terjadwal: ${error.message}`);
-    }
-  });
-
-  cron.schedule('20 3 * * *', () => {
-    try {
-      const pruned = customerSvc.pruneOldPortalNotifications(30);
-      if (Number(pruned?.changes || 0) > 0) {
-        logger.info(`[CRON] Membersihkan ${pruned.changes} pesan inbox pelanggan lebih dari 30 hari.`);
-      }
-    } catch (error) {
-      logger.warn(`[CRON] Gagal membersihkan inbox pelanggan lama: ${error.message}`);
-    }
-  });
-
-  cron.schedule('35 3 * * *', () => {
-    try {
-      const result = databaseMaintenanceSvc.runDatabaseLogRetention();
-      if (Number(result?.deleted || 0) > 0) {
-        logger.info(`[CRON] Retensi log database menghapus ${result.deleted} baris lama.`);
-      }
-    } catch (error) {
-      logger.warn(`[CRON] Gagal menjalankan retensi log database: ${error.message}`);
-    }
-  });
-
-  cron.schedule('*/10 * * * *', () => {
-    try {
-      nocMonitoringSvc.runOperationalAlert();
-    } catch (error) {
-      logger.warn(`[CRON] Pemeriksaan NOC gagal: ${error.message || error}`);
-    }
-  });
-
-  // 1. Generate tagihan otomatis harian H-7 sebelum tanggal isolir/jatuh tempo pelanggan.
-  cron.schedule('30 6 * * *', () => {
-    const leadDays = Math.max(0, Number(getSetting('auto_invoice_lead_days', 7) || 7) || 7);
-    logger.info(`[CRON] Menjalankan generate tagihan otomatis H-${leadDays} sebelum jatuh tempo.`);
-    runMissingDueInvoiceCatchUp();
-    try {
-      const result = billingSvc.generateInvoicesDueInDays(leadDays);
-      logger.info(
-        `[CRON] Generate tagihan H-${leadDays} selesai: periode=${result.periodMonth}/${result.periodYear}, ` +
-        `jatuh_tempo_tgl=${result.dueDay}, eligible=${result.eligible}, dibuat=${result.count}.`
-      );
-    } catch (error) {
-      logger.error(`[CRON] Gagal generate tagihan otomatis: ${error.message}`);
-    }
-  });
-
-  // Retry ringan beberapa kali sehari jika jadwal pagi terlewat karena proses MikroTik sedang sibuk.
-  cron.schedule('25 9,12,15,18,21 * * *', () => {
-    logger.info('[CRON] Menjalankan retry catch-up tagihan yang terlewat.');
-    runMissingDueInvoiceCatchUp();
-  });
-
-  // 2. Isolir otomatis dengan beberapa jendela retry. Status suspended membuat proses ini idempoten.
-  cron.schedule('0 7,10,13,16,19,22 * * *', async () => {
-    const now = new Date();
-    const today = now.getDate();
-    const month = now.getMonth() + 1;
-    const year = now.getFullYear();
-    // Kita cek semua pelanggan setiap hari untuk isolir otomatis
-    logger.info(`[CRON] Menjalankan pengecekan isolir otomatis harian (Tanggal ${today})`);
-    
-    const customers = customerSvc.getAllCustomers();
-    let isolatedCount = 0;
-    let reactivatedCount = 0;
-    let voidedCount = 0;
-
-    for (const c of customers) {
-      try {
-        const prepaidCoverage = billingSvc.reconcilePrepaidCoverage(c.id, now, 'Cron prabayar');
-        voidedCount += Number(prepaidCoverage.voided || 0);
-
-        if (prepaidCoverage.covered) {
-          const customerStatus = String(c.status || '').trim().toLowerCase();
-          if (['suspended', 'inactive'].includes(customerStatus)) {
-            await customerSvc.activateCustomer(c.id);
-            reactivatedCount++;
-            logger.info(
-              `[CRON] Mengaktifkan kembali ${c.name}: periode ${prepaidCoverage.currentMonth}/${prepaidCoverage.currentYear} sudah terbayar.`
-            );
-          }
-          continue;
-        }
-      } catch (coverageError) {
-        logger.error(`[CRON] Gagal memeriksa cakupan prabayar ${c.name}: ${coverageError.message}`);
-        continue;
-      }
-
-      // Pelanggan baru mendapat masa aktif sampai bulan pemasangan selesai.
-      // Tagihan tetap boleh dibuat, tetapi auto-isolir baru berlaku mulai siklus bulan berikutnya.
-      if (isCustomerInInstallationMonth(c, month, year)) continue;
-
-      // Cek apakah isolir otomatis aktif untuk user ini dan hari ini adalah tanggal isolirnya
-      const customerIsolirDay = getEffectiveCustomerBillingDay(c.isolate_day, month, year);
-      const isAutoIsolateEnabled = c.auto_isolate !== 0; // default aktif jika null/1
-
-      if (isAutoIsolateEnabled && today >= customerIsolirDay) {
-        const dueUnpaidInvoices = billingSvc.getDueUnpaidInvoicesByCustomerId(c.id, now);
-        // Jika pelanggan aktif dan punya tagihan yang benar-benar sudah jatuh tempo
-        if (c.status === 'active' && dueUnpaidInvoices.length > 0) {
-          try {
-            logger.info(`[CRON] Isolir otomatis pelanggan: ${c.name} (${c.pppoe_username}) - Tanggal Tagihan: ${customerIsolirDay}`);
-            
-            // Gunakan fungsi terpusat untuk isolir
-            await customerSvc.suspendCustomer(c.id);
-            if (c.phone) {
-              const waSent = await isolationWhatsappNotificationSvc.sendIsolationNotification(c, dueUnpaidInvoices, {
-                reason: 'Layanan dinonaktifkan sementara karena masih ada tagihan yang belum lunas.',
-                now
-              });
-              if (!waSent) {
-                logger.warn(`[CRON] Notifikasi WhatsApp isolir pelanggan ${c.name} tidak terkirim.`);
-              }
-            }
-            
-            isolatedCount++;
-          } catch (err) {
-            logger.error(`[CRON] Gagal isolir ${c.name}: ${err.message}`);
-          }
-        }
-      }
-    }
-    logger.info(
-      `[CRON] Selesai pengecekan isolir. Isolir baru: ${isolatedCount}, aktif kembali: ${reactivatedCount}, tagihan lama ditutup: ${voidedCount}.`
-    );
-  });
-
-  cron.schedule('0 9 * * *', async () => {
     const enabled = getSetting('whatsapp_auto_billing_enabled', false);
     const waEnabled = getSetting('whatsapp_enabled', false);
     if (!enabled) return;
@@ -482,8 +267,12 @@ function startCronJobs() {
     const batchSize = Math.max(1, Math.min(20, Number(getSetting('whatsapp_auto_billing_batch_size', 12) || 12) || 12));
     const batchPauseMs = 120000; // Pause 2 menit setelah batch (dari 1 menit)
     const dailyLimit = Math.max(0, Number(getSetting('whatsapp_auto_billing_daily_limit', 0) || 0) || 0);
+    const whatsappReminderDays = normalizeReminderDays(getSetting('whatsapp_auto_billing_days', [3]));
+    const portalReminderDays = [7, 3, 1];
+    const reminderCheckDays = [...new Set([...portalReminderDays, ...whatsappReminderDays])];
 
-    const today = new Date();
+    const today = now;
+    runMissingDueInvoiceCatchUp(today);
 
     const customers = customerSvc.getAllCustomers();
     let targetCount = 0;
@@ -512,56 +301,50 @@ function startCronJobs() {
 
     // Filter pelanggan yang perlu diingatkan
     const targetCustomers = [];
-    const seenPhones = new Set();
+    const previousToday = reminderEligibility.getRemindedPhonesToday(today);
+    const seenPhones = new Set(previousToday.phones);
+    const remainingLimit = dailyLimit > 0 ? Math.max(0, dailyLimit - previousToday.count) : Infinity;
     for (const c of customers) {
       if (String(c.status || 'active').toLowerCase() !== 'active') continue;
-      const phone = c.phone ? String(c.phone).trim() : '';
-      if (!phone || phone.length < 9) continue;
-      let digits = phone.replace(/\D/g, '');
-      if (!digits) continue;
-      if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-      if (seenPhones.has(digits)) continue;
-      const unpaidCount = Number(c.unpaid_count || 0) || 0;
-      if (unpaidCount <= 0) continue;
-
-      let unpaidInvoices = [];
-      let targetInvoice = null;
-      let daysLeft = null;
+      const digits = reminderEligibility.normalizePhone(c.phone);
+      let candidates = [];
       try {
-        unpaidInvoices = billingSvc.getUnpaidInvoicesByCustomerId(c.id);
-        targetInvoice = unpaidInvoices.find((invoice) => {
-          if (Number(invoice.period_month || 0) !== today.getMonth() + 1 || Number(invoice.period_year || 0) !== today.getFullYear()) {
-            return false;
-          }
-          const diff = getDaysUntilInvoiceDue(invoice, c, today);
-          if (![7, 3, 2, 1].includes(diff)) return false;
-          daysLeft = diff;
-          return true;
-        });
-      } catch (invoiceError) {
-        logger.warn(`[CRON] Gagal cek tagihan unpaid customer ${c.id}: ${invoiceError.message || invoiceError}`);
+        candidates = billingSvc.getUnpaidInvoicesByCustomerId(c.id).map(invoice => ({
+          invoice, daysLeft: getDaysUntilInvoiceDue(invoice, c, today)
+        })).filter(item => reminderEligibility.getReminderMilestone(item.daysLeft, reminderCheckDays) != null
+          && !reminderEligibility.getSkipReason(c.id, [item.invoice.id]));
+      } catch (error) {
+        logger.warn('[CRON] Gagal cek tagihan customer ' + c.id + ': ' + error.message);
+        continue;
       }
-      if (!targetInvoice || !daysLeft) continue;
-
-      seenPhones.add(digits);
-      try {
-        const dueText = formatInvoiceDueDate(targetInvoice, c);
-        customerSvc.addPortalNotification(c.id, {
-          kind: daysLeft === 7 ? 'invoice-ready' : 'due-reminder',
-          tab: 'billing',
-          title: daysLeft === 7 ? 'Tagihan baru tersedia' : `Pengingat jatuh tempo H-${daysLeft}`,
-          body: `Tagihan internet Anda akan jatuh tempo ${dueText}. Silakan cek tagihan agar layanan tetap aktif.`
-        }, { dedupeWindowMs: 20 * 60 * 60 * 1000, push: true });
-      } catch (notificationError) {
-        logger.warn(`[CRON] Gagal simpan notif jatuh tempo customer ${c.id}: ${notificationError.message || notificationError}`);
+      for (const { invoice, daysLeft } of candidates) {
+        const milestone = reminderEligibility.getReminderMilestone(daysLeft, portalReminderDays);
+        if (milestone == null) continue;
+        try {
+          const dueText = formatInvoiceDueDate(invoice, c);
+          customerSvc.addPortalNotification(c.id, {
+            kind: 'due-reminder', tab: 'billing',
+            title: 'Tagihan INV-' + invoice.id + ': pengingat H-' + milestone,
+            body: 'Tagihan internet Anda jatuh tempo ' + dueText + '. Silakan cek tagihan agar layanan tetap aktif.',
+            payload: { invoiceId: Number(invoice.id) }
+          }, { dedupeWindowMs: 35 * 24 * 60 * 60 * 1000, push: true });
+        } catch (error) {
+          logger.warn('[CRON] Gagal simpan pengingat aplikasi ' + c.id + ': ' + error.message);
+        }
       }
-      targetCustomers.push({
-        customer: c,
-        daysLeft,
-        invoiceId: Number(targetInvoice.id || 0) || null,
-        template: daysLeft === 7 ? billingTemplate : reminderTemplate
+      if (!ready || !digits || digits.length < 9 || seenPhones.has(digits) || targetCustomers.length >= remainingLimit) continue;
+      const target = candidates.find(item => {
+        const stage = reminderEligibility.getReminderMilestone(item.daysLeft, whatsappReminderDays);
+        return stage != null && !reminderEligibility.hasReminderStage(item.invoice.id, stage);
       });
-      if (dailyLimit > 0 && targetCustomers.length >= dailyLimit) break;
+      if (!target) continue;
+      const milestone = reminderEligibility.getReminderMilestone(target.daysLeft, whatsappReminderDays);
+      seenPhones.add(digits);
+      targetCustomers.push({
+        customer: c, daysLeft: target.daysLeft, milestone,
+        invoiceId: Number(target.invoice.id),
+        template: milestone === 7 ? billingTemplate : reminderTemplate
+      });
     }
 
     if (targetCustomers.length === 0) {
@@ -571,7 +354,8 @@ function startCronJobs() {
 
     logger.info(
       `[CRON] Memulai pengingat tagihan otomatis untuk ${targetCustomers.length} pelanggan dengan smart rate limit. ` +
-      `Batas harian=${dailyLimit > 0 ? dailyLimit : 'tanpa batas khusus'}.`
+      `Jadwal WhatsApp=${whatsappReminderDays.map((day) => `H-${day}`).join(', ')}, ` +
+      `batas harian=${dailyLimit > 0 ? dailyLimit : 'tanpa batas khusus'}.`
     );
 
     // Kirim pesan dengan smart rate limit
@@ -587,10 +371,9 @@ function startCronJobs() {
           const randomDelay = getRandomDelay(baseDelayMs, 2000);
           await new Promise(r => setTimeout(r, randomDelay));
 
-          const unpaidInvoices = billingSvc.getUnpaidInvoicesByCustomerId(c.id).filter((invoice) =>
-            Number(invoice.period_month || 0) === today.getMonth() + 1 &&
-            Number(invoice.period_year || 0) === today.getFullYear()
-          );
+          const unpaidInvoices = billingSvc.getUnpaidInvoicesByCustomerId(c.id).filter((invoice) => Number(invoice.id) === target.invoiceId);
+          if (!unpaidInvoices.some(invoice => Number(invoice.id) === target.invoiceId) ||
+              reminderEligibility.getSkipReason(c.id, [target.invoiceId])) break;
           const messageContext = buildWhatsappMessageContext(c, unpaidInvoices);
 
           let formattedMsg = ensureDueDateLine(fillWhatsappTemplate(
@@ -601,13 +384,13 @@ function startCronJobs() {
             formattedMsg += `\n\n${messageContext.payment_guide}`;
           }
 
-          // Add subtle variation untuk menghindari spam detection
-          formattedMsg = addMessageVariation(formattedMsg, i);
+          formattedMsg = formattedMsg.trim();
 
           const ok = ready
-            ? await sendCustomerWhatsapp(c.phone, formattedMsg, target.daysLeft === 7 ? 'billing' : 'due_reminder', {
+            ? await sendCustomerWhatsapp(c.phone, formattedMsg, target.milestone === 7 ? 'billing' : 'due_reminder', {
+                reminderGuard: { customerId: c.id, invoiceIds: [target.invoiceId] },
                 queue: {
-                  dedupeKey: `billing-reminder:${target.invoiceId || c.id}:h${target.daysLeft}`,
+                  dedupeKey: `billing-reminder:${target.invoiceId || c.id}:h${target.milestone}`,
                   priority: target.daysLeft <= 1 ? 10 : 8,
                   maxAttempts: 5
                 }
@@ -660,7 +443,312 @@ function startCronJobs() {
     }
 
     logger.info(`[CRON] Pengingat tagihan otomatis selesai: target=${targetCount}, terkirim=${sent}, gagal=${failed}`);
+    return { targetCount, queued: sent, failed };
+
+  } finally { billingReminderRunning = false; }
+}
+
+async function runAutomaticIsolation(now = new Date()) {
+  const today = now.getDate();
+  const month = now.getMonth() + 1;
+  const year = now.getFullYear();
+  // Kita cek semua pelanggan setiap hari untuk isolir otomatis
+  logger.info(`[CRON] Menjalankan pengecekan isolir otomatis harian (Tanggal ${today})`);
+  
+  const customers = customerSvc.getAllCustomers();
+  let isolatedCount = 0;
+  let reactivatedCount = 0;
+  let voidedCount = 0;
+
+  for (const c of customers) {
+    if (String(c.customer_type || 'existing') === 'survey') continue;
+    if(c.billing_type==='package') {
+      try { await require('./prepaidPackageService').enforceCustomer(c,now); }
+      catch(error) { logger.warn('[Paket] Isolir tertunda: '+error.message); }
+      continue;
+    }
+    try {
+      const prepaidCoverage = billingSvc.reconcilePrepaidCoverage(c.id, now, 'Cron prabayar');
+      voidedCount += Number(prepaidCoverage.voided || 0);
+
+      if (prepaidCoverage.covered) {
+        const customerStatus = String(c.status || '').trim().toLowerCase();
+        if (customerStatus === 'suspended') {
+          await customerSvc.activateCustomer(c.id);
+          reactivatedCount++;
+          logger.info(
+            `[CRON] Mengaktifkan kembali ${c.name}: periode ${prepaidCoverage.currentMonth}/${prepaidCoverage.currentYear} sudah terbayar.`
+          );
+        }
+        continue;
+      }
+    } catch (coverageError) {
+      logger.error(`[CRON] Gagal memeriksa cakupan prabayar ${c.name}: ${coverageError.message}`);
+      continue;
+    }
+
+    // Pelanggan baru mendapat masa aktif sampai bulan pemasangan selesai.
+    // Tagihan tetap boleh dibuat, tetapi auto-isolir baru berlaku mulai siklus bulan berikutnya.
+    if (isCustomerInInstallationMonth(c, month, year)) continue;
+
+    // Cek apakah isolir otomatis aktif untuk user ini dan hari ini adalah tanggal isolirnya
+    const customerIsolirDay = getEffectiveCustomerBillingDay(c.isolate_day, month, year);
+    const isAutoIsolateEnabled = c.auto_isolate !== 0; // default aktif jika null/1
+
+    if (isAutoIsolateEnabled && today >= customerIsolirDay) {
+      const isolationHold = customerSvc.getIsolationHoldState(c, now);
+      if (isolationHold.active) {
+        logger.info(`[CRON] Menunda isolir ${c.name}: masih dalam kelonggaran ${isolationHold.mode}.`);
+        continue;
+      }
+      if (isolationHold.expired) {
+        customerSvc.clearIsolationHold(c.id);
+      }
+      const dueUnpaidInvoices = billingSvc.getDueUnpaidInvoicesByCustomerId(c.id, now);
+      // Jika pelanggan aktif dan punya tagihan yang benar-benar sudah jatuh tempo
+      if (c.status === 'active' && dueUnpaidInvoices.length > 0) {
+        try {
+          logger.info(`[CRON] Isolir otomatis pelanggan: ${c.name} (${c.pppoe_username}) - Tanggal Tagihan: ${customerIsolirDay}`);
+          
+          const verificationHold = reminderEligibility.getSkipReason(c.id, dueUnpaidInvoices.map(invoice => invoice.id));
+          const requireReminder = Boolean(getSetting('whatsapp_auto_billing_enabled', false) && getSetting('whatsapp_enabled', false) && String(c.phone || '').replace(/\D/g, '').length >= 9);
+          const reminderHold = verificationHold || reminderEligibility.getIsolationReminderHold(dueUnpaidInvoices, now, requireReminder);
+          const exceptionKey = 'isolation-reminder:' + c.id;
+          if (reminderHold) {
+            logger.warn('[CRON] Isolir ditunda ' + c.name + ': ' + reminderHold);
+            serviceOrchestratorSvc.openException({
+              dedupeKey: exceptionKey, sourceType: 'billing', sourceId: String(c.id), customerId: c.id, severity: 'warning',
+              title: 'Isolir ditunda: pengingat atau pembayaran perlu diperiksa',
+              message: c.name + ': ' + reminderHold,
+              actionUrl: '/admin/billing?status=unpaid&search=' + encodeURIComponent(c.name || '')
+            });
+            continue;
+          }
+          serviceOrchestratorSvc.resolveExceptionByKey(exceptionKey, 'Sistem', 'Pengingat sudah terkirim dan masa tunggu selesai.');
+          // Gunakan fungsi terpusat untuk isolir setelah pengingat mendapat waktu cukup.
+          await customerSvc.suspendCustomer(c.id);
+          if (c.phone) {
+            const waSent = await isolationWhatsappNotificationSvc.sendIsolationNotification(c, dueUnpaidInvoices, {
+              reason: 'Layanan dinonaktifkan sementara karena masih ada tagihan yang belum lunas.',
+              now
+            });
+            if (!waSent) {
+              logger.warn(`[CRON] Notifikasi WhatsApp isolir pelanggan ${c.name} tidak terkirim.`);
+            }
+          }
+          
+          isolatedCount++;
+        } catch (err) {
+          logger.error(`[CRON] Gagal isolir ${c.name}: ${err.message}`);
+        }
+      }
+    }
+  }
+
+  // Periksa juga pelanggan yang sudah suspended. Ini menutup celah ketika
+  // profil diubah manual atau address-list hilang saat sesi masih aktif.
+  try {
+    const isolationSync = await mikrotikService.reconcilePppoeIsolationCustomers(
+      customerSvc.getAllCustomers().filter((customer) => String(customer.status || '').toLowerCase() === 'suspended')
+    );
+    logger.info(
+      `[CRON] Rekonsiliasi isolir: diperiksa=${isolationSync.checked}, ` +
+      `profil=${isolationSync.profileFixed}, daftar=${isolationSync.addressListFixed}, ` +
+      `hook=${isolationSync.hooksFixed}, reconnect=${isolationSync.kicked}, ` +
+      `error=${isolationSync.errors.length}.`
+    );
+    if (isolationSync.errors.length) {
+      logger.warn(`[CRON] Detail rekonsiliasi isolir: ${isolationSync.errors.join('; ')}`);
+    }
+  } catch (error) {
+    logger.error(`[CRON] Rekonsiliasi isolir gagal: ${error.message}`);
+  }
+  logger.info(
+    `[CRON] Selesai pengecekan isolir. Isolir baru: ${isolatedCount}, aktif kembali: ${reactivatedCount}, tagihan lama ditutup: ${voidedCount}.`
+  );
+}
+
+function startCronJobs(options = {}) {
+  cron.schedule('0 7,10,13,16,19,22 * * *', () => runAutomaticIsolation().catch(error => {
+    logger.error('[CRON] Isolir otomatis gagal: ' + error.message);
+  }), { timezone: 'Asia/Jakarta' });
+  cron.schedule('0 9,12,15 * * *', () => runBillingReminders().catch(error => {
+    logger.error('[CRON] Pengingat tagihan gagal: ' + error.message);
+  }), { timezone: 'Asia/Jakarta' });
+  if (options.billingOnly) {
+    logger.info('[CRON] Jadwal pengingat dan isolir aktif; worker pemantauan tetap terpisah.');
+    return;
+  }
+
+  const startupDelayMs = Math.max(0, Number(options.startupDelayMs || 0));
+  const runStartupTasks = () => {
+    repairPrepaidCoverageOnStartup().catch((error) => {
+      logger.error(`[CRON] Pemulihan prabayar saat startup gagal: ${error.message}`);
+    });
+    runVoucherExpiryCleanup('startup').catch((error) => {
+      logger.error(`[CRON] Cleanup voucher saat startup gagal: ${error.message}`);
+    });
+    runMissingDueInvoiceCatchUp();
+    runPostpaidInvoiceCatchUp();
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+    if (hour >= 9 && hour < 17) runBillingReminders().catch(error => logger.error('[CRON] Catch-up pengingat gagal: ' + error.message));
+  };
+  if (startupDelayMs > 0) {
+    const startupTimer = setTimeout(runStartupTasks, startupDelayMs);
+    if (typeof startupTimer.unref === 'function') startupTimer.unref();
+  } else {
+    setImmediate(runStartupTasks);
+  }
+
+  try {
+    const pruned = customerSvc.pruneOldPortalNotifications(30);
+    if (Number(pruned?.changes || 0) > 0) {
+      logger.info(`[CRON] Membersihkan ${pruned.changes} pesan inbox pelanggan lama.`);
+    }
+  } catch (error) {
+    logger.warn(`[CRON] Gagal membersihkan inbox pelanggan saat startup: ${error.message}`);
+  }
+
+  try {
+    const retained = databaseMaintenanceSvc.runNotificationJobRetention();
+    if (Number(retained?.changes || 0) > 0) {
+      logger.info(`[CRON] Retensi startup menghapus ${retained.changes} job notifikasi terkirim lebih dari ${retained.days} hari.`);
+    }
+  } catch (error) {
+    logger.warn(`[CRON] Gagal menjalankan retensi job notifikasi saat startup: ${error.message}`);
+  }
+
+  const lifecycleSvc = require('./customerLifecycleService');
+  lifecycleSvc.ensureSchema();
+  cron.schedule('15 6 * * *', () => {
+    try { lifecycleSvc.processDue(); }
+    catch (error) { logger.error(`[CRON] Tindak lanjut isolir lama gagal: ${error.message}`); }
+  }, { timezone: 'Asia/Jakarta' });
+
+  cron.schedule('10,40 * * * *', async () => {
+    try {
+      const processed = await packageChangeSvc.processDueScheduledRequests(50);
+      if (processed > 0) {
+        logger.info(`[CRON] Berhasil memproses ${processed} request perubahan paket terjadwal.`);
+      }
+    } catch (error) {
+      logger.error(`[CRON] Gagal memproses request perubahan paket terjadwal: ${error.message}`);
+    }
   });
+
+  cron.schedule('20 3 * * *', () => {
+    try {
+      const pruned = customerSvc.pruneOldPortalNotifications(30);
+      if (Number(pruned?.changes || 0) > 0) {
+        logger.info(`[CRON] Membersihkan ${pruned.changes} pesan inbox pelanggan lebih dari 30 hari.`);
+      }
+    } catch (error) {
+      logger.warn(`[CRON] Gagal membersihkan inbox pelanggan lama: ${error.message}`);
+    }
+  });
+
+  cron.schedule('35 3 * * *', () => {
+    try {
+      const result = databaseMaintenanceSvc.runDatabaseLogRetention();
+      if (Number(result?.deleted || 0) > 0) {
+        logger.info(`[CRON] Retensi log database menghapus ${result.deleted} baris lama.`);
+      }
+    } catch (error) {
+      logger.warn(`[CRON] Gagal menjalankan retensi log database: ${error.message}`);
+    }
+  });
+
+  cron.schedule('*/10 * * * *', () => {
+    try {
+      nocMonitoringSvc.runOperationalAlert();
+    } catch (error) {
+      logger.warn(`[CRON] Pemeriksaan NOC gagal: ${error.message || error}`);
+    }
+  });
+
+  cron.schedule('*/5 * * * *', () => {
+    networkSyncQueueSvc.processDue(10).catch((error) => {
+      logger.warn(`[CRON] Retry sinkron jaringan gagal: ${error.message || error}`);
+    });
+  });
+
+  // Orkestrasi pascapembayaran ringan dan idempoten. Kegagalan jaringan
+  // di-retry dengan backoff tanpa menggagalkan transaksi pembayaran.
+  cron.schedule('* * * * *', async () => {
+    if (serviceOrchestratorRunning) return;
+    serviceOrchestratorRunning = true;
+    try {
+      const result = await serviceOrchestratorSvc.processDue(15);
+      if (result.completed || result.retried || result.failed) {
+        logger.info(`[CRON] Service orchestrator: selesai=${result.completed}, retry=${result.retried}, gagal=${result.failed}.`);
+      }
+    } catch (error) {
+      logger.error(`[CRON] Service orchestrator gagal: ${error.message || error}`);
+    } finally {
+      serviceOrchestratorRunning = false;
+    }
+  });
+
+  cron.schedule('*/5 * * * *', async () => {
+    try {
+      await networkIntegrationSvc.reconcileAcsRecovery();
+      serviceOrchestratorSvc.refreshHealthExceptions();
+    } catch (error) {
+      logger.warn(`[CRON] Ringkasan kesehatan operasional gagal: ${error.message || error}`);
+    }
+  });
+
+  // Jadwal dapat dibedakan per deployment agar watchdog yang mengakses router
+  // yang sama tidak berjalan serentak lintas proses.
+  const isolationWatchdogSchedule = String(options.isolationWatchdogSchedule || '2-59/5 * * * *');
+  cron.schedule(isolationWatchdogSchedule, async () => {
+    if (isolationWatchdogRunning) return;
+    isolationWatchdogRunning = true;
+    try {
+      const suspended = customerSvc.getAllCustomers().filter((customer) => String(customer.status || '').toLowerCase() === 'suspended');
+      const result = await mikrotikService.reconcileActivePppoeIsolationAddresses(suspended);
+      if (result.fixed > 0) {
+        logger.warn(`[CRON] Watchdog isolir memperbaiki ${result.fixed} IP dari ${result.checkedSessions} sesi aktif.`);
+      }
+      if (result.errors.length) {
+        logger.warn(`[CRON] Watchdog isolir: ${result.errors.join('; ')}`);
+      }
+    } catch (error) {
+      logger.error(`[CRON] Watchdog isolir gagal: ${error.message || error}`);
+    } finally {
+      isolationWatchdogRunning = false;
+    }
+  });
+
+  // Awal bulan pukul 00.05 WIB; pengulangan per jam aman karena invoice idempoten.
+  cron.schedule('5 * * * *', () => runMissingDueInvoiceCatchUp(), { timezone: 'Asia/Jakarta' });
+
+  // 1. Generate tagihan otomatis harian H-7 sebelum tanggal isolir/jatuh tempo pelanggan.
+  cron.schedule('30 6 * * *', () => {
+    const leadDays = Math.max(0, Number(getSetting('auto_invoice_lead_days', 7) || 7) || 7);
+    logger.info(`[CRON] Menjalankan generate tagihan otomatis H-${leadDays} sebelum jatuh tempo.`);
+    runMissingDueInvoiceCatchUp();
+    runPostpaidInvoiceCatchUp();
+    try {
+      const result = billingSvc.generateInvoicesDueInDays(leadDays);
+      logger.info(
+        `[CRON] Generate tagihan H-${leadDays} selesai: periode=${result.periodMonth}/${result.periodYear}, ` +
+        `jatuh_tempo_tgl=${result.dueDay}, eligible=${result.eligible}, dibuat=${result.count}.`
+      );
+    } catch (error) {
+      logger.error(`[CRON] Gagal generate tagihan otomatis: ${error.message}`);
+    }
+  });
+
+  // Retry ringan beberapa kali sehari jika jadwal pagi terlewat karena proses MikroTik sedang sibuk.
+  cron.schedule('25 9,12,15,18,21 * * *', () => {
+    logger.info('[CRON] Menjalankan retry catch-up tagihan yang terlewat.');
+    runMissingDueInvoiceCatchUp();
+  });
+
+
+
+
 
   // 4. Jam Kalong (Night Speed) Start - Jam 00:00
   cron.schedule('0 0 * * *', async () => {
@@ -671,6 +759,7 @@ function startCronJobs() {
       const now = new Date();
 
       for (const c of customers) {
+        if (c.status !== 'active') continue;
         if (!c.package_id || !c.pppoe_username) continue;
         if (isCustomerSpeedBoostActive(c, now)) continue;
         
@@ -700,6 +789,7 @@ function startCronJobs() {
       const now = new Date();
 
       for (const c of customers) {
+        if (c.status !== 'active') continue;
         if (!c.package_id || !c.pppoe_username) continue;
         if (isCustomerSpeedBoostActive(c, now)) continue;
 
@@ -729,6 +819,8 @@ function startCronJobs() {
       if (!expired.length) return;
       let restored = 0;
       for (const c of expired) {
+        if (String(c.speed_boost_note || '').startsWith('paid-boost:')) continue;
+        if (c.status !== 'active') continue;
         const targetProfile = String(c.normal_pppoe_profile || c.package_pppoe_profile || c.package_name || 'default').trim();
         try {
           await mikrotikService.setPppoeProfile(c.pppoe_username, targetProfile, c.router_id, { forceKick: true });
@@ -742,52 +834,6 @@ function startCronJobs() {
       if (restored) logger.info(`[CRON] Boost paket dikembalikan untuk ${restored} pelanggan.`);
     } catch (e) {
       logger.error(`[CRON] Error restore boost paket: ${e.message}`);
-    }
-  });
-
-  // 7. Track Usage Pelanggan (Data Traffic) - Setiap 1 Menit
-  cron.schedule('* * * * *', async () => {
-    const enabled = getSetting('usage_tracking_enabled', true);
-    if (!enabled) return;
-    if (usageTrackingRunning) {
-      logger.warn('[CRON] Usage tracking dilewati karena proses sebelumnya belum selesai.');
-      return;
-    }
-
-    usageTrackingRunning = true;
-    try {
-      const routers = mikrotikService.getAllRouters();
-      const customers = customerSvc.getAllCustomers();
-      const customerMap = new Map();
-      customers.forEach((c) => {
-        const key = normalizeUsageTrackingUsername(c.pppoe_username);
-        if (key) customerMap.set(key, c);
-      });
-
-      for (const r of routers) {
-        try {
-          const actives = await mikrotikService.getPppoeActive(r.id);
-          for (const s of actives) {
-            const username = normalizeUsageTrackingUsername(s.name);
-            const cust = customerMap.get(username);
-            if (!cust) continue;
-
-            const totalIn = Number(s['bytes-in'] ?? s.bytesIn ?? s.bytes_in ?? 0) || 0;
-            const totalOut = Number(s['bytes-out'] ?? s.bytesOut ?? s.bytes_out ?? 0) || 0;
-            await syncUsageTotalsWithRetry(cust.id, totalIn, totalOut, new Date(), {
-              sessionId: String(s['session-id'] ?? s.sessionId ?? s['.id'] ?? s.id ?? '').trim(),
-              uptime: String(s.uptime ?? '').trim(),
-              source: `cron-router-${r.id}`
-            });
-          }
-        } catch (err) {
-          logger.error(`[CRON] Gagal track usage di router ${r.name}: ${err.message}`);
-        }
-      }
-    } catch (e) {
-      logger.error(`[CRON] Error Usage Tracking: ${e.message}`);
-    } finally {
-      usageTrackingRunning = false;
     }
   });
 
@@ -836,12 +882,84 @@ function startCronJobs() {
     }
   });
 
+  cron.schedule('*/5 * * * *', () => {
+    require('./prepaidPackageService').enforceExpired().catch(error=>logger.warn('[Paket] '+error.message));
+  });
+
   // 9. Cleanup voucher expired - audit cadangan setiap 12 jam
+  cron.schedule('*/5 * * * *', () => {
+    require('./voucherReportService').syncRadiusVoucherUsage().catch(error => {
+      logger.warn(`[VoucherUsage] Sinkronisasi gagal: ${error.message}`);
+    });
+  });
   cron.schedule('0 */12 * * *', async () => {
     await runVoucherExpiryCleanup('terjadwal');
+  });
+
+  // 10. Pengingat pelanggan dan penutupan chat berjalan tiap menit.
+  cron.schedule('* * * * *', async () => {
+    if (ticketCustomerWaitRunning) return;
+    ticketCustomerWaitRunning = true;
+    try {
+      const result = ticketSvc.processCustomerWaitAutomation();
+      const waitSettings = ticketSvc.getCustomerWaitSettings();
+      for (const ticketId of result.remindedIds) {
+        const ticket = ticketSvc.getTicketById(ticketId);
+        if (!ticket?.customer_id) continue;
+        customerSvc.addPortalNotification(ticket.customer_id, {
+          kind: 'ticket', tab: 'ticketing', title: `Masih membutuhkan bantuan di tiket #${ticket.id}?`,
+          body: `Balas chat dalam ${waitSettings.closeMinutes} menit agar tiket tetap aktif.`
+        }, { dedupeWindowMs: 10 * 60 * 1000, push: true });
+      }
+      for (const ticketId of result.closedIds) {
+        const ticket = ticketSvc.getTicketById(ticketId);
+        if (!ticket?.customer_id) continue;
+        customerSvc.addPortalNotification(ticket.customer_id, {
+          kind: 'ticket', tab: 'ticketing', title: `Tiket #${ticket.id} diselesaikan otomatis`,
+          body: 'Tidak ada tanggapan setelah pengingat. Tiket dapat dibuka kembali jika kendala masih terjadi.'
+        }, { dedupeWindowMs: 24 * 60 * 60 * 1000, push: true });
+      }
+    } catch (error) {
+      logger.error(`[CRON] Otomasi tunggu pelanggan gagal: ${error.message || error}`);
+    } finally {
+      ticketCustomerWaitRunning = false;
+    }
+  });
+
+  // 11. Pemeliharaan tiket lama dan SLA: ringan, tidak mengakses MikroTik.
+  cron.schedule('15 * * * *', async () => {
+    if (ticketMaintenanceRunning) return;
+    ticketMaintenanceRunning = true;
+    try {
+      const autoCloseHours = Math.max(1, Number(getSetting('ticket_auto_close_hours', 48)) || 48);
+      const closedIds = ticketSvc.autoCloseWaitingTickets(autoCloseHours);
+      closedIds.forEach((ticketId) => {
+        const ticket = ticketSvc.getTicketById(ticketId);
+        if (!ticket?.customer_id) return;
+        customerSvc.addPortalNotification(ticket.customer_id, {
+          kind: 'ticket', tab: 'ticketing', title: `Tiket #${ticket.id} diselesaikan`,
+          body: `Tiket ditutup otomatis setelah ${autoCloseHours} jam tanpa tanggapan.`
+        }, { dedupeWindowMs: 24 * 60 * 60 * 1000, push: true });
+      });
+
+      for (const ticket of ticketSvc.getSlaBreaches()) {
+        if (ticket.response_overdue && !ticket.response_breach_notified_at) {
+          const result = await notifyTicketSlaBreach({ ticketId: ticket.id, kind: 'response' });
+          if (result?.success) ticketSvc.markSlaBreachNotified(ticket.id, 'response');
+        }
+        if (ticket.resolution_overdue && !ticket.resolution_breach_notified_at) {
+          const result = await notifyTicketSlaBreach({ ticketId: ticket.id, kind: 'resolution' });
+          if (result?.success) ticketSvc.markSlaBreachNotified(ticket.id, 'resolution');
+        }
+      }
+    } catch (error) {
+      logger.error(`[CRON] Pemeliharaan tiket gagal: ${error.message || error}`);
+    } finally {
+      ticketMaintenanceRunning = false;
+    }
   });
 
   logger.info('[CRON] Semua tugas penjadwalan telah aktif.');
 }
 
-module.exports = { startCronJobs };
+module.exports = { startCronJobs, runAutomaticIsolation, normalizeReminderDays, runBillingReminders, runMissingDueInvoiceCatchUp, getDaysUntilInvoiceDue };

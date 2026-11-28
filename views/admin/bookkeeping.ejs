@@ -17,6 +17,9 @@
   const selectedCashHolderKey = String(typeof cashHolder !== 'undefined' ? cashHolder : '').trim().toLowerCase();
   const selectedSettlementSourceKey = String(typeof settlementSourceKey !== 'undefined' ? settlementSourceKey : '').trim().toLowerCase();
   const selectedCashHolderTransactions = Array.isArray(typeof cashHolderTransactions !== 'undefined' ? cashHolderTransactions : []) ? cashHolderTransactions : [];
+  const selectedCashHolderUnsettledPayments = Array.isArray(typeof cashHolderUnsettledPayments !== 'undefined' ? cashHolderUnsettledPayments : []) ? cashHolderUnsettledPayments : [];
+  const selectedCashHolderUnsettledSummary = (typeof cashHolderUnsettledSummary !== 'undefined' && cashHolderUnsettledSummary) ? cashHolderUnsettledSummary : {};
+  const selectedCashHolderReturnUrl = String(typeof cashHolderReturnUrl !== 'undefined' ? cashHolderReturnUrl : '/admin/bookkeeping');
   const selectedCategoryDetail = (typeof categoryDetail !== 'undefined' && categoryDetail) ? categoryDetail : null;
   const rawSelectedView = String(typeof view !== 'undefined' ? view : '').trim().toLowerCase();
   const allowedBookkeepingViews = ['summary', 'ledger', 'staff-cash', 'settlements', 'role-payments'];
@@ -37,6 +40,10 @@
   const expenseCount = Number(summary?.expense_count || 0);
   const dashboardData = dashboard || {};
   const ledgerDashboard = cashLedger || {};
+  const financialAccountRows = Array.isArray(typeof financialAccounts !== 'undefined' && financialAccounts) ? financialAccounts : [];
+  const financialTransferRows = Array.isArray(typeof financialAccountTransfers !== 'undefined' && financialAccountTransfers) ? financialAccountTransfers : [];
+  const unassignedMoneyRows = Array.isArray(typeof unassignedFinancialEntries !== 'undefined' && unassignedFinancialEntries) ? unassignedFinancialEntries : [];
+  const totalCompanyFunds = financialAccountRows.reduce((sum, item) => sum + Number(item.currentBalance || 0), 0);
   const incomeBreakdown = dashboardData.income || {};
   const expenseBreakdown = dashboardData.expense || {};
   const comparison = dashboardData.comparison || {};
@@ -45,11 +52,14 @@
   const approvalBreakdown = Array.isArray(dashboardData.approvals) ? dashboardData.approvals : [];
   const rolePaymentBreakdown = Array.isArray(ledgerDashboard.rolePayments) ? ledgerDashboard.rolePayments : [];
   const cashBalances = Array.isArray(ledgerDashboard.balances) ? ledgerDashboard.balances : [];
-  const adminCashBalance = ledgerDashboard.adminBalance || null;
+  const adminCashBalance = financialAccountRows.find((item) => item.code === 'CASH_OFFICE') || null;
   const settlementSummary = ledgerDashboard.settlementSummary || {};
   const settlementRows = Array.isArray(ledgerDashboard.settlements) ? ledgerDashboard.settlements : [];
   const settlementOptions = Array.isArray(settlementSourceOptions) ? settlementSourceOptions : [];
-  const staffBalances = cashBalances.filter((item) => item.role !== 'admin');
+  const staffSettlementRows = Array.isArray(typeof technicianSettlementRequests !== 'undefined' ? technicianSettlementRequests : []) ? technicianSettlementRequests : [];
+  const pendingStaffSettlements = staffSettlementRows.filter((item) => item.status === 'pending');
+  const decidedStaffSettlements = staffSettlementRows.filter((item) => item.status !== 'pending').slice(0, 30);
+  const staffBalances = cashBalances.filter((item) => ['technician', 'cashier', 'collector', 'sales'].includes(item.role));
   const staffWithBalance = staffBalances.filter((item) => Number(item.currentBalance || 0) > 0);
   const staffBalanceTotal = staffBalances.reduce((sum, item) => sum + Number(item.currentBalance || 0), 0);
   const actorPaymentMap = new Map(actorBreakdown.map((item) => [String(item.label || '').trim().toLowerCase(), item]));
@@ -114,15 +124,17 @@
     return `/admin/bookkeeping?${params.toString()}#bk-settlement-form`;
   };
   const incomeCards = [
-    { label: 'Transaksi Cash', amount: Number(incomeBreakdown.cash?.amount || 0), count: Number(incomeBreakdown.cash?.count || 0), icon: 'bi-cash-stack', tone: 'cash', bucket: 'cash' },
-    { label: 'Transaksi Online', amount: Number(incomeBreakdown.online?.amount || 0), count: Number(incomeBreakdown.online?.count || 0), icon: 'bi-qr-code-scan', tone: 'online', bucket: 'online' },
-    { label: 'Transfer / Bank', amount: Number(incomeBreakdown.transfer?.amount || 0), count: Number(incomeBreakdown.transfer?.count || 0), icon: 'bi-bank2', tone: 'bank', bucket: 'transfer' },
+    { label: 'Pembayaran Tunai', amount: Number(incomeBreakdown.cash?.amount || 0), count: Number(incomeBreakdown.cash?.count || 0), icon: 'bi-cash-stack', tone: 'cash', bucket: 'cash' },
+    { label: 'Payment Gateway', amount: Number(incomeBreakdown.online?.amount || 0), count: Number(incomeBreakdown.online?.count || 0), icon: 'bi-qr-code-scan', tone: 'online', bucket: 'online' },
+    { label: 'Transfer Bank / QRIS Statis', amount: Number(incomeBreakdown.transfer?.amount || 0), count: Number(incomeBreakdown.transfer?.count || 0), icon: 'bi-bank2', tone: 'bank', bucket: 'transfer' },
     { label: 'Pemasukan Lain', amount: Number(incomeBreakdown.other?.amount || 0), count: Number(incomeBreakdown.other?.count || 0), icon: 'bi-piggy-bank', tone: 'other', bucket: 'other' },
     { label: 'Mitra Bayar Bulan Ini', amount: Number(incomeBreakdown.partner?.amount || 0), count: Number(incomeBreakdown.partner?.count || 0), icon: 'bi-people-fill', tone: 'partner', bucket: 'partner' }
   ];
   const expenseCards = [
+    { ...(expenseBreakdown.equipment || { label: 'Pembelian Peralatan & Material', amount: 0, count: 0 }), bucket: 'equipment', icon: 'bi-box-seam' },
+    { ...(expenseBreakdown.isp_activation || { label: 'Aktivasi ISP / OTC', amount: 0, count: 0 }), bucket: 'isp_activation', icon: 'bi-plug' },
     { ...(expenseBreakdown.salary || { label: 'Gaji Karyawan', amount: 0, count: 0 }), bucket: 'salary', icon: 'bi-person-vcard' },
-    { ...(expenseBreakdown.installation || { label: 'Pasang Baru', amount: 0, count: 0 }), bucket: 'installation', icon: 'bi-hammer' },
+    { ...(expenseBreakdown.installation || { label: 'Biaya Pemasangan Pelanggan', amount: 0, count: 0 }), bucket: 'installation', icon: 'bi-hammer' },
     { ...(expenseBreakdown.repair_tools || { label: 'Perbaikan Alat', amount: 0, count: 0 }), bucket: 'repair_tools', icon: 'bi-tools' },
     { ...(expenseBreakdown.bandwidth || { label: 'Bayar Bandwidth', amount: 0, count: 0 }), bucket: 'bandwidth', icon: 'bi-router' },
     { ...(expenseBreakdown.collection || { label: 'Bayar Kang Tagih', amount: 0, count: 0 }), bucket: 'collection', icon: 'bi-person-check' },
@@ -327,6 +339,19 @@
       grid-template-columns: 1.2fr 1fr;
       gap: 16px;
     }
+    .bk-account-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+    .bk-account-card { border:1px solid var(--border); border-radius:18px; padding:14px; background:var(--surface-soft); display:grid; gap:7px; }
+    .bk-account-card span,.bk-account-card small { color:var(--muted); font-size:11px; }
+    .bk-account-card strong { color:var(--text); font-size:20px; }
+    .bk-account-card.is-warning { border-color:rgba(239,68,68,.45); }
+    .bk-money-forms { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px; }
+    .bk-money-form { border:1px solid var(--border); border-radius:18px; padding:14px; background:var(--surface-soft); }
+    .bk-money-form h4 { margin:0 0 10px; font-size:14px; color:var(--text); }
+    .bk-money-form-grid { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+    .bk-money-form-grid .full { grid-column:1/-1; }
+    .bk-unassigned-list { display:grid; gap:8px; margin-top:12px; }
+    .bk-unassigned-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center; padding:10px; border:1px solid var(--border); border-radius:14px; }
+    .bk-unassigned-row form { display:flex; gap:7px; align-items:center; }
     .bk-summary-panel-head {
       padding: 18px 18px 14px;
       border-bottom: 1px solid rgba(148, 163, 184, 0.14);
@@ -623,6 +648,95 @@
       display: grid;
       justify-items: end;
       gap: 8px;
+    }
+    .bk-manual-settlement {
+      display: grid;
+      gap: 12px;
+      padding: 14px;
+      border: 1px solid rgba(59, 130, 246, 0.22);
+      border-radius: 16px;
+      background: color-mix(in srgb, var(--surface-soft) 86%, #2563eb 14%);
+    }
+    .bk-manual-settlement-head,
+    .bk-manual-payment,
+    .bk-manual-settlement-actions {
+      display: grid;
+      align-items: center;
+      gap: 12px;
+    }
+    .bk-manual-settlement-head {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .bk-manual-settlement-head strong,
+    .bk-manual-payment-copy strong {
+      color: var(--text);
+    }
+    .bk-manual-settlement-head span,
+    .bk-manual-payment-copy span {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .bk-manual-select-all {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .bk-manual-payment-list {
+      display: grid;
+      gap: 7px;
+      max-height: 360px;
+      overflow: auto;
+      padding-right: 3px;
+    }
+    .bk-manual-payment {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      padding: 10px 11px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 12px;
+      background: var(--surface);
+      cursor: pointer;
+    }
+    .bk-manual-payment input,
+    .bk-manual-select-all input {
+      width: 18px;
+      height: 18px;
+      accent-color: #2563eb;
+    }
+    .bk-manual-payment-copy {
+      display: grid;
+      gap: 3px;
+      min-width: 0;
+    }
+    .bk-manual-payment-copy strong,
+    .bk-manual-payment-copy span {
+      overflow-wrap: anywhere;
+    }
+    .bk-manual-payment-amount {
+      font-size: 13px;
+      font-weight: 900;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .bk-manual-settlement-actions {
+      grid-template-columns: minmax(150px, .7fr) minmax(180px, 1fr) auto;
+    }
+    .bk-manual-settlement-actions .fs,
+    .bk-manual-settlement-actions .btn {
+      min-height: 42px;
+    }
+    .bk-manual-settlement-actions .btn[disabled] {
+      opacity: .55;
+      cursor: not-allowed;
+    }
+    .bk-manual-selected-total {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 800;
     }
     .bk-profit-stack {
       display: grid;
@@ -1412,6 +1526,7 @@
       .bk-summary-grid {
         grid-template-columns: 1fr;
       }
+      .bk-account-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .bk-role-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
@@ -1437,6 +1552,9 @@
       }
     }
     @media (max-width: 768px) {
+      .bk-account-grid,.bk-money-forms { grid-template-columns:1fr; }
+      .bk-unassigned-row { grid-template-columns:1fr; }
+      .bk-unassigned-row form { display:grid; grid-template-columns:1fr auto; }
       .bookkeeping-topbar {
         flex-direction: row;
         align-items: center;
@@ -1664,6 +1782,22 @@
       .bk-detail-focus-stats {
         grid-template-columns: 1fr;
       }
+      .bk-manual-settlement-head,
+      .bk-manual-settlement-actions {
+        grid-template-columns: 1fr;
+      }
+      .bk-manual-settlement-head {
+        align-items: start;
+      }
+      .bk-manual-select-all {
+        justify-self: start;
+      }
+      .bk-manual-payment {
+        grid-template-columns: auto minmax(0, 1fr);
+      }
+      .bk-manual-payment-amount {
+        grid-column: 2;
+      }
       .bk-detail-focus-title h3 {
         font-size: 23px;
       }
@@ -1721,14 +1855,38 @@
         text-align: left;
       }
     }
+    .bk-tech-request-list { display: grid; gap: 10px; }
+    .bk-tech-request { padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+    .bk-tech-request-summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .bk-tech-request-summary strong,
+    .bk-tech-request-summary span { display: block; }
+    .bk-tech-request-summary span { color: var(--muted); font-size: 11px; }
+    .bk-tech-request-amount { text-align: right; }
+    .bk-tech-request-detail { margin-top: 10px; }
+    .bk-tech-request-detail summary { cursor: pointer; color: var(--primary); font-size: 12px; font-weight: 750; }
+    .bk-tech-request-items { display: grid; gap: 5px; margin: 9px 0; }
+    .bk-tech-request-items > div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 8px; border-radius: 8px; background: var(--surface-soft); }
+    .bk-tech-request-items span { color: var(--muted); font-size: 11px; }
+    .bk-tech-request-items strong { margin: 0; font-size: 11px; white-space: nowrap; }
+    .bk-tech-request-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .bk-tech-request-actions form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+    .bk-tech-request-actions .fc { min-width: 0; }
+    @media (max-width: 768px) {
+      .bk-tech-request-summary { display: grid; }
+      .bk-tech-request-amount { text-align: left; }
+      .bk-tech-request-actions { grid-template-columns: 1fr; }
+      .bk-tech-request-actions form { grid-template-columns: 1fr; }
+      .bk-tech-request-actions .btn { width: 100%; justify-content: center; }
+    }
     @media (min-width: 769px) {
       .bk-filter-search-row .bk-search-mobile {
         display: none;
       }
     }
   </style>
+  <link rel="stylesheet" href="/css/bookkeeping-compact.css?v=20261103-compact1">
 </head>
-<body>
+<body class="bk-compact-ui">
 <%- include('partials/sidebar', { activePage: 'bookkeeping', company }) %>
 <div class="mw">
   <div class="topbar bookkeeping-topbar">
@@ -1760,18 +1918,17 @@
             <span><%= filterMeta %></span>
           </div>
           <div class="bk-filter-cta">
+            <a href="/admin/bookkeeping/daily-close" class="btn btn-g btn-sm bk-action-mini"><i class="bi bi-clipboard-check"></i><span>Tutup kas</span></a>
             <a href="/admin/bookkeeping/export?month=<%= selectedMonth %>&year=<%= selectedYear %>" class="btn btn-g btn-sm bk-action-mini">
               <i class="bi bi-file-earmark-excel"></i> <span>Export</span>
             </a>
-            <% if (!pageSession.isCashier) { %>
             <a href="/admin/bookkeeping/new?month=<%= selectedMonth %>&year=<%= selectedYear %>" class="btn btn-g btn-sm bk-action-mini">
               <i class="bi bi-plus-circle"></i> <span>Tambah</span>
             </a>
-            <% } %>
           </div>
         </div>
         <form method="GET" action="/admin/bookkeeping" class="bk-filter-form" id="bkFilterForm">
-          <% if (selectedCategoryDetail) { %>
+             <% if (selectedCategoryDetail) { %>
             <input type="hidden" name="detail_section" value="<%= selectedDetailSection %>">
             <input type="hidden" name="detail_bucket" value="<%= selectedDetailBucket %>">
           <% } %>
@@ -1812,6 +1969,41 @@
         </form>
       </section>
 
+<% if (isSummaryView) { %>
+      <section class="bk-card bk-navigation">
+          <div class="bk-summary-panel-head">
+            <div>
+              <strong>Menu pembukuan</strong>
+            </div>
+          <span class="bk-summary-badge"><i class="bi bi-grid"></i> Menu</span>
+        </div>
+        <div class="bk-summary-panel-body">
+          <div class="bk-finance-menu">
+            <a class="bk-finance-menu-item" href="<%= bkDetailUrl('admin', 'cash') %>">
+              <i class="bi bi-person-circle"></i>
+              <span>Riwayat Kas Petugas</span>
+            </a>
+            <a class="bk-finance-menu-item" href="<%= bkViewUrl('ledger') %>">
+              <i class="bi bi-list-ul"></i>
+              <span>Semua Pembukuan</span>
+            </a>
+            <a class="bk-finance-menu-item" href="<%= bkViewUrl('role-payments') %>">
+              <i class="bi bi-person-check"></i>
+              <span>Pembayaran Peran</span>
+            </a>
+            <a class="bk-finance-menu-item" href="<%= bkViewUrl('staff-cash') %>">
+              <i class="bi bi-wallet2"></i>
+              <span>Saldo Petugas</span>
+            </a>
+            <a class="bk-finance-menu-item" href="<%= bkViewUrl('settlements') %>">
+              <i class="bi bi-box-arrow-in-down"></i>
+              <span>Riwayat Setor</span>
+            </a>
+          </div>
+        </div>
+      </section>
+      <% } %>
+   
       <% if (selectedCategoryDetail) { %>
         <section class="bk-card bk-detail-focus" id="bk-category-detail">
           <div class="bk-detail-focus-head">
@@ -1829,7 +2021,50 @@
                   <div class="bk-detail-focus-stat"><span>Diterima</span><strong>Rp <%= Number(selectedCashHolderRow.totalReceived || 0).toLocaleString('id-ID') %></strong></div>
                   <div class="bk-detail-focus-stat"><span>Setor</span><strong>Rp <%= Number(selectedCashHolderRow.settlementOut || 0).toLocaleString('id-ID') %></strong></div>
                   <div class="bk-detail-focus-stat"><span>Sisa</span><strong>Rp <%= Number(selectedCashHolderRow.currentBalance || 0).toLocaleString('id-ID') %></strong></div>
+                  <% if (Number(selectedCashHolderRow.cashShortfall || 0) > 0) { %><div class="bk-detail-focus-stat"><span>Perlu rekonsiliasi</span><strong>Rp <%= Number(selectedCashHolderRow.cashShortfall || 0).toLocaleString('id-ID') %></strong></div><% } %>
                 </div>
+                <% if (!pageSession.isCashier && ['technician', 'cashier', 'collector'].includes(String(selectedCashHolderRow.role || '').toLowerCase())) { %>
+                  <% if (selectedCashHolderRow.role === 'cashier') { %><p><a class="btn btn-p btn-sm" href="/admin/cashiers/<%= selectedCashHolderRow.entityId %>/settlements">Setoran Kasir & Rincian Setoran Lama</a></p><% } %>
+                  <% if (selectedCashHolderRow.role !== 'cashier') { %>
+                  <form class="bk-manual-settlement" id="bkManualSettlementForm" action="/admin/accounts/<%= selectedCashHolderRow.role %>/<%= selectedCashHolderRow.entityId %>/settlements/direct" method="POST">
+                    <input type="hidden" name="return_to" value="<%= selectedCashHolderReturnUrl %>">
+                    <div class="bk-manual-settlement-head">
+                      <div>
+                        <strong>Tandai setoran manual</strong>
+                        <span><%= Number(selectedCashHolderUnsettledSummary.count || 0) %> pembayaran belum disetor, total Rp <%= Number(selectedCashHolderUnsettledSummary.amount || 0).toLocaleString('id-ID') %>.</span>
+                        <div class="bk-manual-selected-total"><span id="bkManualSelectedCount">0</span> pembayaran dipilih - <span id="bkManualSelectedTotal">Rp 0</span></div>
+                      </div>
+                      <% if (selectedCashHolderUnsettledPayments.length) { %>
+                        <label class="bk-manual-select-all"><input type="checkbox" id="bkManualSelectAll"> Pilih semua</label>
+                      <% } %>
+                    </div>
+                    <% if (!selectedCashHolderUnsettledPayments.length) { %>
+                      <div class="bk-empty" style="padding:10px 0"><strong>Semua pembayaran pelanggan sudah dipetakan sebagai setoran.</strong></div>
+                    <% } else { %>
+                      <div class="bk-manual-payment-list">
+                        <% selectedCashHolderUnsettledPayments.forEach((payment) => { %>
+                          <label class="bk-manual-payment">
+                            <input class="bk-manual-payment-check" type="checkbox" name="entry_ids" value="<%= payment.bookkeeping_entry_id %>" data-amount="<%= Number(payment.available_amount ?? payment.amount ?? 0) %>">
+                            <span class="bk-manual-payment-copy">
+                              <strong><%= payment.customer_name || 'Pelanggan' %></strong>
+                              <span>INV-<%= payment.invoice_id || '-' %> - <%= payment.period_month && payment.period_year ? monthNames[Number(payment.period_month) - 1] + ' ' + payment.period_year : 'Periode tidak tersedia' %> - Dibayar <%= payment.paid_at ? new Date(payment.paid_at).toLocaleDateString('id-ID') : '-' %></span>
+                            </span>
+                            <span class="bk-manual-payment-amount">Rp <%= Number(payment.available_amount ?? payment.amount ?? 0).toLocaleString('id-ID') %></span>
+                          </label>
+                        <% }) %>
+                      </div>
+                      <div class="bk-manual-settlement-actions">
+                        <select class="fs" name="method" aria-label="Tujuan setoran">
+                          <option value="cash">Masuk Kas Tunai</option>
+                          <option value="transfer">Masuk Rekening Perusahaan</option>
+                        </select>
+                        <input class="fs" type="text" name="notes" maxlength="500" placeholder="Catatan setoran (opsional)">
+                        <button class="btn btn-p" id="bkManualSettlementSubmit" type="submit" disabled><i class="bi bi-check2-circle"></i> Tandai Sudah Disetor</button>
+                      </div>
+                    <% } %>
+                  </form>
+                  <% } %>
+                <% } %>
                 <% if (!selectedCashHolderTransactions.length) { %>
                   <div class="bk-empty" style="padding:18px 14px"><strong>Belum ada transaksi</strong></div>
                 <% } else { %>
@@ -1866,6 +2101,7 @@
                             <a class="btn btn-p btn-sm" href="<%= bkSettlementUrl(item) %>"><i class="bi bi-box-arrow-in-down"></i> Setor</a>
                           <% } %>
                         </div>
+                        <% if (Number(item.cashShortfall || 0) > 0) { %><small class="text-danger">Perlu rekonsiliasi Rp <%= Number(item.cashShortfall || 0).toLocaleString('id-ID') %></small><% } %>
                       </div>
                       <div class="bk-cash-metrics">
                         <div class="bk-cash-metric in">
@@ -1936,6 +2172,99 @@
       <% } else { %>
 
       <% if (isSummaryView) { %>
+      <section class="bk-card" id="bk-account-position" style="margin-bottom:16px">
+        <div class="bk-summary-panel-head">
+          <div>
+            <strong>Posisi Uang Perusahaan</strong>
+            <h3>Rp <%= Number(totalCompanyFunds || 0).toLocaleString('id-ID') %></h3>
+            <details class="bk-inline-help"><summary>Arti saldo</summary><p>Kas Tunai: uang tunai. Saldo Bank: transfer dan QRIS statis. Saldo Payment: DOKU/Tripay. Uang di petugas dihitung terpisah sampai setoran diterima.</p></details>
+          </div>
+          <span class="bk-summary-badge"><i class="bi bi-wallet2"></i> Saldo sekarang</span>
+        </div>
+        <div class="bk-summary-panel-body">
+          <div class="bk-account-grid">
+            <% financialAccountRows.forEach((account) => { %>
+              <article class="bk-account-card <%= account.needsReconciliation ? 'is-warning' : '' %>">
+                <span><i class="bi <%= account.account_type === 'bank' ? 'bi-bank2' : 'bi-cash-stack' %>"></i> <%= account.name %></span>
+                <strong>Rp <%= Number(account.currentBalance || 0).toLocaleString('id-ID') %></strong>
+                <details class="bk-account-detail"><summary>Rincian saldo</summary>
+                <small>Saldo awal <%= account.opening_date %>: Rp <%= Number(account.opening_balance || 0).toLocaleString('id-ID') %></small>
+                <small>Bulan ini masuk Rp <%= Number(account.periodIncome || 0).toLocaleString('id-ID') %> · keluar Rp <%= Number(account.periodExpense || 0).toLocaleString('id-ID') %></small>
+                <% if (account.settlementIn || account.settlementOut) { %><small>Sejak saldo awal: setoran diterima Rp <%= Number(account.settlementIn || 0).toLocaleString('id-ID') %> · disalurkan Rp <%= Number(account.settlementOut || 0).toLocaleString('id-ID') %></small><% } %>
+                <% if (!pageSession.isCashier) { %>
+                  <details>
+                    <summary style="cursor:pointer;font-size:11px;color:var(--primary);font-weight:700">Atur saldo awal</summary>
+                    <form method="POST" action="/admin/bookkeeping/accounts/<%= account.id %>/opening-balance" class="bk-money-form-grid" style="margin-top:8px">
+                      <input class="fc" type="date" name="opening_date" value="<%= account.opening_date %>" required>
+                      <input class="fc" type="number" name="opening_balance" min="0" value="<%= Number(account.opening_balance || 0) %>" required>
+                      <% if (account.account_type === 'bank') { %><input class="fc full" name="account_number" value="<%= account.account_number || '' %>" placeholder="Nomor rekening (opsional)"><% } %>
+                      <button class="btn btn-g btn-sm full" type="submit">Simpan saldo awal</button>
+                    </form>
+                  </details>
+                <% } %>
+                </details>
+              </article>
+            <% }) %>
+          </div>
+
+          <details class="bk-manage-balances" <%= unassignedMoneyRows.length ? 'open' : '' %>><summary><i class="bi bi-sliders"></i> Kelola saldo<% if(unassignedMoneyRows.length){ %><span class="bk-review-count"><%= unassignedMoneyRows.length %> perlu diperiksa</span><% } %></summary>
+          <div class="bk-money-forms">
+            <% if (pageSession.isAdmin) { %>
+            <form class="bk-money-form" method="POST" action="/admin/bookkeeping/account-transfers">
+              <h4><i class="bi bi-arrow-left-right"></i> Pindahkan Uang</h4>
+              <div class="bk-money-form-grid">
+                <select class="fc" name="from_account_id" required><option value="">Dari akun</option><% financialAccountRows.filter((item) => item.is_active).forEach((account) => { %><option value="<%= account.id %>"><%= account.name %></option><% }) %></select>
+                <select class="fc" name="to_account_id" required><option value="">Ke akun</option><% financialAccountRows.filter((item) => item.is_active).forEach((account) => { %><option value="<%= account.id %>"><%= account.name %></option><% }) %></select>
+                <input class="fc" type="date" name="transfer_date" value="<%= new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) %>" required>
+                <input class="fc" type="number" name="amount" min="1" placeholder="Nominal" required>
+                <input class="fc full" name="reference" maxlength="120" placeholder="Referensi / nomor bukti (opsional)">
+                <input class="fc full" name="notes" maxlength="500" placeholder="Catatan (opsional)">
+                <button class="btn btn-p full" type="submit">Catat pemindahan</button>
+              </div>
+              <small class="text-muted">Contoh Kas Tunai → Saldo Bank, atau Saldo Payment → Saldo Bank saat pencairan. Pemindahan tidak menambah pendapatan atau pengeluaran.</small>
+            </form>
+            <% } %>
+
+            <div class="bk-money-form">
+              <h4><i class="bi bi-exclamation-circle"></i> Belum Ditentukan</h4>
+              <div class="text-muted" style="font-size:11px"><%= unassignedMoneyRows.length %> transaksi periode ini belum memiliki posisi Kas/Bank. Data lama tidak dipaksakan ke akun tertentu.</div>
+              <div class="bk-unassigned-list">
+                <% unassignedMoneyRows.slice(0,5).forEach((entry) => { %>
+                  <div class="bk-unassigned-row">
+                    <div><strong style="font-size:12px"><%= entry.entry_date %> · <%= entry.category || (entry.type === 'income' ? 'Pemasukan' : 'Pengeluaran') %></strong><div class="text-muted" style="font-size:11px"><% if(String(entry.description || '').length > 100){ %><details class="bk-description"><summary><%= String(entry.description).slice(0,70) %>…</summary><p><%= entry.description %></p></details><% } else { %><%= entry.description || '-' %><% } %> · Rp <%= Number(entry.amount || 0).toLocaleString('id-ID') %></div></div>
+                    <% if (!pageSession.isCashier) { %>
+                      <form method="POST" action="/admin/bookkeeping/<%= entry.id %>/assign-account">
+                        <select class="fc" name="financial_account_id" required><option value="">Pilih akun</option><% financialAccountRows.filter((item) => item.is_active && String(entry.entry_date) >= String(item.opening_date)).forEach((account) => { %><option value="<%= account.id %>"><%= account.name %></option><% }) %></select>
+                        <button class="btn btn-g btn-sm" type="submit">Tentukan</button>
+                      </form>
+                    <% } %>
+                  </div>
+                <% }) %>
+                <% if (!unassignedMoneyRows.length) { %><div class="text-muted" style="font-size:12px">Semua transaksi pada periode ini sudah memiliki posisi uang.</div><% } %>
+              </div>
+            </div>
+          </div>
+          </details>
+        </div>
+      </section>
+
+      <% if (Array.isArray(dashboardData.paymentReview) && dashboardData.paymentReview.length) { %>
+        <section class="bk-card" style="padding:16px;margin-bottom:16px;border-color:#f59e0b" aria-label="Perlu pemeriksaan sumber uang">
+          <strong><i class="bi bi-exclamation-triangle"></i> Periksa sumber uang</strong>
+          <p class="text-muted">Kanal pembayaran dan tujuan uang berbeda pada catatan berikut. Cocokkan dengan bukti pembayaran sebelum mengoreksi; nominal dan riwayat setoran tetap dipertahankan.</p>
+          <% dashboardData.paymentReview.forEach((item) => { %>
+            <div style="margin-top:8px"><strong><%= item.customer_name || 'Pelanggan' %></strong> · Invoice #<%= item.id %> · Rp <%= Number(item.amount || 0).toLocaleString('id-ID') %> · <%= item.payment_channel === 'payment_gateway' ? 'Payment Gateway' : item.payment_channel === 'bank_transfer' ? 'Transfer Bank' : 'Tunai' %><%= item.payment_provider ? ' (' + String(item.payment_provider).toUpperCase() + ')' : '' %> → <%= item.account_name %>
+              <a href="/admin/bookkeeping?view=ledger&amp;search=<%= encodeURIComponent(item.customer_name || '') %>">Lihat catatan</a>
+              <% if (pageSession.isAdmin && item.entry_id) { %>
+                <form method="POST" action="/admin/bookkeeping/<%= item.entry_id %>/assign-account" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" onsubmit="return confirm('Sumber uang akan dikoreksi sesuai bukti pembayaran. Nominal tetap sama. Lanjutkan?')">
+                  <select class="fc" name="financial_account_id" required style="max-width:240px" aria-label="Sumber uang sesuai bukti pembayaran"><option value="">Sumber uang sesuai bukti</option><% financialAccountRows.filter((account) => account.is_active).forEach((account) => { %><option value="<%= account.id %>"><%= account.name %></option><% }) %></select>
+                  <button class="btn btn-g btn-sm" type="submit">Koreksi sumber uang</button>
+                </form>
+              <% } %>
+            </div>
+          <% }) %>
+        </section>
+      <% } %>
       <div class="bk-total-strip">
         <div class="bk-total-card income">
           <span>Pemasukan</span>
@@ -1946,7 +2275,7 @@
           <strong>Rp <%= totalExpense.toLocaleString('id-ID') %></strong>
         </div>
         <div class="bk-total-card net">
-          <span>Bersih</span>
+          <span>Selisih Arus Kas</span>
           <strong>Rp <%= Number(comparison.netAmount || balance).toLocaleString('id-ID') %></strong>
         </div>
       </div>
@@ -1987,6 +2316,7 @@
           <div class="bk-summary-panel-body">
             <div class="bk-profit-stack">
               <div class="bk-breakdown-grid">
+                <details class="bk-inline-help bk-expense-help"><summary>Panduan kategori</summary><p>Pengeluaran dicatat saat dibayar. Modem/material dipisah dari biaya pemasangan. Periksa stok/aset untuk laporan laba rugi.</p></details>
                 <% expenseCards.forEach((item) => { %>
                   <a class="bk-breakdown-item" href="<%= bkDetailUrl('expense', item.bucket) %>">
                     <div class="bk-breakdown-top"><i class="bi <%= item.icon %>"></i><span><%= item.label %></span></div>
@@ -2001,38 +2331,7 @@
         </section>
       </div>
 
-      <section class="bk-card">
-          <div class="bk-summary-panel-head">
-            <div>
-              <strong>Menu Keuangan</strong>
-            </div>
-          <span class="bk-summary-badge"><i class="bi bi-grid"></i> Menu</span>
-        </div>
-        <div class="bk-summary-panel-body">
-          <div class="bk-finance-menu">
-            <a class="bk-finance-menu-item" href="<%= bkDetailUrl('admin', 'cash') %>">
-              <i class="bi bi-person-circle"></i>
-              <span>Uang di Admin</span>
-            </a>
-            <a class="bk-finance-menu-item" href="<%= bkViewUrl('ledger') %>">
-              <i class="bi bi-list-ul"></i>
-              <span>Semua Pembukuan</span>
-            </a>
-            <a class="bk-finance-menu-item" href="<%= bkViewUrl('role-payments') %>">
-              <i class="bi bi-person-check"></i>
-              <span>Pembayaran Peran</span>
-            </a>
-            <a class="bk-finance-menu-item" href="<%= bkViewUrl('staff-cash') %>">
-              <i class="bi bi-wallet2"></i>
-              <span>Saldo Petugas</span>
-            </a>
-            <a class="bk-finance-menu-item" href="<%= bkViewUrl('settlements') %>">
-              <i class="bi bi-box-arrow-in-down"></i>
-              <span>Riwayat Setor</span>
-            </a>
-          </div>
-        </div>
-      </section>
+
       <% } %>
 
       <% if (isRolePaymentsView) { %>
@@ -2086,7 +2385,7 @@
         </div>
         <div class="bk-toggle-body">
           <div class="bk-compact-summary">
-            <div class="bk-compact-stat"><span>Kas Admin</span><strong>Rp <%= Number(adminCashBalance?.currentBalance || 0).toLocaleString('id-ID') %></strong></div>
+            <div class="bk-compact-stat"><span>Kas Tunai</span><strong>Rp <%= Number(adminCashBalance?.currentBalance || 0).toLocaleString('id-ID') %></strong></div>
             <div class="bk-compact-stat"><span>Saldo Petugas</span><strong>Rp <%= Number(staffBalanceTotal || 0).toLocaleString('id-ID') %></strong></div>
             <div class="bk-compact-stat"><span>Petugas Bersaldo</span><strong><%= staffWithBalance.length %> orang</strong></div>
             <div class="bk-compact-stat"><span>Total Setor</span><strong>Rp <%= Number(settlementSummary.totalAmount || 0).toLocaleString('id-ID') %></strong></div>
@@ -2097,18 +2396,18 @@
               <article class="bk-balance-card">
                 <div class="bk-balance-head">
                   <div>
-                    <span class="bk-balance-role">Admin</span>
-                    <strong><%= adminCashBalance?.label || 'Admin' %></strong>
+                    <span class="bk-balance-role">Kantor</span>
+                    <strong><%= adminCashBalance?.name || 'Kas Tunai' %></strong>
                   </div>
-                  <span class="bk-balance-status <%= Number(adminCashBalance?.currentBalance || 0) <= 0 ? 'zero' : '' %>">Kas admin bersih</span>
+                  <span class="bk-balance-status <%= Number(adminCashBalance?.currentBalance || 0) <= 0 ? 'zero' : '' %>">Saldo kas tunai</span>
                 </div>
                 <div class="bk-balance-amount">Rp <%= Number(adminCashBalance?.currentBalance || 0).toLocaleString('id-ID') %></div>
-                <div class="bk-role-meta">Pembayaran langsung admin + setor masuk - pengeluaran admin.</div>
+                <div class="bk-role-meta">Saldo kantor sejak saldo awal; uang yang masih di petugas dihitung terpisah.</div>
                 <div class="bk-balance-chip-row">
-                  <span class="bk-balance-chip">Invoice <b>Rp <%= Number(adminCashBalance?.invoiceIncome || 0).toLocaleString('id-ID') %></b></span>
-                  <span class="bk-balance-chip">Manual <b>Rp <%= Number(adminCashBalance?.manualIncome || 0).toLocaleString('id-ID') %></b></span>
+                  <span class="bk-balance-chip">Saldo awal <b>Rp <%= Number(adminCashBalance?.opening_balance || 0).toLocaleString('id-ID') %></b></span>
+                  <span class="bk-balance-chip">Penerimaan periode <b>Rp <%= Number(adminCashBalance?.periodIncome || 0).toLocaleString('id-ID') %></b></span>
                   <span class="bk-balance-chip">Setor masuk <b>Rp <%= Number(adminCashBalance?.settlementIn || 0).toLocaleString('id-ID') %></b></span>
-                  <span class="bk-balance-chip">Keluar <b>Rp <%= Number(adminCashBalance?.expense || 0).toLocaleString('id-ID') %></b></span>
+                  <span class="bk-balance-chip">Keluar <b>Rp <%= Number(adminCashBalance?.periodExpense || 0).toLocaleString('id-ID') %></b></span>
                 </div>
               </article>
               <% if (!staffBalances.length) { %>
@@ -2124,9 +2423,15 @@
                         <span class="bk-balance-role"><%= item.roleLabel %></span>
                         <strong><%= item.label %></strong>
                       </div>
-                      <span class="bk-balance-status <%= item.currentBalance <= 0 ? 'zero' : (String(item.statusLabel || '').toLowerCase().includes('sebagian') ? 'partial' : '') %>"><%= item.statusLabel %></span>
+                      <span class="bk-balance-status <%= Number(item.cashShortfall||0)>0 ? 'partial' : item.currentBalance <= 0 ? 'zero' : (String(item.statusLabel || '').toLowerCase().includes('sebagian') ? 'partial' : '') %>"><%= item.statusLabel %></span>
                     </div>
                     <div class="bk-balance-amount">Rp <%= Number(item.currentBalance || 0).toLocaleString('id-ID') %></div>
+                    <div class="bk-role-meta">Masih dipegang petugas · saldo seluruh periode</div>
+                    <div class="bk-balance-chip-row bk-custody-status" style="display:flex">
+                      <span class="bk-balance-chip">Menunggu verifikasi <b>Rp <%= Number(item.pendingSettlementAmount || 0).toLocaleString('id-ID') %></b></span>
+                      <span class="bk-balance-chip">Belum diajukan <b>Rp <%= Number(item.availableToSettle ?? item.currentBalance ?? 0).toLocaleString('id-ID') %></b></span>
+                    </div>
+                    <% if (Number(item.cashShortfall || 0) > 0) { %><small class="text-danger">Selisih data Rp <%= Number(item.cashShortfall || 0).toLocaleString('id-ID') %></small><% } %>
                     <div class="bk-role-meta">
                       <% if (!item.isActive) { %><span class="bk-balance-inactive">Nonaktif</span> - <% } %>
                       Invoice Rp <%= Number(item.invoiceIncome || 0).toLocaleString('id-ID') %> - Manual Rp <%= Number(item.manualIncome || 0).toLocaleString('id-ID') %>
@@ -2147,12 +2452,71 @@
 
             <% if (isSettlementsView) { %>
             <div class="bk-settlement-list">
+              <article class="bk-settlement-card bk-tech-settlement-requests">
+                <div class="bk-settlement-head">
+                  <div>
+                    <strong>Setoran Petugas Menunggu Konfirmasi</strong>
+                    <div class="bk-role-meta">Periksa rincian pembayaran dan bukti sebelum menyetujui.</div>
+                  </div>
+                  <span class="bk-balance-status <%= pendingStaffSettlements.length ? 'partial' : 'zero' %>"><%= pendingStaffSettlements.length %> pending</span>
+                </div>
+                <% if (!pendingStaffSettlements.length) { %>
+                  <div class="bk-empty" style="padding:18px 14px"><strong>Tidak ada setoran yang menunggu.</strong></div>
+                <% } else { %>
+                  <div class="bk-tech-request-list">
+                    <% pendingStaffSettlements.forEach((request) => { %>
+                      <div class="bk-tech-request">
+                        <div class="bk-tech-request-summary">
+                          <div>
+                            <strong><%= request.fromLabel || request.technicianLabel %></strong>
+                            <span><%= request.requestCode %> · <%= request.requestedAt || '-' %></span>
+                          </div>
+                          <div class="bk-tech-request-amount">
+                            <strong>Rp <%= Number(request.amount || 0).toLocaleString('id-ID') %></strong>
+                            <span><%= request.method === 'transfer' ? 'Transfer rekening' : 'Cash ke admin' %></span>
+                          </div>
+                        </div>
+                        <details class="bk-tech-request-detail">
+                          <summary>Lihat <%= request.items.length %> pembayaran pelanggan</summary>
+                          <div class="bk-tech-request-items">
+                            <% request.items.forEach((item) => { %>
+                              <div><span><%= item.customerName %> · <%= item.periodMonth || '-' %>/<%= item.periodYear || '-' %></span><strong>Rp <%= Number(item.amount || 0).toLocaleString('id-ID') %></strong></div>
+                            <% }) %>
+                            <% if (Number(request.unallocatedAmount || 0) > 0) { %>
+                              <div><span>Saldo sebelumnya</span><strong>Rp <%= Number(request.unallocatedAmount || 0).toLocaleString('id-ID') %></strong></div>
+                            <% } %>
+                          </div>
+                          <% if (request.notes) { %><p class="bk-role-meta">Catatan petugas: <%= request.notes %></p><% } %>
+                          <% if (request.proofUrl) { %><a class="btn btn-g btn-sm" href="<%= request.proofUrl %>" target="_blank" rel="noopener"><i class="bi bi-image"></i> Lihat Bukti</a><% } %>
+                        </details>
+                        <% if (!pageSession.isCashier) { %>
+                          <div class="bk-tech-request-actions">
+                            <form method="POST" action="/admin/bookkeeping/staff-settlements/<%= request.id %>/approve" onsubmit="return confirm('Konfirmasi setoran <%= request.requestCode %>?')">
+                              <input type="hidden" name="month" value="<%= selectedMonth %>">
+                              <input type="hidden" name="year" value="<%= selectedYear %>">
+                              <input class="fc" type="text" name="notes" maxlength="1000" placeholder="Catatan konfirmasi (opsional)">
+                              <button class="btn btn-p btn-sm" type="submit"><i class="bi bi-check2-circle"></i> Konfirmasi</button>
+                            </form>
+                            <form method="POST" action="/admin/bookkeeping/staff-settlements/<%= request.id %>/reject" onsubmit="return confirm('Tolak pengajuan setoran ini?')">
+                              <input type="hidden" name="month" value="<%= selectedMonth %>">
+                              <input type="hidden" name="year" value="<%= selectedYear %>">
+                              <input class="fc" type="text" name="notes" maxlength="1000" required placeholder="Alasan penolakan">
+                              <button class="btn btn-d btn-sm" type="submit"><i class="bi bi-x-circle"></i> Tolak</button>
+                            </form>
+                          </div>
+                        <% } %>
+                      </div>
+                    <% }) %>
+                  </div>
+                <% } %>
+              </article>
+
               <% if (!pageSession.isCashier) { %>
               <article class="bk-settlement-card" id="bk-settlement-form">
                 <div class="bk-settlement-head">
                   <div>
-                    <strong>Setor ke Admin</strong>
-                    <div class="bk-role-meta">Admin mencatat uang fisik yang diterima dari petugas.</div>
+                    <strong>Terima Setoran</strong>
+                    <div class="bk-role-meta">Catat setelah uang diterima. Pembayaran tertua yang belum disetor akan dikaitkan otomatis.</div>
                   </div>
                   <span class="bk-balance-status">Input manual</span>
                 </div>
@@ -2162,7 +2526,7 @@
                   <div class="bk-form-inline-grid">
                     <div class="full">
                       <label class="fl">Petugas sumber</label>
-                      <select class="fc" name="from_holder" id="settlementHolderSelect" onchange="syncSettlementHolderFields()" required>
+                      <select class="fc" name="from_holder" id="settlementHolderSelect" onchange="syncSettlementHolderFields(); if(this.value.startsWith('cashier:')) window.location.href='/admin/cashiers/'+Number(this.value.split(':')[1])+'/settlements';" required>
                         <option value="">Pilih petugas</option>
                         <% settlementOptions.forEach((item) => { %>
                           <% const settlementItemKey = `${String(item.role || '').toLowerCase()}:${item.entityId == null ? 'null' : item.entityId}`; %>
@@ -2171,21 +2535,29 @@
                       </select>
                       <input type="hidden" name="from_role" id="settlementFromRole">
                       <input type="hidden" name="from_entity_id" id="settlementFromEntityId">
+                      <p class="bk-role-meta">Untuk kasir, pilih petugas lalu centang pembayaran pelanggan pada halaman Setoran Kasir.</p>
                     </div>
                     <div>
                       <label class="fl">Tanggal setor</label>
-                      <input class="fc" type="date" name="settlement_date" value="<%= new Date().toISOString().slice(0, 10) %>" required>
+                      <input class="fc" type="date" name="settlement_date" value="<%= new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) %>" required>
                     </div>
                     <div>
-                      <label class="fl">Nominal setor</label>
+                      <label class="fl">Nominal yang sudah diterima</label>
                       <input class="fc" type="number" min="1" name="amount" placeholder="Contoh: 300000" required>
+                    </div>
+                    <div class="full">
+                      <label class="fl">Tujuan uang</label>
+                      <select class="fc" name="method" required>
+                        <option value="cash">Kas Tunai — uang diterima di kantor</option>
+                        <option value="transfer">Saldo Bank — transfer sudah diterima</option>
+                      </select>
                     </div>
                     <div class="full">
                       <label class="fl">Catatan</label>
                       <textarea class="fc" name="notes" rows="3" placeholder="Contoh: setor tunai putaran sore"></textarea>
                     </div>
                   </div>
-                  <button class="btn btn-p" type="submit"><i class="bi bi-box-arrow-in-down-right"></i> Catat Setor</button>
+                  <button class="btn btn-p" type="submit"><i class="bi bi-box-arrow-in-down-right"></i> Konfirmasi Uang Diterima</button>
                 </form>
               </article>
               <% } %>
@@ -2217,6 +2589,29 @@
                   </div>
                 <% } %>
               </article>
+              <% if (decidedStaffSettlements.length) { %>
+                <article class="bk-settlement-card">
+                  <div class="bk-settlement-head">
+                    <div>
+                      <strong>Status Pengajuan Petugas</strong>
+                      <div class="bk-role-meta">Riwayat persetujuan, penolakan, dan pembatalan terbaru.</div>
+                    </div>
+                  </div>
+                  <div class="bk-inline-list">
+                    <% decidedStaffSettlements.forEach((request) => { %>
+                      <div class="bk-inline-item">
+                        <div>
+                          <strong><%= request.fromLabel || request.technicianLabel %> · <%= request.requestCode %></strong>
+                          <span><%= request.requestedAt || '-' %> · <%= request.method === 'transfer' ? 'Transfer' : 'Tunai' %> · <%= request.status === 'approved' ? 'Dikonfirmasi' : request.status === 'reversed' ? 'Dibalik / dikoreksi' : (request.status === 'rejected' ? 'Ditolak' : 'Dibatalkan') %></span>
+                          <a href="/admin/accounts/<%= request.fromRole %>/<%= request.fromEntityId %>">Lihat rincian pembayaran dan koreksi</a>
+                          <% if (request.decisionNotes) { %><span><%= request.decisionNotes %></span><% } %>
+                        </div>
+                        <div class="bk-inline-amount">Rp <%= Number(request.amount || 0).toLocaleString('id-ID') %></div>
+                      </div>
+                    <% }) %>
+                  </div>
+                </article>
+              <% } %>
             </div>
             <% } %>
           </div>
@@ -2257,6 +2652,7 @@
                     <th style="width:150px">Kategori</th>
                     <th>Keterangan</th>
                     <th style="width:130px">Petugas</th>
+                    <th style="width:150px">Kas / Bank</th>
                     <th class="num" style="width:160px">Nominal</th>
                     <th class="num" style="width:74px"></th>
                   </tr>
@@ -2289,7 +2685,7 @@
                       </td>
                       <td>
                         <div class="bk-entry-copy">
-                          <span class="bk-entry-main"><%= entry.description || '-' %></span>
+                          <span class="bk-entry-main"><% if(String(entry.description || '').length > 100){ %><details class="bk-description"><summary><%= String(entry.description).slice(0,70) %>…</summary><p><%= entry.description %></p></details><% } else { %><%= entry.description || '-' %><% } %></span>
                           <% if (entry.customer_name) { %><span class="bk-entry-sub"><%= entry.customer_name %></span><% } %>
                           <% if (entryIsVoid && entry.void_reason) { %><span class="bk-entry-sub">Alasan batal: <%= entry.void_reason %></span><% } %>
                         </div>
@@ -2297,15 +2693,18 @@
                       <td>
                         <div class="bk-entry-copy">
                           <span class="bk-entry-main"><%= entry.created_by_name || '-' %></span>
-                          <% if (entry.holder_label) { %><span class="bk-entry-sub">Kas dipegang: <%= entry.holder_label %></span><% } %>
+                          <span class="bk-entry-sub">Pencatat transaksi</span>
                         </div>
                       </td>
+                      <td><div class="bk-entry-copy"><span class="bk-entry-main"><%= entry.financial_account_name || 'Belum ditentukan' %></span><span class="bk-entry-sub"><%= entry.payment_channel || entry.payment_method || '-' %><%= entry.payment_provider ? ` · ${entry.payment_provider.toUpperCase()}` : '' %></span></div></td>
                       <td class="num bk-amount <%= entry.type === 'income' ? 'income' : 'expense' %>">Rp <%= Number(entry.amount || 0).toLocaleString('id-ID') %></td>
                       <td class="num">
-                        <% if (!pageSession.isCashier && String(entry.source_type || '') !== 'invoice' && !entryIsVoid) { %>
+                        <% if (entry.can_edit) { %>
                           <div style="display:inline-flex;gap:6px;justify-content:flex-end">
-                            <a class="btn btn-g btn-sm" href="/admin/bookkeeping/<%= entry.id %>/edit?month=<%= selectedMonth %>&year=<%= selectedYear %>"><i class="bi bi-pencil"></i></a>
-                            <button class="btn btn-d btn-sm" type="button" onclick="voidBookkeeping(<%= Number(entry.id || 0) %>)"><i class="bi bi-slash-circle"></i></button>
+                            <a class="btn btn-g btn-sm" href="/admin/bookkeeping/<%= entry.id %>/edit?month=<%= selectedMonth %>&year=<%= selectedYear %>" aria-label="Edit transaksi"><i class="bi bi-pencil"></i></a>
+                            <% if (!pageSession.isCashier) { %>
+                              <button class="btn btn-d btn-sm" type="button" onclick="voidBookkeeping(<%= Number(entry.id || 0) %>)" aria-label="Batalkan transaksi"><i class="bi bi-slash-circle"></i></button>
+                            <% } %>
                           </div>
                         <% } %>
                       </td>
@@ -2331,7 +2730,7 @@
                         <span class="bk-date"><%= entry.entry_date || '-' %></span>
                       </div>
                       <div class="bk-entry-main"><%= entry.category || '-' %></div>
-                      <div class="bk-entry-sub"><%= entry.description || '-' %></div>
+                      <div class="bk-entry-sub"><% if(String(entry.description || '').length > 100){ %><details class="bk-description"><summary><%= String(entry.description).slice(0,70) %>…</summary><p><%= entry.description %></p></details><% } else { %><%= entry.description || '-' %><% } %></div>
                       <% if (entryIsVoid && entry.void_reason) { %><div class="bk-entry-sub">Alasan batal: <%= entry.void_reason %></div><% } %>
                     </div>
                     <div class="bk-amount <%= entry.type === 'income' ? 'income' : 'expense' %>">Rp <%= Number(entry.amount || 0).toLocaleString('id-ID') %></div>
@@ -2342,12 +2741,10 @@
                       <div class="bk-mobile-label">Petugas</div>
                       <div class="bk-mobile-value"><%= entry.created_by_name || '-' %></div>
                     </div>
-                    <% if (entry.holder_label) { %>
-                      <div class="bk-mobile-cell">
-                        <div class="bk-mobile-label">Kas dipegang</div>
-                        <div class="bk-mobile-value"><%= entry.holder_label %></div>
-                      </div>
-                    <% } %>
+                    <div class="bk-mobile-cell">
+                      <div class="bk-mobile-label">Kas / Bank</div>
+                      <div class="bk-mobile-value"><%= entry.financial_account_name || 'Belum ditentukan' %></div>
+                    </div>
                     <div class="bk-mobile-cell">
                       <div class="bk-mobile-label">Sumber</div>
                       <div class="bk-mobile-value"><%= entry.source_type || 'manual' %> - <%= String(entry.payment_method || 'cash').toUpperCase() %></div>
@@ -2360,10 +2757,12 @@
                     <% } %>
                   </div>
 
-                  <% if (!pageSession.isCashier && String(entry.source_type || '') !== 'invoice' && !entryIsVoid) { %>
+                  <% if (entry.can_edit) { %>
                     <div class="bk-mobile-actions">
                       <a class="btn btn-g btn-sm" href="/admin/bookkeeping/<%= entry.id %>/edit?month=<%= selectedMonth %>&year=<%= selectedYear %>"><i class="bi bi-pencil"></i> Edit</a>
-                      <button class="btn btn-d btn-sm" type="button" onclick="voidBookkeeping(<%= Number(entry.id || 0) %>)"><i class="bi bi-slash-circle"></i> Batalkan</button>
+                      <% if (!pageSession.isCashier) { %>
+                        <button class="btn btn-d btn-sm" type="button" onclick="voidBookkeeping(<%= Number(entry.id || 0) %>)"><i class="bi bi-slash-circle"></i> Batalkan</button>
+                      <% } %>
                     </div>
                   <% } %>
                 </article>
@@ -2444,10 +2843,54 @@ function voidBookkeeping(id) {
   form.submit();
 }
 
+function initManualSettlementForm() {
+  const form = document.getElementById('bkManualSettlementForm');
+  if (!form) return;
+  const checks = Array.from(form.querySelectorAll('.bk-manual-payment-check'));
+  const selectAll = document.getElementById('bkManualSelectAll');
+  const count = document.getElementById('bkManualSelectedCount');
+  const total = document.getElementById('bkManualSelectedTotal');
+  const submit = document.getElementById('bkManualSettlementSubmit');
+  const formatMoney = (value) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
+  const refresh = () => {
+    const selected = checks.filter((item) => item.checked);
+    const amount = selected.reduce((sum, item) => sum + Number(item.dataset.amount || 0), 0);
+    if (count) count.textContent = String(selected.length);
+    if (total) total.textContent = formatMoney(amount);
+    if (submit) submit.disabled = selected.length === 0;
+    if (selectAll) {
+      selectAll.checked = checks.length > 0 && selected.length === checks.length;
+      selectAll.indeterminate = selected.length > 0 && selected.length < checks.length;
+    }
+  };
+  checks.forEach((item) => item.addEventListener('change', refresh));
+  selectAll?.addEventListener('change', () => {
+    checks.forEach((item) => { item.checked = selectAll.checked; });
+    refresh();
+  });
+  form.addEventListener('submit', (event) => {
+    const selected = checks.filter((item) => item.checked);
+    if (!selected.length) {
+      event.preventDefault();
+      return;
+    }
+    if (!window.confirm(`Tandai ${selected.length} pembayaran pelanggan sebagai sudah disetor?`)) {
+      event.preventDefault();
+      return;
+    }
+    if (submit) {
+      submit.disabled = true;
+      submit.innerHTML = '<i class="bi bi-hourglass-split"></i> Menyimpan...';
+    }
+  });
+  refresh();
+}
+
 window.addEventListener('resize', syncBookkeepingMobileFilterLayout);
 document.addEventListener('DOMContentLoaded', () => {
   syncBookkeepingMobileFilterLayout();
   syncSettlementHolderFields();
+  initManualSettlementForm();
   document.getElementById('bkFilterForm')?.addEventListener('submit', () => {
     if (window.innerWidth <= 768) toggleBookkeepingFilterPanel(false);
   });

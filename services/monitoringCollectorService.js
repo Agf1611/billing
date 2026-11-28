@@ -17,6 +17,7 @@ const REFRESH_TIMEOUT_MS = envNumber('MIKROTIK_COLLECTOR_REFRESH_TIMEOUT_MS', 75
 const HUNG_REFRESH_GRACE_MS = envNumber('MIKROTIK_COLLECTOR_HUNG_GRACE_MS', 10000, 1000);
 
 const routerCollectors = new Map();
+let collectorStartTimer = null;
 
 function getRouterKey(routerId = null) {
   const normalizedRouterId = Number(routerId);
@@ -448,8 +449,11 @@ function resolveCollectorStatus(snapshot) {
   if (!snapshot?.snapshotAt) return 'warming_up';
   if (!snapshot.routerReachable && !snapshot.partialFailure) return 'error';
   if (snapshot.partialFailure) return 'partial';
-  const ageMs = getAgeMs(snapshot.snapshotAt);
-  if (ageMs !== null && ageMs > STALE_AFTER_MS) return 'stale';
+  const liveSections = ['pppoeActiveRaw', 'hotspotActiveRaw'];
+  if (liveSections.some((key) => {
+    const age = getAgeMs(snapshot.sections?.[key]?.updatedAt);
+    return age === null || age > Math.min(STALE_AFTER_MS, LIVE_INTERVAL_MS * 3);
+  })) return 'stale';
   return 'ready';
 }
 
@@ -473,9 +477,13 @@ function mergeSection(previous, label, result, fallbackValue) {
 async function runCollectorRefresh(entry, mode = 'full', refreshId = 0) {
   const routerId = entry.routerId;
   const previous = entry.snapshot || buildInitialSnapshot(routerId);
-  const fullSnapshotPromise = mode === 'full'
-    ? mikrotikService.getMonitoringSnapshot(routerId, { bypassCache: true, strict: true })
-    : null;
+  // One connection per tick. Inventory is read only by the five-minute tick.
+  const fullSnapshotPromise = mikrotikService.getMonitoringSnapshot(routerId, {
+        bypassCache: true,
+        strict: true,
+        reuseActiveCache: false,
+        liveOnly: mode !== 'full'
+      });
   const fetchers = mode === 'full'
     ? {
         pppoeSecretsRaw: () => fullSnapshotPromise.then((snapshot) => {
@@ -496,15 +504,19 @@ async function runCollectorRefresh(entry, mode = 'full', refreshId = 0) {
         })
       }
     : {
-        pppoeSecretsRaw: () => Promise.resolve(previous.raw.pppoeSecretsRaw),
-        pppoeActiveRaw: () => mikrotikService.getPppoeActive(routerId, { bypassCache: true, strict: true }),
-        hotspotUsersRaw: () => Promise.resolve(previous.raw.hotspotUsersRaw),
-        hotspotActiveRaw: () => mikrotikService.getHotspotActive(routerId, { bypassCache: true, strict: true })
+        pppoeActiveRaw: () => fullSnapshotPromise.then((snapshot) => {
+          if (snapshot.sectionErrors?.pppoeActiveRaw) throw snapshot.sectionErrors.pppoeActiveRaw;
+          return snapshot.activePppoe;
+        }),
+        hotspotActiveRaw: () => fullSnapshotPromise.then((snapshot) => {
+          if (snapshot.sectionErrors?.hotspotActiveRaw) throw snapshot.sectionErrors.hotspotActiveRaw;
+          return snapshot.hotspotActive;
+        })
       };
   const labels = Object.keys(fetchers);
   const settled = await Promise.allSettled(labels.map((label) => fetchers[label]()));
-  const merged = {};
-  const sections = {};
+  const merged = { ...(previous.raw || {}) };
+  const sections = { ...(previous.sections || {}) };
   let successCount = 0;
 
   labels.forEach((label, index) => {
@@ -514,8 +526,13 @@ async function runCollectorRefresh(entry, mode = 'full', refreshId = 0) {
     if (mergedSection.meta.ok) successCount += 1;
   });
 
-  const pppoe = buildDerivedPppoe(routerId, merged.pppoeSecretsRaw, merged.pppoeActiveRaw);
-  const hotspot = buildDerivedHotspot(routerId, merged.hotspotUsersRaw, merged.hotspotActiveRaw);
+  // Never persist an online/offline transition from retained data after a failed read.
+  const pppoe = sections.pppoeActiveRaw?.ok
+    ? buildDerivedPppoe(routerId, merged.pppoeSecretsRaw, merged.pppoeActiveRaw)
+    : { rows: previous.derived.tables.pppoe, summary: Object.fromEntries(Object.entries(previous.derived.summary).filter(([key]) => !/hotspot/i.test(key))) };
+  const hotspot = sections.hotspotActiveRaw?.ok
+    ? buildDerivedHotspot(routerId, merged.hotspotUsersRaw, merged.hotspotActiveRaw)
+    : { rows: previous.derived.tables.hotspot, summary: Object.fromEntries(Object.entries(previous.derived.summary).filter(([key]) => /hotspot/i.test(key))) };
   const hasAnySuccess = successCount > 0;
   const nextSnapshotAt = hasAnySuccess ? nowIso() : (previous.snapshotAt || null);
   const snapshot = {
@@ -526,7 +543,7 @@ async function runCollectorRefresh(entry, mode = 'full', refreshId = 0) {
       : (previous.snapshotAt ? 'collector-stale' : 'collector-warming-up'),
     routerReachable: hasAnySuccess,
     collectorStatus: 'warming_up',
-    partialFailure: successCount > 0 && successCount < labels.length,
+    partialFailure: Object.values(sections).some((section) => !section.ok),
     ageMs: getAgeMs(nextSnapshotAt),
     sections,
     raw: merged,
@@ -545,7 +562,7 @@ async function runCollectorRefresh(entry, mode = 'full', refreshId = 0) {
   snapshot.ageMs = getAgeMs(snapshot.snapshotAt);
   if (entry.activeRefreshId === refreshId) {
     entry.snapshot = snapshot;
-    massOutageService.evaluateSnapshot(routerId, snapshot).catch((error) => {
+    if (sections.pppoeActiveRaw?.ok && sections.pppoeSecretsRaw?.ok) massOutageService.evaluateSnapshot(routerId, snapshot).catch((error) => {
       logger.warn(`[MonitoringCollector] Evaluasi gangguan massal gagal untuk ${entry.routerKey}: ${error.message || error}`);
     });
     return snapshot;
@@ -624,7 +641,20 @@ function startRouterCollector(routerId = null) {
     });
   }, LIVE_INTERVAL_MS);
   entry.inventoryTimer = setInterval(() => {
-    refreshRouterSnapshot(routerId, { mode: 'full' }).catch((error) => {
+    // Interval inventory (5 menit) merupakan kelipatan interval live (1 menit).
+    // Tanpa antrean eksplisit, tick live selalu mulai lebih dulu dan permintaan
+    // full hanya menerima promise live, sehingga inventaris tidak pernah segar.
+    const refreshInventory = async () => {
+      if (entry.refreshPromise) {
+        try {
+          await entry.refreshPromise;
+        } catch (_) {
+          // Full refresh tetap dicoba untuk memulihkan snapshot parsial/gagal.
+        }
+      }
+      return refreshRouterSnapshot(routerId, { mode: 'full', force: true });
+    };
+    refreshInventory().catch((error) => {
       logger.warn(`[MonitoringCollector] Inventory tick ${entry.routerKey} gagal: ${error.message || error}`);
     });
   }, INVENTORY_INTERVAL_MS);
@@ -653,8 +683,19 @@ function syncConfiguredRouters() {
   }
 }
 
-function startCollectorService() {
-  syncConfiguredRouters();
+function startCollectorService(options = {}) {
+  if (collectorStartTimer) return false;
+  const startDelayMs = Math.max(0, Number(options.startDelayMs || 0));
+  if (startDelayMs === 0) {
+    syncConfiguredRouters();
+    return true;
+  }
+  collectorStartTimer = setTimeout(() => {
+    collectorStartTimer = null;
+    syncConfiguredRouters();
+  }, startDelayMs);
+  if (typeof collectorStartTimer.unref === 'function') collectorStartTimer.unref();
+  logger.info(`[MonitoringCollector] Warmup dijadwalkan dalam ${Math.round(startDelayMs / 1000)} detik.`);
   return true;
 }
 
@@ -682,7 +723,9 @@ async function getRouterSnapshot(routerId = null, options = {}) {
   if (!snapshot.snapshotAt || options.force === true) {
     return await refreshRouterSnapshot(routerId, { force: true, mode: options.mode || 'full' });
   }
-  if ((snapshot.collectorStatus === 'stale' || snapshot.collectorStatus === 'partial') && !getCollectorEntry(routerId).refreshPromise) {
+  if (['stale', 'partial', 'error'].includes(snapshot.collectorStatus)
+      && !getCollectorEntry(routerId).refreshPromise
+      && Date.now() - getCollectorEntry(routerId).lastRefreshStartedAt >= LIVE_INTERVAL_MS) {
     refreshRouterSnapshot(routerId, { force: true, mode: 'full' }).catch((error) => {
       logger.warn(`[MonitoringCollector] Auto-recovery ${getRouterKey(routerId)} gagal: ${error.message || error}`);
     });

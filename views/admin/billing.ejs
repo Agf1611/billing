@@ -9,6 +9,22 @@
   <style>
     .filter-bar{background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:10px 12px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
     .paid-row td{opacity:.7}
+    .verification-queue{margin:0 0 16px;border-color:rgba(245,158,11,.32);overflow:hidden}
+    .verification-queue .card-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;background:rgba(245,158,11,.08)}
+    .verification-count{min-width:28px;height:28px;padding:0 9px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:#f59e0b;color:#172033;font-size:12px;font-weight:900}
+    .verification-list{display:grid;gap:0}
+    .verification-row{display:grid;grid-template-columns:minmax(190px,1.2fr) minmax(140px,.8fr) minmax(150px,.8fr) minmax(260px,1.2fr);gap:14px;align-items:center;padding:14px 16px;border-top:1px solid var(--border)}
+    .verification-row:first-child{border-top:0}
+    .verification-main,.verification-meta{display:grid;gap:4px;min-width:0}
+    .verification-main strong,.verification-meta strong{color:var(--text);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+    .verification-main span,.verification-meta span{color:var(--muted);font-size:11px;line-height:1.45}
+    .verification-amount strong{font-size:16px;color:var(--success)}
+    .verification-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .verification-actions form{display:grid;gap:6px;margin:0}
+    .verification-actions .fc{min-height:36px;font-size:11px}
+    .verification-actions .btn{min-height:36px;justify-content:center}
+    @media(max-width:900px){.verification-row{grid-template-columns:1fr 1fr}.verification-actions{grid-column:1/-1}}
+    @media(max-width:560px){.verification-row{grid-template-columns:1fr}.verification-actions{grid-column:auto;grid-template-columns:1fr}.verification-queue .card-hd{align-items:flex-start}}
     .mobile-stack{display:none}
     .mobile-filter-toggle{display:none;position:relative}
     .desktop-search-block{display:grid;gap:5px;min-width:0}
@@ -57,12 +73,6 @@
     }
     .mobile-filter-badge.show{display:inline-flex}
     .admin-billing-page{display:block!important;padding-top:14px}
-    .billing-summary-grid{grid-template-columns:repeat(6,minmax(0,1fr)) !important;grid-auto-rows:86px!important;height:86px!important;gap:8px;margin-bottom:14px;align-items:start;font-size:0;line-height:0}
-    .billing-summary-grid .sc{height:86px;min-height:86px!important;min-width:0;padding:11px 12px;border-radius:16px;font-size:13px;line-height:1.25}
-    .billing-summary-grid .sc-icon{top:10px;right:10px;width:30px;height:30px;border-radius:10px;font-size:14px}
-    .billing-summary-grid .sc-label{font-size:10px;letter-spacing:.03em;margin-bottom:5px;padding-right:34px}
-    .billing-summary-grid .sc-val{font-size:16px;line-height:1.05;letter-spacing:0}
-    .billing-summary-grid .sc-sub{font-size:10px;margin-top:3px;line-height:1.25}
     .billing-period-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
     .billing-period-copy{display:grid;gap:2px}
     .billing-period-copy strong{font-size:13px;color:var(--text)}
@@ -454,6 +464,8 @@
     .invoice-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
     .invoice-head strong{display:block;font-size:13px;line-height:1.1}
     .invoice-sub{margin-top:2px;font-size:10px;color:var(--muted);line-height:1.28}
+    .billing-customer-address{margin-top:3px;font-size:10px;color:var(--muted);line-height:1.3}
+    .billing-customer-address i{margin-right:4px}
     .invoice-amount{font-size:20px;font-weight:800;letter-spacing:0;color:var(--success)}
     .invoice-side{display:grid;justify-items:end;gap:6px;min-width:110px}
     .invoice-side .invoice-amount{font-size:15px}
@@ -567,7 +579,6 @@
       background:rgba(105,88,255,.08);
     }
     @media(max-width:1200px){
-      .billing-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr)) !important;height:auto!important;grid-auto-rows:auto!important}
     }
     body[data-theme="light"] .invoice-meta{
       background:rgba(105,88,255,.04);
@@ -721,18 +732,6 @@
     }
     @media(max-width:576px){
       .billing-filter-main-row{grid-template-columns:repeat(3,minmax(0,1fr))}
-      .billing-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr)) !important;height:auto!important;grid-auto-rows:auto!important}
-      .billing-summary-grid .sc{padding:10px 11px;border-radius:14px}
-      .billing-summary-grid .sc:nth-child(3){order:-4}
-      .billing-summary-grid .sc:nth-child(4){order:-3}
-      .billing-summary-grid .sc:nth-child(5){order:-2}
-      .billing-summary-grid .sc:nth-child(2){order:-1}
-      .billing-summary-grid .sc:nth-child(6){order:1}
-      .billing-summary-grid .sc:nth-child(1){order:2}
-      .billing-summary-grid .sc-label{font-size:9.5px}
-      .billing-summary-grid .sc-val{font-size:15px}
-      .billing-summary-grid .sc-sub{font-size:10px}
-      .billing-summary-grid .sc-icon{width:34px;height:34px;font-size:15px}
       .invoice-card{padding:9px;gap:6px}
       .invoice-head strong{font-size:12px}
       .invoice-sub{font-size:9px}
@@ -759,21 +758,6 @@
       .topbar-generate-btn{padding:8px 10px}
     }
     @media(max-width:430px){
-      .topbar .tb-title{
-        font-size:0;
-        display:flex;
-        align-items:center;
-        gap:8px;
-      }
-      .topbar .tb-title::after{
-        content:"Manajemen Tagihan";
-        font-size:14px;
-        font-weight:800;
-        color:var(--text);
-        white-space:nowrap;
-        overflow:hidden;
-        text-overflow:ellipsis;
-      }
       .billing-filter-panel{gap:6px;padding:8px}
       .billing-filter-main-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
       .billing-filter-panel .mobile-date-row{
@@ -808,6 +792,12 @@
         grid-template-columns:1fr 1fr;
       }
     }
+    .billing-payment-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+    .billing-payment-filters label{display:grid;gap:4px;min-width:0}
+    .billing-payment-filters label span{font-size:11px;color:var(--muted);font-weight:600}
+    .billing-payment-filters select{width:100%;min-width:0;font-size:12px;min-height:36px}
+    @media(max-width:768px){.mw>.topbar{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto;height:auto!important;min-height:110px!important}.topbar .tb-title{font-size:14px!important}.topbar .tb-right{justify-self:stretch;justify-content:flex-end;max-width:100%}}
+    @media(max-width:600px){.billing-payment-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.billing-payment-filters label:last-child{grid-column:1/-1}.billing-payment-filters select{font-size:11px}}
   </style>
 </head>
 <body>
@@ -835,28 +825,49 @@
     </div>
     <% } %>
 
-    <%
-      const safeSummary = {
-        total: { count: Number(summary?.total?.count || 0), total: Number(summary?.total?.total || 0) },
-        paid: { count: Number(summary?.paid?.count || 0), total: Number(summary?.paid?.total || 0) },
-        unpaid: { count: Number(summary?.unpaid?.count || 0), total: Number(summary?.unpaid?.total || 0) },
-        isolated: { count: Number(summary?.isolated?.count || 0), total: Number(summary?.isolated?.total || 0) },
-        overdue: { count: Number(summary?.overdue?.count || 0), total: Number(summary?.overdue?.total || 0) }
-      };
-      const collectedPct = safeSummary.total.count > 0
-        ? Math.round((safeSummary.paid.count / safeSummary.total.count) * 100)
-        : 0;
-    %>
-
-    <!-- Summary Cards -->
-    <div class="stat-grid billing-summary-grid">
-      <div class="sc p"><i class="bi bi-receipt sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.total', 'Total Tagihan') %></div><div class="sc-val"><%= safeSummary.total.count %></div><div class="sc-sub">Rp <%= safeSummary.total.total.toLocaleString('id-ID') %></div></div>
-      <div class="sc s"><i class="bi bi-check-circle sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.paid', 'Sudah Bayar') %></div><div class="sc-val"><%= safeSummary.paid.count %></div><div class="sc-sub">Rp <%= safeSummary.paid.total.toLocaleString('id-ID') %></div></div>
-      <div class="sc d"><i class="bi bi-hourglass sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.unpaid', 'Belum Bayar') %></div><div class="sc-val"><%= safeSummary.unpaid.count %></div><div class="sc-sub">Rp <%= safeSummary.unpaid.total.toLocaleString('id-ID') %></div></div>
-      <div class="sc w"><i class="bi bi-exclamation-circle sc-icon"></i><div class="sc-label">Telat/Terlewat</div><div class="sc-val"><%= safeSummary.overdue.count %></div><div class="sc-sub">Rp <%= safeSummary.overdue.total.toLocaleString('id-ID') %></div></div>
-      <div class="sc i"><i class="bi bi-wifi-off sc-icon"></i><div class="sc-label">Isolir</div><div class="sc-val"><%= safeSummary.isolated.count %></div><div class="sc-sub">Rp <%= safeSummary.isolated.total.toLocaleString('id-ID') %></div></div>
-      <div class="sc p"><i class="bi bi-percent sc-icon"></i><div class="sc-label"><%= t('admin.billing.summary.collected_pct', '% Terkumpul') %></div><div class="sc-val"><%= collectedPct %>%</div></div>
-    </div>
+    <% const pendingPaymentVerifications = Array.isArray(typeof paymentVerifications !== 'undefined' ? paymentVerifications : null) ? paymentVerifications : []; %>
+    <% if (pendingPaymentVerifications.length) { %>
+      <section class="card verification-queue" id="payment-verifications">
+        <div class="card-hd">
+          <div>
+            <h6><i class="bi bi-bank"></i> Verifikasi Transfer</h6><a href="/admin/operations?tab=payments" class="btn btn-g btn-sm">Buka antrean pemeriksaan</a>
+            <small style="color:var(--muted)">Periksa mutasi rekening sebelum menyetujui permintaan pelanggan.</small>
+          </div>
+          <span class="verification-count"><%= pendingPaymentVerifications.length %></span>
+        </div>
+        <div class="verification-list">
+          <% pendingPaymentVerifications.forEach((item) => { %>
+            <article class="verification-row">
+              <div class="verification-main">
+                <strong><%= item.customer_name || 'Pelanggan' %></strong><% if(item.review){ %><span>Ditangani <%= item.review.owner_name %> · <%= item.review.phase==='processing'?'menyimpan keputusan':'sedang memeriksa' %></span><% } %>
+                <span><%= item.customer_code || `ID ${item.customer_id}` %> · <%= item.customer_phone || '-' %></span>
+                <span><%= item.invoiceIds.map((id) => `INV-${id}`).join(', ') %></span>
+              </div>
+              <div class="verification-meta verification-amount">
+                <span>Nominal yang dicari</span>
+                <strong>Rp <%= Number(item.exact_amount || 0).toLocaleString('id-ID') %></strong>
+                <span>Kode unik <%= String(Number(item.unique_code || 0)).padStart(3, '0') %></span>
+              </div>
+              <div class="verification-meta">
+                <span>Diajukan</span>
+                <strong><%= item.created_at ? new Date(item.created_at).toLocaleString('id-ID') : '-' %></strong>
+                <span><%= item.request_note || 'Tanpa catatan pelanggan' %></span>
+              </div>
+              <div class="verification-actions">
+                <form method="POST" action="/admin/billing/payment-verifications/<%= item.id %>/approve" onsubmit="return confirm('Pastikan dana sudah masuk. Setujui pembayaran ini?')">
+                  <input class="fc" name="note" placeholder="Catatan persetujuan">
+                  <button class="btn btn-s btn-sm" type="submit"><i class="bi bi-check2-circle"></i> Setujui</button>
+                </form>
+                <form method="POST" action="/admin/billing/payment-verifications/<%= item.id %>/reject">
+                  <input class="fc" name="note" required placeholder="Alasan penolakan wajib">
+                  <button class="btn btn-d btn-sm" type="submit"><i class="bi bi-x-circle"></i> Tolak</button>
+                </form>
+              </div>
+            </article>
+          <% }) %>
+        </div>
+      </section>
+    <% } %>
 
     <%
       const currentSearch = typeof search !== 'undefined' ? search : '';
@@ -865,6 +876,9 @@
       const currentFilterStatus = typeof filterStatus !== 'undefined' ? filterStatus : 'all';
       const currentSort = typeof sort !== 'undefined' ? sort : 'smart';
       const currentPayChannel = typeof payChannel !== 'undefined' ? payChannel : 'all';
+      const currentReceiver=typeof receivedBy!=='undefined'?receivedBy:'all';
+      const currentPeriodBasis=typeof periodBasis!=='undefined'?periodBasis:'invoice';
+      const receiverNames={all:'Semua penerima',staff:'Semua petugas',admin:'Admin',cashier:'Kasir',collector:'Kolektor',technician:'Teknisi',sales:'Sales',agent:'Agen',system:'Otomatis / sistem',other:'Penerima lainnya'};
       const currentChipCounts = typeof chipCounts !== 'undefined' ? chipCounts : {};
       const currentBillingDayStart = typeof billingDayStart !== 'undefined' ? billingDayStart : '';
       const currentBillingDayEnd = typeof billingDayEnd !== 'undefined' ? billingDayEnd : '';
@@ -900,7 +914,7 @@
           : currentPayChannel === 'staff'
             ? 'Petugas'
             : currentPayChannel === 'agent'
-              ? 'Agent'
+              ? 'Saldo agen'
               : currentPayChannel === 'admin'
                 ? 'Admin'
                 : currentPayChannel === 'cashier'
@@ -919,6 +933,7 @@
           status: currentFilterStatus || 'all',
           sort: currentSort || 'smart',
           pay_channel: currentPayChannel || 'all',
+          received_by:currentReceiver,period_basis:currentPeriodBasis,
           billingDayStart: currentBillingDayStart || '',
           billingDayEnd: currentBillingDayEnd || '',
           page: currentPageNumber || 1,
@@ -938,7 +953,6 @@
       <div class="card-bd">
         <form method="GET" action="/admin/billing" class="filter-bar billing-filter-form" style="margin-bottom:0;width:100%" id="billingSearchForm">
           <input type="hidden" name="sort" value="<%= currentSort %>">
-          <input type="hidden" name="pay_channel" value="<%= currentPayChannel %>">
           <div class="billing-search-row">
             <div class="desktop-search-block">
               <span class="desktop-filter-eyebrow">Pencarian Tagihan</span>
@@ -957,7 +971,7 @@
             <div class="billing-filter-main-row">
               <label class="desktop-filter-field">
                 <span>Status Invoice</span>
-                <select class="fs mobile-filter-field" name="status" style="width:130px">
+                <select class="fs mobile-filter-field" name="status" onchange="if(this.value!=='paid'){this.form.elements.pay_channel.value='all';this.form.elements.received_by.value='all';this.form.elements.period_basis.value='invoice';}" style="width:130px">
                   <option value="all" <%= currentFilterStatus==='all'?'selected':'' %>><%= t('admin.billing.all_status', 'Semua Status') %></option>
                   <option value="unpaid" <%= currentFilterStatus==='unpaid'?'selected':'' %>><%= t('admin.billing.unpaid', 'Belum Bayar') %></option>
                   <option value="paid" <%= currentFilterStatus==='paid'?'selected':'' %>><%= t('admin.billing.paid', 'Sudah Bayar') %></option>
@@ -1002,6 +1016,11 @@
             </div>
           </div>
         </form>
+        <div class="billing-payment-filters" aria-label="Filter pembayaran">
+          <label><span>Metode pembayaran</span><select class="fs" form="billingSearchForm" name="pay_channel" onchange="this.form.elements.status.value='paid';this.form.requestSubmit()"><% [['all','Semua metode'],['cash','Tunai'],['transfer','Transfer / QRIS statis'],['online','Online / gateway'],['agent','Saldo agen']].forEach(([key,label])=>{ %><option value="<%= key %>" <%= currentPayChannel===key?'selected':'' %>><%= label %></option><% }) %></select></label>
+          <label><span>Diterima oleh</span><select class="fs" form="billingSearchForm" name="received_by" onchange="this.form.elements.status.value='paid';this.form.requestSubmit()"><% Object.entries(receiverNames).forEach(([key,label])=>{ %><option value="<%= key %>" <%= currentReceiver===key?'selected':'' %>><%= label %></option><% }) %></select></label>
+          <label><span>Hitung bulan berdasarkan</span><select class="fs" form="billingSearchForm" name="period_basis" onchange="this.form.elements.status.value='paid';this.form.requestSubmit()"><option value="invoice" <%= currentPeriodBasis==='invoice'?'selected':'' %>>Periode tagihan</option><option value="paid" <%= currentPeriodBasis==='paid'?'selected':'' %>>Pembayaran (WIB)</option></select></label>
+        </div>
         <div class="billing-period-summary">
           <div class="billing-period-copy">
             <strong><%= currentPeriodLabel %></strong>
@@ -1009,15 +1028,11 @@
           </div>
           <div class="billing-filter-chip"><i class="bi bi-calendar3"></i> Tahun <%= currentFilterYear %></div>
           <div class="billing-filter-quick">
-            <a href="<%= buildBillingFilterHref({ status: 'unpaid', sort: 'smart', pay_channel: 'all', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'unpaid' && currentSort !== 'due_today' ? 'is-active' : '' %>"><i class="bi bi-hourglass"></i> Belum Bayar <%= currentChipCounts.unpaid ? `(${currentChipCounts.unpaid})` : '' %></a>
-            <a href="<%= buildBillingFilterHref({ status: 'unpaid', sort: 'due_today', pay_channel: 'all', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'unpaid' && currentSort === 'due_today' ? 'is-active' : '' %>"><i class="bi bi-calendar-check"></i> Hari Ini <%= currentChipCounts.dueToday ? `(${currentChipCounts.dueToday})` : '' %></a>
-            <a href="<%= buildBillingFilterHref({ status: 'overdue', sort: 'due_latest', pay_channel: 'all', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'overdue' ? 'is-active' : '' %>"><i class="bi bi-exclamation-circle"></i> Telat <%= overdueCount > 0 ? `(${overdueCount})` : '' %></a>
-            <a href="<%= buildBillingFilterHref({ status: 'isolated', sort: 'smart', pay_channel: 'all', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'isolated' ? 'is-active' : '' %>"><i class="bi bi-wifi-off"></i> Isolir <%= isolatedCount > 0 ? `(${isolatedCount})` : '' %></a>
+            <a href="<%= buildBillingFilterHref({ status: 'unpaid', sort: 'smart', pay_channel: 'all', received_by:'all',period_basis:'invoice', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'unpaid' && currentSort !== 'due_today' ? 'is-active' : '' %>"><i class="bi bi-hourglass"></i> Belum Bayar <%= currentChipCounts.unpaid ? `(${currentChipCounts.unpaid})` : '' %></a>
+            <a href="<%= buildBillingFilterHref({ status: 'unpaid', sort: 'due_today', pay_channel: 'all', received_by:'all',period_basis:'invoice', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'unpaid' && currentSort === 'due_today' ? 'is-active' : '' %>"><i class="bi bi-calendar-check"></i> Hari Ini <%= currentChipCounts.dueToday ? `(${currentChipCounts.dueToday})` : '' %></a>
+            <a href="<%= buildBillingFilterHref({ status: 'overdue', sort: 'due_latest', pay_channel: 'all', received_by:'all',period_basis:'invoice', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'overdue' ? 'is-active' : '' %>"><i class="bi bi-exclamation-circle"></i> Telat <%= overdueCount > 0 ? `(${overdueCount})` : '' %></a>
+            <a href="<%= buildBillingFilterHref({ status: 'isolated', sort: 'smart', pay_channel: 'all', received_by:'all',period_basis:'invoice', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'isolated' ? 'is-active' : '' %>"><i class="bi bi-wifi-off"></i> Isolir <%= isolatedCount > 0 ? `(${isolatedCount})` : '' %></a>
             <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'all', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'all' ? 'is-active' : '' %>"><i class="bi bi-check-circle"></i> Lunas <%= currentChipCounts.paid ? `(${currentChipCounts.paid})` : '' %></a>
-            <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'cash', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'cash' ? 'is-active' : '' %>"><i class="bi bi-cash-stack"></i> Cash <%= currentChipCounts.cash ? `(${currentChipCounts.cash})` : '' %></a>
-            <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'transfer', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'transfer' ? 'is-active' : '' %>"><i class="bi bi-bank"></i> Transfer <%= currentChipCounts.transfer ? `(${currentChipCounts.transfer})` : '' %></a>
-            <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'online', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'online' ? 'is-active' : '' %>"><i class="bi bi-credit-card-2-front"></i> Online <%= currentChipCounts.online ? `(${currentChipCounts.online})` : '' %></a>
-            <a href="<%= buildBillingFilterHref({ status: 'paid', sort: 'paid_latest', pay_channel: 'staff', page: 1 }) %>" class="btn btn-g btn-sm <%= currentFilterStatus === 'paid' && currentPayChannel === 'staff' ? 'is-active' : '' %>"><i class="bi bi-person-check"></i> Petugas <%= currentChipCounts.staff ? `(${currentChipCounts.staff})` : '' %></a>
           </div>
         </div>
       </div>
@@ -1038,7 +1053,7 @@
               <th><%= t('admin.billing.table.package', 'Paket') %></th>
               <th class="num"><%= t('admin.billing.table.amount', 'Jumlah') %></th>
               <th><%= t('admin.billing.table.status', 'Status') %></th>
-              <th><%= t('admin.billing.table.paid_by', 'Dibayar Oleh') %></th>
+              <th><%= t('admin.billing.table.payment_source', 'Pembayaran') %></th>
               <th><%= t('admin.billing.table.paid_time', 'Waktu Bayar') %></th>
               <th><%= t('admin.billing.table.actions', 'Aksi') %></th>
             </tr>
@@ -1075,12 +1090,16 @@
                   : invConnectionType === 'billing_only'
                     ? [inv.customer_phone, 'Billing saja'].filter(Boolean).join(' - ')
                   : [inv.customer_phone, inv.pppoe_username, inv.genieacs_tag].filter(Boolean).join(' - ');
+              const isolationHoldMode = String(inv.isolation_hold_mode || '').toLowerCase();
+              const isolationHoldUntil = inv.isolation_hold_until ? new Date(inv.isolation_hold_until) : null;
+              const isolationHoldActive = isolationHoldMode === 'manual' || (isolationHoldMode === 'grace' && isolationHoldUntil && isolationHoldUntil > new Date());
             %>
             <tr class="<%= inv.status==='paid'?'paid-row':'' %>">
               <td class="text-muted billing-index"><%= invoiceIndexCounter %></td>
               <td>
                 <div class="billing-customer-primary"><%= inv.customer_name %></div>
                 <div class="billing-customer-secondary"><%= invServiceInfo || inv.customer_phone || '' %></div>
+                <div class="billing-customer-address"><i class="bi bi-geo-alt"></i><%= inv.customer_address || 'Alamat belum diisi' %></div>
               </td>
               <td>
                 <% const mns = (lang === 'en')
@@ -1111,20 +1130,24 @@
                 <%}else if(inv.status==='void'){%><span class="badge bm"><i class="bi bi-slash-circle" style="font-size:9px"></i> Hangus Prabayar</span>
                 <%}else if (String(inv.customer_status || '').toLowerCase() === 'suspended') { %><span class="badge bw"><i class="bi bi-wifi-off" style="font-size:9px"></i> Isolir</span>
                 <%}else{%><span class="badge bd"><i class="bi bi-clock-fill" style="font-size:9px"></i> <%= t('admin.billing.status.unpaid', 'Belum Bayar') %></span><%}%>
+                <% if (inv.status === 'unpaid' && isolationHoldActive) { %>
+                  <span class="badge bm" title="<%= inv.isolation_hold_reason || 'Kelonggaran pembayaran' %>"><i class="bi bi-shield-check"></i> <%= isolationHoldMode === 'manual' ? 'Buka manual' : `Kelonggaran s.d. ${isolationHoldUntil.toLocaleDateString('id-ID',{day:'2-digit',month:'short'})}` %></span>
+                <% } %>
                 </div>
               </td>
               <td>
                 <div class="billing-paidby-stack">
-                <div class="billing-customer-primary" style="font-size:13px;font-weight:700"><%= inv.paid_by_name||'-' %></div>
+                <div class="billing-customer-primary" style="font-size:13px;font-weight:700"><%= inv.status==='paid' ? inv.payment_channel_label : '-' %></div>
                 <% if (inv.status === 'paid' && inv.payment_channel_label) { %>
-                  <div class="billing-paidby-note"><%= inv.payment_channel_label %></div>
+                  <div class="billing-paidby-note">Oleh: <%= inv.paid_by_name||'-' %></div>
+                  <div class="billing-paidby-note"><%= inv.payment_channel_category==='agent'?'Pemotongan saldo agen':inv.financial_account_name ? 'Akun: '+inv.financial_account_name : '' %></div>
                 <% } %>
                 <% if (inv.notes) { %>
                   <div class="billing-paidby-note"><%= inv.notes %></div>
                 <% } %>
                 </div>
               </td>
-              <td><div class="billing-time-text"><%= inv.paid_at ? new Date(inv.paid_at).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '-' %></div></td>
+              <td><div class="billing-time-text"><%= inv.paid_at ? formatBillingDateTime(inv.paid_at) : '-' %></div></td>
               <td>
                 <div class="billing-action-cluster">
                 <% if(inv.status==='unpaid'){%>
@@ -1132,6 +1155,7 @@
                     data-id="<%= inv.id %>"
                     data-customer-id="<%= inv.customer_id %>"
                     data-name="<%= inv.customer_name.replace(/'/g, '&#39;') %>"
+                    data-qris-code="<%= inv.qris_unique_code ? '1' : '0' %>"
                     data-period="<%= mns[inv.period_month-1] %> <%= inv.period_year %>">
                     <i class="bi bi-check-lg"></i>
                   </button>
@@ -1149,9 +1173,7 @@
                   <% } %>
                   <% } %>
                   <% if (!(typeof session !== 'undefined' && session.isCashier && !session.isAdmin)) { %>
-                  <form method="POST" action="/admin/customers/<%= inv.customer_id %>/unisolate" style="display:inline" class="needs-confirm" data-confirm-key="confirmUnisolate">
-                    <button class="btn btn-p btn-icon btn-sm" title="<%= t('admin.billing.actions.unisolate', 'Buka Isolir') %>"><i class="bi bi-wifi"></i></button>
-                  </form>
+                  <button type="button" class="btn btn-p btn-icon btn-sm open-unisolate" data-customer-id="<%= inv.customer_id %>" data-customer-name="<%= inv.customer_name %>" title="<%= t('admin.billing.actions.unisolate', 'Buka Isolir') %>"><i class="bi bi-wifi"></i></button>
                   <% } %>
                   <form method="POST" action="/admin/billing/<%= inv.id %>/whatsapp" style="display:inline" data-wa-submit data-wa-waiting="Sedang mengirim tagihan WhatsApp. Mohon tunggu beberapa saat...">
                     <button class="btn btn-icon btn-sm btn-wa" title="<%= t('admin.billing.actions.send_wa', 'Kirim Tagihan WA') %>" data-submit-label="WA"><i class="bi bi-whatsapp"></i></button>
@@ -1208,18 +1230,25 @@
                  ? [inv.static_ip, inv.mac_address].filter(Boolean).join(' - ')
                  : mobileInvConnectionType === 'billing_only'
                    ? [inv.customer_phone, 'Billing saja'].filter(Boolean).join(' - ')
-                 : [inv.customer_phone, inv.pppoe_username, inv.genieacs_tag].filter(Boolean).join(' - '); %>
+                 : [inv.customer_phone, inv.pppoe_username, inv.genieacs_tag].filter(Boolean).join(' - ');
+             const mobileHoldMode = String(inv.isolation_hold_mode || '').toLowerCase();
+             const mobileHoldUntil = inv.isolation_hold_until ? new Date(inv.isolation_hold_until) : null;
+             const mobileHoldActive = mobileHoldMode === 'manual' || (mobileHoldMode === 'grace' && mobileHoldUntil && mobileHoldUntil > new Date()); %>
           <div class="invoice-card">
             <div class="invoice-head">
               <div>
                 <strong><%= inv.customer_name %></strong>
                 <div class="invoice-sub"><%= mobileInvServiceInfo || inv.customer_phone || '' %> &bull; <%= mns[inv.period_month-1] %> <%= inv.period_year %> &bull; Tgl <%= inv.due_day_snapshot || 10 %></div>
+                <div class="billing-customer-address"><i class="bi bi-geo-alt"></i><%= inv.customer_address || 'Alamat belum diisi' %></div>
               </div>
               <div class="invoice-side">
                 <% if(inv.status==='paid'){%><span class="badge bs"><i class="bi bi-check-circle-fill" style="font-size:9px"></i> Lunas</span>
                 <%}else if(inv.status==='void'){%><span class="badge bm"><i class="bi bi-slash-circle" style="font-size:9px"></i> Hangus Prabayar</span>
                 <%}else if (String(inv.customer_status || '').toLowerCase() === 'suspended') { %><span class="badge bw"><i class="bi bi-wifi-off" style="font-size:9px"></i> Isolir</span>
                 <%}else{%><span class="badge bd"><i class="bi bi-clock-fill" style="font-size:9px"></i> Belum Bayar</span><%}%>
+                <% if (inv.status === 'unpaid' && mobileHoldActive) { %>
+                  <span class="badge bm" title="<%= inv.isolation_hold_reason || 'Kelonggaran pembayaran' %>"><i class="bi bi-shield-check"></i> <%= mobileHoldMode === 'manual' ? 'Buka manual' : `S.d. ${mobileHoldUntil.toLocaleDateString('id-ID',{day:'2-digit',month:'short'})}` %></span>
+                <% } %>
                 <div class="invoice-amount">Rp <%= inv.amount.toLocaleString('id-ID') %></div>
               </div>
             </div>
@@ -1228,14 +1257,14 @@
               <% if(inv.status==='paid'){ %>
                 <div class="invoice-meta">
                   <small>Bayar</small>
-                  <span><%= inv.paid_at ? new Date(inv.paid_at).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '-' %></span>
+                  <span><%= inv.paid_at ? formatBillingDateTime(inv.paid_at) : '-' %></span>
                 </div>
                 <div class="invoice-meta">
                   <small>Oleh</small>
                   <span><%= inv.paid_by_name||'-' %></span>
                 </div>
                 <div class="invoice-meta">
-                  <small>Kanal</small>
+                  <small>Metode pembayaran</small>
                   <span><%= inv.payment_channel_label || '-' %></span>
                 </div>
                 <div class="invoice-meta">
@@ -1275,6 +1304,7 @@
                   data-id="<%= inv.id %>"
                   data-customer-id="<%= inv.customer_id %>"
                   data-name="<%= inv.customer_name.replace(/'/g, '&#39;') %>"
+                  data-qris-code="<%= inv.qris_unique_code ? '1' : '0' %>"
                   data-period="<%= mns[inv.period_month-1] %> <%= inv.period_year %>">
                   <span class="action-mini"><i class="bi bi-check-circle"></i><span class="action-label">Lunas</span></span>
                 </button>
@@ -1284,11 +1314,9 @@
                     <span class="action-mini"><i class="bi bi-credit-card-2-front is-strong"></i><span class="action-label">Online</span></span>
                   </button>
                 </form>
-                <form method="POST" action="/admin/customers/<%= inv.customer_id %>/unisolate" class="needs-confirm" data-confirm-key="confirmUnisolate">
-                  <button class="btn btn-p btn-sm" type="submit">
+                <button class="btn btn-p btn-sm open-unisolate" type="button" data-customer-id="<%= inv.customer_id %>" data-customer-name="<%= inv.customer_name %>">
                     <span class="action-mini"><i class="bi bi-unlock-fill is-strong"></i><span class="action-label">Buka</span></span>
-                  </button>
-                </form>
+                </button>
                 <% } %>
                 <form method="POST" action="/admin/billing/<%= inv.id %>/whatsapp" data-wa-submit data-wa-waiting="Sedang mengirim tagihan WhatsApp. Mohon tunggu beberapa saat...">
                   <button class="btn btn-sm" type="submit" style="background:#25d366;color:white;width:100%" data-submit-label="WA">
@@ -1350,6 +1378,41 @@
   </div>
 </div>
 
+<!-- Modal Buka Isolir -->
+<div class="mo" id="unisolateModal">
+  <div class="mb" style="max-width:620px">
+    <div class="mh"><span class="mt"><i class="bi bi-unlock-fill"></i> Buka Isolir Pelanggan</span><button class="mc" type="button" onclick="closeModal('unisolateModal')">&times;</button></div>
+    <form method="POST" id="unisolateForm">
+      <div class="mbody">
+        <p class="text-muted" id="unisolateDesc" style="margin-bottom:14px;font-size:13px"></p>
+        <div class="alert alert-i" style="margin-bottom:14px"><i class="bi bi-info-circle"></i> Tagihan tetap berstatus belum lunas. Pilih cara sistem menjaga layanan setelah isolir dibuka.</div>
+        <div style="display:grid;gap:10px">
+          <label style="display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--border);border-radius:12px;cursor:pointer">
+            <input type="radio" name="mode" value="grace" checked style="margin-top:3px">
+            <span><strong>Kelonggaran sampai tanggal tertentu</strong> <span class="badge bs" style="margin-left:5px">Disarankan</span><br><small class="text-muted">Tidak diisolir oleh cron sampai batas waktu. Jika masih belum lunas setelahnya, isolir otomatis aktif kembali.</small></span>
+          </label>
+          <label style="display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--border);border-radius:12px;cursor:pointer">
+            <input type="radio" name="mode" value="manual" style="margin-top:3px">
+            <span><strong>Buka sampai tindakan manual</strong><br><small class="text-muted">Sistem tidak mengisolir otomatis sampai admin memilih Isolir Manual. Cocok untuk perjanjian khusus.</small></span>
+          </label>
+          <label style="display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--border);border-radius:12px;cursor:pointer">
+            <input type="radio" name="mode" value="normal" style="margin-top:3px">
+            <span><strong>Buka normal</strong><br><small class="text-muted">Tidak ada penahan. Jika tagihan masih jatuh tempo, pelanggan dapat terisolir lagi pada pengecekan berikutnya.</small></span>
+          </label>
+        </div>
+        <div class="form-row" style="margin-top:14px">
+          <div class="fg" id="holdUntilWrap"><label class="fl">Batas kelonggaran</label><input class="fc" type="date" id="holdUntilInput" name="hold_until" required></div>
+          <div class="fg"><label class="fl">Alasan / kesepakatan</label><select class="fs" name="reason"><option value="Janji bayar pelanggan">Janji bayar pelanggan</option><option value="Verifikasi pembayaran">Verifikasi pembayaran</option><option value="Kendala administrasi">Kendala administrasi</option><option value="Kebijakan layanan">Kebijakan layanan</option></select></div>
+        </div>
+      </div>
+      <div class="mf">
+        <button type="button" class="btn btn-g" onclick="closeModal('unisolateModal')">Batal</button>
+        <button type="submit" class="btn btn-p"><i class="bi bi-unlock-fill"></i> Buka Layanan</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Modal Generate -->
 <div class="mo" id="genModal">
   <div class="mb">
@@ -1403,24 +1466,24 @@
         </div>
 
         <% const payByDefault = (typeof session !== 'undefined' && session.isCashier)
-          ? (`Admin ${(session.cashierName || session.cashierUsername || '').trim()}`).trim()
-          : 'Admin'; %>
+          ? (`Kasir ${(session.cashierName || session.cashierUsername || '').trim()}`).trim()
+          : 'Admin';
+          const payAccounts = Array.isArray(typeof financialAccounts !== 'undefined' && financialAccounts) ? financialAccounts : [];
+          const payChannels = Array.isArray(typeof paymentChannels !== 'undefined' && paymentChannels) ? paymentChannels : [];
+          const payGatewayProviders = Array.isArray(typeof gatewayProviders !== 'undefined' && gatewayProviders) ? gatewayProviders : [];
+        %>
         <div class="alert alert-i" style="margin-bottom:12px">
           <i class="bi bi-info-circle"></i>
           Utamakan payment gateway / Bayar Online agar pelanggan terbaca lunas otomatis. Gunakan opsi manual hanya jika pembayaran diterima di luar sistem.
         </div>
-        <div class="pay-quick-grid" aria-label="Pilihan cepat penerima pembayaran">
-          <button type="button" class="btn btn-g pay-method-choice" data-pay-by="Online / Payment Gateway" data-pay-note="Pembayaran online otomatis"><i class="bi bi-credit-card-2-front"></i> Lunas Online</button>
-          <button type="button" class="btn btn-g pay-method-choice" data-pay-by="Transfer BRI" data-pay-note="Transfer manual BRI"><i class="bi bi-bank2"></i> Lunas BRI</button>
-          <button type="button" class="btn btn-g pay-method-choice" data-pay-by="Transfer Manual" data-pay-note="Transfer manual"><i class="bi bi-arrow-left-right"></i> Lunas Transfer</button>
-          <button type="button" class="btn btn-g pay-method-choice" data-pay-by="Tunai / Cash" data-pay-note="Pembayaran tunai"><i class="bi bi-cash-stack"></i> Lunas Cash</button>
-          <button type="button" class="btn btn-g pay-method-choice" data-pay-by="Admin Cash" data-pay-note="Tunai admin"><i class="bi bi-person-badge"></i> Admin</button>
-          <button type="button" class="btn btn-g pay-method-choice" data-pay-by="Kasir" data-pay-note="Tunai kasir"><i class="bi bi-person-vcard"></i> Kasir</button>
-          <button type="button" class="btn btn-g pay-method-choice" data-pay-by="Kolektor" data-pay-note="Tunai kolektor"><i class="bi bi-person-lines-fill"></i> Kolektor</button>
-          <button type="button" class="btn btn-g pay-method-choice" data-pay-by="Teknisi" data-pay-note="Tunai teknisi"><i class="bi bi-tools"></i> Teknisi</button>
+        <div class="form-row">
+          <div class="fg"><label class="fl">Cara pembayaran pelanggan</label><select class="fs" id="payChannelInput" name="payment_channel" required onchange="syncPayGatewayProvider()"><% payChannels.forEach((item) => { %><option value="<%= item.value %>"><%= item.label %></option><% }) %></select></div>
+          <div class="fg"><label class="fl">Uang masuk otomatis ke</label><div class="fc" id="payDestinationPreview" style="display:flex;align-items:center;font-weight:800;background:var(--surface-soft,#f8fafc)"><i class="bi bi-wallet2" style="margin-right:8px"></i><span>Kas Tunai</span></div></div>
         </div>
-        <div class="fg"><label class="fl"><%= t('admin.billing.received_by', 'Diterima Oleh') %></label><input class="fc" id="payByNameInput" name="paid_by_name" placeholder="<%= t('admin.billing.received_by_placeholder', 'Nama petugas / teknisi') %>" value="<%= payByDefault || 'Admin' %>"></div>
-        <div class="fg"><label class="fl"><%= t('admin.billing.notes_optional', 'Catatan (opsional)') %></label><textarea class="fc" id="payNotesInput" name="notes" placeholder="<%= t('admin.billing.notes_placeholder', 'Transfer BRI, tunai, dll...') %>"></textarea></div>
+        <div class="fg" id="payGatewayProviderWrap" hidden><label class="fl">Provider payment gateway</label><select class="fs" name="payment_provider" id="payGatewayProviderInput" onchange="syncPayGatewayProvider()"><% payGatewayProviders.filter((item) => item.value).forEach((item) => { %><option value="<%= item.value %>"><%= item.label %></option><% }) %></select><div class="text-muted" style="font-size:11px;margin-top:6px">DOKU dan Tripay tercatat bersama di Saldo Payment; providernya tetap tersimpan di detail transaksi.</div></div>
+        <input type="hidden" id="payByNameInput" name="paid_by_name" value="<%= payByDefault || 'Admin' %>">
+        <div class="alert alert-i" style="margin-bottom:12px"><i class="bi bi-person-check"></i> Dicatat oleh <strong><%= payByDefault || 'Admin' %></strong>. Nama pencatat tidak mengubah posisi uang.</div>
+        <div class="fg"><label class="fl"><%= t('admin.billing.notes_optional', 'Catatan (opsional)') %></label><textarea class="fc" id="payNotesInput" name="notes" placeholder="<%= t('admin.billing.notes_placeholder', 'Transfer, tunai, dll...') %>"></textarea></div>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('payModal')"><%= t('common.cancel', 'Batal') %></button>
@@ -1433,6 +1496,44 @@
 <script>
 function openModal(id){document.getElementById(id).classList.add('show')}
 function closeModal(id){document.getElementById(id).classList.remove('show')}
+function getLocalIsoDate(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+function syncUnisolateMode() {
+  const mode = document.querySelector('#unisolateForm input[name="mode"]:checked')?.value || 'grace';
+  const wrap = document.getElementById('holdUntilWrap');
+  const input = document.getElementById('holdUntilInput');
+  if (wrap) wrap.hidden = mode !== 'grace';
+  if (input) input.required = mode === 'grace';
+}
+function openUnisolateModal(customerId, customerName) {
+  const form = document.getElementById('unisolateForm');
+  const desc = document.getElementById('unisolateDesc');
+  const grace = form?.querySelector('input[name="mode"][value="grace"]');
+  const dateInput = document.getElementById('holdUntilInput');
+  if (!form) return;
+  form.action = `/admin/customers/${encodeURIComponent(customerId)}/unisolate`;
+  if (desc) desc.textContent = `Pelanggan: ${customerName || customerId}`;
+  if (grace) grace.checked = true;
+  if (dateInput) {
+    const defaultDate = new Date();
+    defaultDate.setDate(defaultDate.getDate() + 3);
+    dateInput.value = getLocalIsoDate(defaultDate);
+    dateInput.min = getLocalIsoDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
+    const maxDate = new Date();
+    maxDate.setDate(maxDate.getDate() + 31);
+    dateInput.max = getLocalIsoDate(maxDate);
+  }
+  syncUnisolateMode();
+  openModal('unisolateModal');
+}
+document.querySelectorAll('.open-unisolate').forEach((button) => {
+  button.addEventListener('click', () => openUnisolateModal(button.dataset.customerId, button.dataset.customerName));
+});
+document.querySelectorAll('#unisolateForm input[name="mode"]').forEach((input) => input.addEventListener('change', syncUnisolateMode));
 function syncBillingMobileFilterLayout() {
   const form = document.getElementById('billingSearchForm');
   const searchRow = form?.querySelector('.billing-search-row');
@@ -1464,13 +1565,15 @@ function getActiveBillingFilterCount() {
   const yearValue = String(document.querySelector('#billingSearchForm [name="year"]')?.value || '').trim();
   const statusValue = String(document.querySelector('#billingSearchForm [name="status"]')?.value || '').trim();
   const sortValue = String(document.querySelector('#billingSearchForm [name="sort"]')?.value || '').trim();
-  const payChannelValue = String(document.querySelector('#billingSearchForm [name="pay_channel"]')?.value || '').trim();
+  const payChannelValue = String(document.getElementById('billingSearchForm').elements.pay_channel?.value || '').trim();
   const billingDayStartValue = String(document.querySelector('#billingSearchForm [name="billingDayStart"]')?.value || '').trim();
   const billingDayEndValue = String(document.querySelector('#billingSearchForm [name="billingDayEnd"]')?.value || '').trim();
   let count = 0;
   if (statusValue && statusValue !== 'all') count += 1;
   if (sortValue && sortValue !== 'smart') count += 1;
   if (payChannelValue && payChannelValue !== 'all') count += 1;
+  if(document.getElementById('billingSearchForm').elements.received_by?.value!=='all')count+=1;
+  if(document.getElementById('billingSearchForm').elements.period_basis?.value==='paid')count+=1;
   if (monthValue && Number(monthValue) !== Number('<%= defaultMonthValue %>')) count += 1;
   if (yearValue && Number(yearValue) !== Number('<%= defaultYearValue %>')) count += 1;
   if (billingDayStartValue) count += 1;
@@ -1502,7 +1605,27 @@ function clearBillingPayMethodSelection() {
   const notesInput = document.getElementById('payNotesInput');
   if (payByInput) payByInput.value = payByInput.defaultValue || <%- JSON.stringify(payByDefault || 'Admin') %>;
   if (notesInput) notesInput.value = '';
+  const channelInput = document.getElementById('payChannelInput');
+  if (channelInput) channelInput.value = 'cash';
+  syncPayGatewayProvider();
 }
+function syncPayGatewayProvider() {
+  const channelInput = document.getElementById('payChannelInput');
+  const wrap = document.getElementById('payGatewayProviderWrap');
+  const providerInput = document.getElementById('payGatewayProviderInput');
+  const destination = document.querySelector('#payDestinationPreview span');
+  const visible = channelInput?.value === 'payment_gateway';
+  if (wrap) wrap.hidden = !visible;
+  if (providerInput) providerInput.required = Boolean(visible);
+  if (destination) {
+    destination.textContent = channelInput?.value === 'cash'
+      ? 'Kas Tunai'
+      : channelInput?.value === 'bank_transfer'
+        ? 'Saldo Bank'
+        : 'Saldo Payment';
+  }
+}
+syncPayGatewayProvider();
 document.querySelectorAll('[data-pay-by]').forEach((button) => {
   button.addEventListener('click', () => {
     const group = button.closest('.pay-quick-grid');
@@ -1710,6 +1833,11 @@ document.addEventListener('click', async function(e) {
   setUnpaidListMessage(I18N.loadingOther);
   multiSection.style.display = 'block';
   clearBillingPayMethodSelection();
+  if (btn.dataset.qrisCode === '1') {
+    const channelInput = document.getElementById('payChannelInput');
+    if (channelInput) channelInput.value = 'bank_transfer';
+    syncPayGatewayProvider();
+  }
   
   openModal('payModal');
 
@@ -1843,7 +1971,7 @@ document.getElementById('billingSearchForm')?.addEventListener('submit', () => {
   const form = document.getElementById('billingSearchForm');
   const statusField = form?.querySelector('[name="status"]');
   const sortField = form?.querySelector('[name="sort"]');
-  const channelField = form?.querySelector('[name="pay_channel"]');
+  const channelField = form?.elements.pay_channel;
   const statusValue = String(statusField?.value || '').trim();
   if (channelField && statusValue !== 'paid') channelField.value = 'all';
   if (sortField && statusValue !== 'unpaid' && sortField.value === 'due_today') sortField.value = statusValue === 'paid' ? 'paid_latest' : 'smart';

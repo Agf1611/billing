@@ -114,6 +114,7 @@ function issueOtp(loginId, options = {}) {
     `).run(customer.id, login, hash(`${customer.id}:${otp}`), deviceId, text(options.ip, 80), expiresAt);
   })();
 
+  require('./customerAppInvitationService').recordAccess(customer.id, 'mobile-otp');
   return { customer, phone, otp, expiresAt };
 }
 
@@ -171,6 +172,7 @@ function createMobileToken(customer, options = {}) {
     `).all(customer.id, TOKEN_MAX_PER_CUSTOMER);
     extra.forEach((row) => db.prepare('UPDATE customer_mobile_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?').run(row.id));
   })();
+  require('./customerAppInvitationService').recordAccess(customer.id, 'mobile-login');
   return { token: rawToken, expiresAt, deviceId };
 }
 
@@ -336,28 +338,53 @@ function serializeInvoice(invoice = {}, customer = {}, baseUrl = '') {
 }
 
 function serializeNotification(row = {}) {
+  const payload = row.payload && typeof row.payload === 'object'
+    ? row.payload
+    : safeJson(row.payload_json, {});
   return {
     id: Number(row.id || 0),
     kind: text(row.kind, 48) || 'system',
     tab: text(row.tab, 48) || 'home',
     title: text(row.title, 240),
     body: text(row.body, 5000),
-    payload: safeJson(row.payload_json, {}),
+    payload,
+    unread: typeof row.unread === 'boolean' ? row.unread : !row.read_at,
+    readAt: row.read_at || null,
     createdAt: row.created_at || null
   };
 }
 
 function serializeTicket(ticket = {}) {
+  const isActive = ticketService.ACTIVE_TICKET_STATUSES.includes(String(ticket.status || '').toLowerCase());
   return {
     id: Number(ticket.id || 0),
     subject: text(ticket.subject, 240),
     message: text(ticket.message, 5000),
     status: text(ticket.status, 32) || 'open',
+    statusLabel: text(ticket.status_label, 64),
+    category: text(ticket.category, 48) || 'other',
+    categoryLabel: text(ticket.category_label, 120),
+    priority: text(ticket.priority, 24) || 'normal',
+    priorityLabel: text(ticket.priority_label, 64),
     technicianName: text(ticket.technician_name, 160),
+    technicianPhone: isActive ? text(ticket.technician_phone, 40) : '',
+    technicianTaskStatus: text(ticket.technician_task_status, 32),
+    technicianStartedAt: ticket.technician_task_started_at || null,
+    technicianCompletedAt: ticket.technician_task_completed_at || null,
+    resolutionNote: text(ticket.technician_task_completion_note || ticket.resolution_note, 2000),
+    assignedAt: ticket.assigned_at || null,
     lastMessage: text(ticket.last_message, 5000),
     messageCount: Number(ticket.message_count || 0),
     createdAt: ticket.created_at || null,
-    updatedAt: ticket.updated_at || null
+    updatedAt: ticket.updated_at || null,
+    responseDueAt: ticket.response_due_at || null,
+    resolutionDueAt: ticket.resolution_due_at || null,
+    waitingCustomerAt: ticket.waiting_customer_at || null,
+    closedAt: ticket.closed_at || null,
+    responseOverdue: Boolean(ticket.response_overdue),
+    resolutionOverdue: Boolean(ticket.resolution_overdue),
+    customerRating: Number(ticket.customer_rating || 0) || null,
+    timeline: ticket.id ? ticketService.getTicketTimeline(ticket.id) : []
   };
 }
 
@@ -392,7 +419,10 @@ function createTicket(customer, data = {}) {
   const subject = text(data.subject, 240);
   const message = text(data.message, 5000);
   if (!subject || !message) throw new Error('Judul dan detail keluhan wajib diisi.');
-  const result = ticketService.createTicket(customer.id, subject, message, { sender_name: customer.name || 'Pelanggan' });
+  const result = ticketService.createTicket(customer.id, subject, message, {
+    sender_name: customer.name || 'Pelanggan',
+    category: data.category
+  });
   const ticketId = Number(result.ticketId || result.lastInsertRowid || 0);
   customerService.addPortalNotification(customer.id, {
     kind: 'ticket',
@@ -410,7 +440,7 @@ function getAppConfig(req) {
     companyName: text(settings.company_header, 160) || 'Portal Pelanggan',
     companyPhone: text(settings.company_phone, 32),
     companyAddress: text(settings.company_address, 500),
-    logoUrl: new URL(text(settings.pwa_logo_url || settings.company_logo_url || '/img/mss-logo.png', 500), `${baseUrl}/`).toString(),
+    logoUrl: new URL(text(settings.pwa_logo_url || settings.company_logo_url || '/img/sickas-pwa-512.png', 500), `${baseUrl}/`).toString(),
     portalUrl: buildCustomerPortalLoginLink({ baseUrl }),
     oneSignalAppId: text(settings.onesignal_app_id, 64),
     pushEnabled: Boolean(settings.onesignal_enabled && settings.onesignal_app_id)

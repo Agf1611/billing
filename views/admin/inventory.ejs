@@ -2,6 +2,7 @@
 <html lang="<%= lang || 'id' %>">
 <%
   const purchaseOptions = Array.isArray(typeof purchaseEntries !== 'undefined' ? purchaseEntries : []) ? purchaseEntries : [];
+  const moneyAccounts = Array.isArray(typeof financialAccounts !== 'undefined' && financialAccounts) ? financialAccounts : [];
 %>
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -10,9 +11,39 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css">
   <style>
-    .inv-tabs { display: flex; gap: 4px; background: var(--bg3); padding: 4px; border-radius: 10px; margin-bottom: 20px; width: fit-content; }
-    .inv-tab { padding: 8px 20px; border-radius: 7px; border: none; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; transition: all .2s; }
+    .inv-hero { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:20px; flex-wrap:wrap; }
+    .inv-hero h1 { font-size:25px; margin:0 0 5px; color:var(--text); }
+    .inv-hero p { margin:0; color:var(--muted); }
+    .inv-actions { display:flex; gap:8px; flex-wrap:wrap; }
+    .inv-actions .btn { min-height:44px; }
+    .inv-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:18px; }
+    .inv-kpi { background:var(--bg2); border:1px solid var(--border); border-radius:14px; padding:16px; min-width:0; box-shadow:0 4px 18px rgba(12,34,79,.05); }
+    .inv-kpi .label { font-size:12px; color:var(--muted); font-weight:600; }
+    .inv-kpi strong { display:block; margin-top:8px; font-size:26px; line-height:1; color:var(--text); }
+    .inv-kpi small { display:block; margin-top:9px; color:var(--muted); }
+    .inv-units { padding:12px 16px; margin-bottom:18px; background:var(--bg2); border:1px solid var(--border); border-radius:12px; color:var(--muted); }
+    .inv-units strong { color:var(--text); }
+    .inv-units span { display:inline-block; margin:4px 12px 4px 0; }
+    .inv-filter { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0 16px; }
+    .inv-filter input, .inv-filter select { min-height:44px; }
+    .inv-filter input { flex:1 1 220px; }
+    .inv-filter select { flex:0 1 180px; }
+    .inv-empty { padding:28px; text-align:center; color:var(--muted); }
+    .inv-status { display:inline-block; border-radius:999px; padding:4px 9px; font-size:11px; font-weight:700; background:var(--sdim); color:var(--success); }
+    .inv-status.low, .inv-status.broken { background:var(--ddim); color:var(--danger); }
+    .inv-status.out { background:var(--ddim); color:var(--danger); }
+    .inv-status.assigned { background:var(--bg3); color:var(--primary); }
+    .inv-stock-list { display:grid; gap:10px; }
+    .inv-stock-row { border:1px solid var(--border); border-radius:12px; padding:12px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
+    .inv-stock-row small { display:block; color:var(--muted); margin-top:4px; }
+    .inv-stock-row button { min-height:44px; }
+    .inv-modal-wide { width:min(720px,calc(100vw - 24px)); max-height:calc(100vh - 30px); overflow:auto; }
+    @media(max-width:950px) { .inv-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @media(max-width:600px) { .inv-kpis { gap:8px; } .inv-kpi { padding:12px; } .inv-kpi strong { font-size:22px; } .inv-stock-row { grid-template-columns:1fr; } .inv-stock-row button { width:100%; } .w300 { width:100%; } .inv-items-table thead { display:none; } .inv-items-table,.inv-items-table tbody,.inv-items-table tr,.inv-items-table td { display:block; width:100%; } .inv-items-table tr { border:1px solid var(--border); border-radius:12px; margin:0 0 10px; padding:8px; background:var(--bg2); } .inv-items-table td { display:flex; justify-content:space-between; gap:10px; text-align:right!important; border:0; padding:5px 8px; } .inv-items-table td:first-child { display:block; text-align:left!important; font-size:15px; } .inv-items-table td[data-label]::before { content:attr(data-label); color:var(--muted); font-size:12px; text-align:left; } .inv-items-table td:last-child { justify-content:flex-end; } }
+    .inv-tabs { display: flex; gap: 4px; background: var(--bg3); padding: 4px; border-radius: 10px; margin-bottom: 20px; width: fit-content; max-width:100%; overflow:auto; }
+    .inv-tab { padding: 10px 18px; min-height:44px; border-radius: 7px; border: none; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; transition: all .2s; white-space:nowrap; }
     .inv-tab.active { background: var(--bg2); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+    @media(max-width:600px) { .inv-tabs { width:100%; } }
     .stock-badge { padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; }
     .stock-low { background: var(--ddim); color: var(--danger); }
     .stock-ok { background: var(--sdim); color: var(--success); }
@@ -35,7 +66,6 @@
       <span><%= title %></span>
     </div>
     <div class="tb-right">
-      <button class="btn btn-p btn-sm" onclick="openAddItem()"><i class="bi bi-plus-lg"></i> Tambah Barang</button>
       <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
     </div>
   </div>
@@ -48,58 +78,73 @@
       </div>
     <% } %>
 
-    <div class="inv-tabs">
-      <button class="inv-tab active" onclick="showTab('items')">Daftar Barang</button>
-      <button class="inv-tab" onclick="showTab('categories')">Kategori</button>
-      <button class="inv-tab" onclick="showTab('logs')">Riwayat Stok</button>
+    <div class="inv-hero">
+      <div><h1>Inventori & Aset</h1><p>Pantau stok siap pakai, pemakaian, dan barang rusak dari satu tempat.</p></div>
+      <div class="inv-actions"><a class="btn btn-g" href="/admin/inventory/export"><i class="bi bi-file-earmark-excel"></i> Export Excel</a><button class="btn btn-g" type="button" onclick="openAddItem()"><i class="bi bi-plus-lg"></i> Jenis barang</button><button class="btn btn-p" type="button" onclick="openAddStock()"><i class="bi bi-box-arrow-in-down"></i> Stok / aset masuk</button></div>
+    </div>
+    <div class="inv-kpis">
+      <div class="inv-kpi"><span class="label">Jenis aset</span><strong><%= summary.itemTypes %></strong><small>Barang terdaftar</small></div>
+      <div class="inv-kpi"><span class="label">Stok perlu diisi</span><strong><%= summary.low + summary.out %></strong><small><%= summary.out %> habis · <%= summary.low %> hampir habis</small></div>
+      <div class="inv-kpi"><span class="label">Sedang terpakai</span><strong><%= items.filter(i => Number(i.stock_assigned || 0) > 0).length %></strong><small>Jenis barang digunakan</small></div>
+      <div class="inv-kpi"><span class="label">Barang rusak</span><strong><%= summary.brokenTypes %></strong><small>Jenis barang perlu ditangani</small></div>
+    </div>
+    <div class="inv-units"><strong>Total aset fisik per satuan</strong><div><% const unitEntries = Object.entries(summary.units); if (!unitEntries.length) { %><span>Belum ada barang. Tambahkan jenis barang dan catat stok masuk.</span><% } else { unitEntries.forEach(([unit, values]) => { %><span><strong><%= values.total %> <%= unit %></strong> · <%= values.available %> siap pakai · <%= values.assigned %> terpakai · <%= values.broken %> rusak</span><% }) } %></div></div>
+    <div class="inv-tabs" role="tablist" aria-label="Bagian inventori">
+      <button class="inv-tab active" type="button" data-tab="items" onclick="showTab('items', this)">Daftar Barang</button>
+      <button class="inv-tab" type="button" data-tab="categories" onclick="showTab('categories', this)">Kategori</button>
+      <button class="inv-tab" type="button" data-tab="logs" onclick="showTab('logs', this)">Riwayat Stok</button>
     </div>
 
     <!-- TABS: ITEMS -->
     <div id="tab-items" class="tab-content">
       <div class="card">
-        <div class="card-hd">
-          <h6><i class="bi bi-list-ul"></i> Semua Barang Inventaris</h6>
-          <div class="sinput">
-            <i class="bi bi-search"></i>
-            <input type="text" class="fc fc-sm" placeholder="Cari barang..." onkeyup="filterItems(this.value)">
-          </div>
-        </div>
+        <div class="card-hd"><h6><i class="bi bi-list-ul"></i> Semua Barang Inventaris</h6></div>
+        <div class="inv-filter"><input id="inv-search" class="fc" type="search" placeholder="Cari nama, kategori, merek..." oninput="filterItems()" aria-label="Cari barang"><select id="inv-status-filter" class="fs" onchange="filterItems()" aria-label="Filter stok"><option value="all">Semua status</option><option value="out">Stok habis</option><option value="low">Hampir habis</option><option value="ok">Stok aman</option><option value="assigned">Sedang terpakai</option><option value="broken">Ada yang rusak</option></select></div>
         <div class="tbl-wrap">
-          <table class="dtbl">
+          <table class="dtbl inv-items-table">
             <thead>
               <tr>
                 <th>Nama Barang</th>
                 <th>Kategori</th>
                 <th>Brand / Model</th>
                 <th class="num">Stok Tersedia</th>
-                <th class="num">Terpasang</th>
+                <th class="num">Terpakai</th>
+                <th class="num">Rusak</th>
+                <th class="num">Total aset</th>
+                <th>Status</th>
                 <th class="text-right">Aksi</th>
               </tr>
             </thead>
             <tbody id="items-list">
               <% items.forEach(item => { %>
-                <tr>
+                <% const available = Number(item.stock_available || 0), assigned = Number(item.stock_assigned || 0), broken = Number(item.stock_broken || 0), stockState = available === 0 ? 'out' : available <= Number(item.min_stock || 0) ? 'low' : 'ok'; %>
+                <tr data-status="<%= stockState %>" data-assigned="<%= assigned > 0 ? '1' : '0' %>" data-broken="<%= broken > 0 ? '1' : '0' %>">
                   <td>
                     <div class="fw6"><%= item.name %></div>
                     <div class="text-muted fs11"><%= item.description %></div>
                   </td>
-                  <td><span class="badge bp"><%= item.category_name || '-' %></span></td>
-                  <td><%= item.brand %> <%= item.model %></td>
-                  <td class="num">
-                    <span class="stock-badge <%= (item.stock_available || 0) <= item.min_stock ? 'stock-low' : 'stock-ok' %>">
-                      <%= item.stock_available || 0 %> <%= item.unit %>
+                  <td data-label="Kategori"><span class="badge bp"><%= item.category_name || '-' %></span></td>
+                  <td data-label="Merek / model"><%= item.brand %> <%= item.model %></td>
+                  <td class="num" data-label="Siap pakai">
+                    <span class="stock-badge <%= stockState !== 'ok' ? 'stock-low' : 'stock-ok' %>">
+                      <%= available %> <%= item.unit %>
                     </span>
+                    <div class="text-muted fs11">Min. <%= item.min_stock || 0 %></div>
                   </td>
-                  <td class="num text-muted"><%= item.stock_assigned || 0 %> <%= item.unit %></td>
+                  <td class="num" data-label="Terpakai"><%= assigned %> <%= item.unit %></td>
+                  <td class="num" data-label="Rusak"><%= broken %> <%= item.unit %></td>
+                  <td class="num fw6" data-label="Total aset"><%= item.stock_total || 0 %> <%= item.unit %></td>
+                  <td data-label="Status"><span class="inv-status <%= stockState %>"><%= stockState === 'out' ? 'Habis' : stockState === 'low' ? 'Hampir habis' : 'Aman' %></span></td>
                   <td>
                     <div class="flex jc-fe gap">
-                      <button class="btn btn-g btn-icon" <%- `onclick="viewStock(${item.id}, '${item.name}')"` %> title="Detail Stok"><i class="bi bi-eye"></i></button>
-                      <button class="btn btn-g btn-icon" <%- `onclick="openAddStock(${item.id}, '${item.name}')"` %> title="Tambah Stok"><i class="bi bi-plus-circle"></i></button>
-                      <button class="btn btn-g btn-icon" <%- `onclick='openEditItem(${JSON.stringify(item)})'` %> title="Edit"><i class="bi bi-pencil"></i></button>
+                      <button class="btn btn-g btn-icon inv-detail" data-id="<%= item.id %>" title="Detail Stok" aria-label="Detail stok <%= item.name %>"><i class="bi bi-eye"></i></button>
+                      <button class="btn btn-g btn-icon inv-add-stock" data-id="<%= item.id %>" title="Tambah Stok" aria-label="Tambah stok <%= item.name %>"><i class="bi bi-plus-circle"></i></button>
+                      <button class="btn btn-g btn-icon inv-edit-item" data-id="<%= item.id %>" title="Edit" aria-label="Edit <%= item.name %>"><i class="bi bi-pencil"></i></button>
                     </div>
                   </td>
                 </tr>
               <% }) %>
+              <% if (!items.length) { %><tr><td colspan="10" class="inv-empty">Belum ada barang inventaris. Tambahkan jenis barang untuk mulai mencatat aset.</td></tr><% } %>
             </tbody>
           </table>
         </div>
@@ -210,8 +255,8 @@
       <div class="mbody">
         <div class="fg">
           <label class="fl">Kategori</label>
-          <select class="fs" name="category_id" id="i_category_id" required>
-            <option value="">-- Pilih Kategori --</option>
+          <select class="fs" name="category_id" id="i_category_id">
+            <option value="">Tanpa kategori</option>
             <% categories.forEach(cat => { %>
               <option value="<%= cat.id %>"><%= cat.name %></option>
             <% }) %>
@@ -224,7 +269,7 @@
         </div>
         <div class="form-row">
           <div class="fg"><label class="fl">Satuan (Unit)</label><input class="fc" name="unit" id="i_unit" value="pcs" required></div>
-          <div class="fg"><label class="fl">Stok Minimum</label><input class="fc" type="number" name="min_stock" id="i_min_stock" value="5" required></div>
+          <div class="fg"><label class="fl">Stok Minimum</label><input class="fc" type="number" name="min_stock" id="i_min_stock" value="5" min="0" required></div>
         </div>
         <div class="fg"><label class="fl">Deskripsi</label><textarea class="fc" name="description" id="i_description"></textarea></div>
       </div>
@@ -238,13 +283,21 @@
   <div class="mb">
     <div class="mh"><div class="mt">Input Stok Masuk</div><button class="mc" onclick="closeModal('modal-stock')">&times;</button></div>
     <form action="/admin/inventory/stock/add" method="POST">
-      <input type="hidden" name="item_id" id="s_item_id">
       <div class="mbody">
-        <div class="fg"><label class="fl">Nama Barang</label><input class="fc" id="s_item_name" readonly></div>
+        <div class="fg"><label class="fl" for="s_item_id">Jenis barang</label><select class="fs" name="item_id" id="s_item_id" required><option value="">Pilih barang</option><% items.forEach(item => { %><option value="<%= item.id %>"><%= item.name %> (<%= item.unit %>)</option><% }) %></select></div>
         <div class="fg"><label class="fl">Serial Number (Opsional)</label><input class="fc" name="serial_number" placeholder="Contoh: SN12345678"></div>
         <div class="fg">
-          <label class="fl">Terkait Pembukuan Pembelian (Opsional)</label>
-          <select class="fs" name="bookkeeping_entry_id">
+          <label class="fl">Pencatatan pembelian</label>
+          <select class="fs" name="purchase_record_mode" id="purchase-record-mode" onchange="syncPurchaseMode()">
+            <option value="auto">Catat stok + pengeluaran otomatis</option>
+            <option value="existing">Hubungkan pengeluaran yang sudah ada</option>
+            <option value="none">Stok masuk tanpa pengeluaran</option>
+          </select>
+        </div>
+        <div class="fg" id="purchase-account-wrap"><label class="fl">Dibayar dari</label><select class="fs" name="financial_account_id" id="purchase-account"><option value="">Pilih Kas / Bank</option><% moneyAccounts.forEach((account) => { %><option value="<%= account.id %>"><%= account.name %></option><% }) %></select></div>
+        <div class="fg" id="purchase-existing-wrap" hidden>
+          <label class="fl">Pengeluaran yang sudah dicatat</label>
+          <select class="fs" name="bookkeeping_entry_id" id="purchase-existing-entry">
             <option value="">Tidak ditautkan</option>
             <% purchaseOptions.forEach((entry) => { %>
               <option value="<%= entry.id %>">
@@ -260,6 +313,7 @@
             <select class="fs" name="condition">
               <option value="new">Baru</option>
               <option value="used">Bekas / Copotan</option>
+              <option value="broken">Rusak (tidak siap pakai)</option>
             </select>
           </div>
         </div>
@@ -267,7 +321,7 @@
           <div class="fg"><label class="fl">Supplier (Opsional)</label><input class="fc" name="supplier_name" placeholder="Nama toko/supplier"></div>
           <div class="fg"><label class="fl">Tanggal Beli (Opsional)</label><input class="fc" type="date" name="purchase_date"></div>
         </div>
-        <div class="fg"><label class="fl">Harga Satuan (Opsional)</label><input class="fc" type="number" name="unit_cost" min="0" placeholder="Contoh: 150000"></div>
+        <div class="fg"><label class="fl">Harga Satuan</label><input class="fc" id="purchase-unit-cost" type="number" name="unit_cost" min="0" placeholder="Contoh: 150000"></div>
         <div class="fg"><label class="fl">Lokasi Penyimpanan</label><input class="fc" name="location" value="Gudang Utama"></div>
         <div class="fg"><label class="fl">Catatan</label><textarea class="fc" name="note" placeholder="Contoh: Pembelian dari Supplier X"></textarea></div>
       </div>
@@ -276,12 +330,41 @@
   </div>
 </div>
 
+<!-- DETAIL LOT DAN PERGERAKAN STOK -->
+<div class="mo" id="modal-detail" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+  <div class="mb inv-modal-wide">
+    <div class="mh"><div class="mt" id="detail-title">Detail stok</div><button class="mc" type="button" onclick="closeModal('modal-detail')" aria-label="Tutup">&times;</button></div>
+    <div class="mbody"><p class="text-muted">Pilih batch untuk mencatat barang terpakai, rusak, dikembalikan, atau selesai diperbaiki. Jumlah dapat dipindahkan sebagian.</p><div id="inv-stock-detail" class="inv-stock-list">Memuat...</div></div>
+    <div class="mf"><button class="btn btn-g" type="button" onclick="closeModal('modal-detail')">Tutup</button></div>
+  </div>
+</div>
+
+<div class="mo" id="modal-move" role="dialog" aria-modal="true" aria-labelledby="move-title">
+  <div class="mb">
+    <div class="mh"><div class="mt" id="move-title">Catat pergerakan stok</div><button class="mc" type="button" onclick="closeModal('modal-move')" aria-label="Tutup">&times;</button></div>
+    <form id="move-form" method="POST">
+      <div class="mbody">
+        <div class="fg"><label class="fl" for="move-action">Perubahan</label><select id="move-action" name="action" class="fs" required></select></div>
+        <div class="fg"><label class="fl" for="move-quantity">Jumlah</label><input id="move-quantity" type="number" name="quantity" class="fc" min="1" required></div>
+        <div class="fg"><label class="fl" for="move-location">Lokasi / tujuan pemakaian</label><input id="move-location" name="location" class="fc" maxlength="120" placeholder="Contoh: Rumah pelanggan / ODP Cicadas"></div>
+        <div class="fg"><label class="fl" for="move-destination-type">Dipakai untuk</label><select id="move-destination-type" name="destination_type" class="fs"><option value="technician">Dibawa teknisi</option><option value="customer">Dipasang ke pelanggan</option><option value="network">Jaringan / ODP</option><option value="internal">Keperluan kantor</option><option value="damaged">Rusak</option><option value="lost">Hilang</option></select></div>
+        <div class="fg"><label class="fl" for="move-destination-label">Nama tujuan / penanggung jawab</label><input id="move-destination-label" name="destination_label" class="fc" maxlength="160" placeholder="Contoh: Teknisi Rifaldi / ODP Cicadas"></div>
+        <div class="fg"><label class="fl" for="move-customer">ID pelanggan (opsional)</label><input id="move-customer" name="customer_id" type="number" min="1" class="fc" placeholder="Isi jika terpasang di pelanggan"></div>
+        <div class="fg"><label class="fl" for="move-note">Catatan / penanggung jawab</label><textarea id="move-note" name="note" class="fc" maxlength="500" placeholder="Contoh: Dipasang oleh teknisi A di ODP Cicadas"></textarea></div>
+      </div>
+      <div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('modal-move')">Batal</button><button class="btn btn-p">Simpan pergerakan</button></div>
+    </form>
+  </div>
+</div>
+
 <script>
-  function showTab(tab) {
+  const inventoryItems = <%- JSON.stringify(items).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026') %>;
+  function showTab(tab, button) {
     document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
     document.querySelectorAll('.inv-tab').forEach(el => el.classList.remove('active'));
     document.getElementById('tab-' + tab).style.display = 'block';
-    event.currentTarget.classList.add('active');
+    (button || document.querySelector('.inv-tab[data-tab="' + tab + '"]')).classList.add('active');
+    if (history.replaceState) history.replaceState(null, '', '#'+tab);
   }
 
   function openAddItem() {
@@ -296,30 +379,103 @@
     document.getElementById('item-form').action = '/admin/inventory/item/edit/' + item.id;
     document.getElementById('i_category_id').value = item.category_id || '';
     document.getElementById('i_name').value = item.name;
-    document.getElementById('i_brand').value = item.brand;
-    document.getElementById('i_model').value = item.model;
-    document.getElementById('i_unit').value = item.unit;
-    document.getElementById('i_min_stock').value = item.min_stock;
-    document.getElementById('i_description').value = item.description;
+    document.getElementById('i_brand').value = item.brand || '';
+    document.getElementById('i_model').value = item.model || '';
+    document.getElementById('i_unit').value = item.unit || 'pcs';
+    document.getElementById('i_min_stock').value = item.min_stock || 0;
+    document.getElementById('i_description').value = item.description || '';
     document.getElementById('modal-item').classList.add('show');
   }
 
-  function openAddStock(itemId, itemName) {
-    document.getElementById('s_item_id').value = itemId;
-    document.getElementById('s_item_name').value = itemName;
+  function openAddStock(itemId) {
+    document.getElementById('s_item_id').value = itemId || '';
     document.getElementById('modal-stock').classList.add('show');
+    syncPurchaseMode();
+  }
+
+  function syncPurchaseMode() {
+    const mode = document.getElementById('purchase-record-mode')?.value || 'auto';
+    const accountWrap = document.getElementById('purchase-account-wrap');
+    const account = document.getElementById('purchase-account');
+    const existingWrap = document.getElementById('purchase-existing-wrap');
+    const existing = document.getElementById('purchase-existing-entry');
+    const unitCost = document.getElementById('purchase-unit-cost');
+    if (accountWrap) accountWrap.hidden = mode !== 'auto';
+    if (account) account.required = mode === 'auto';
+    if (existingWrap) existingWrap.hidden = mode !== 'existing';
+    if (existing) existing.required = mode === 'existing';
+    if (unitCost) unitCost.required = mode === 'auto';
+  }
+
+  async function viewStock(itemId) {
+    const modal = document.getElementById('modal-detail');
+    const target = document.getElementById('inv-stock-detail');
+    target.textContent = 'Memuat stok...';
+    modal.classList.add('show');
+    try {
+      const response = await fetch('/admin/inventory/item/' + encodeURIComponent(itemId) + '/stocks', { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Gagal mengambil detail stok.');
+      const data = await response.json();
+      document.getElementById('detail-title').textContent = 'Detail stok · ' + data.item.name;
+      target.replaceChildren();
+      if (!data.stocks.length) { target.textContent = 'Belum ada stok untuk barang ini. Gunakan tombol Stok / aset masuk.'; return; }
+      data.stocks.forEach(stock => {
+        const row = document.createElement('div'); row.className = 'inv-stock-row';
+        const main = document.createElement('div');
+        const label = document.createElement('strong'); label.textContent = (stock.serial_number ? 'SN ' + stock.serial_number : 'Batch #' + stock.id) + ' · ' + stock.quantity + ' ' + data.item.unit;
+        const meta = document.createElement('small'); meta.textContent = statusLabel(stock) + ' · ' + (stock.location || 'Lokasi belum dicatat') + (stock.customer_name ? ' · ' + stock.customer_name : '');
+        const extra = document.createElement('small'); extra.textContent = 'Kondisi: ' + (stock.condition === 'new' ? 'Baru' : stock.condition === 'used' ? 'Bekas' : 'Rusak') + (stock.note ? ' · ' + stock.note : '');
+        main.append(label, meta, extra); row.append(main);
+        if (stock.status !== 'lost') { const button = document.createElement('button'); button.type='button'; button.className='btn btn-g'; button.textContent='Catat pergerakan'; button.addEventListener('click', () => openMove(stock)); row.append(button); }
+        target.append(row);
+      });
+    } catch (error) { target.textContent = error.message; }
+  }
+
+  function statusLabel(stock) {
+    if (stock.condition === 'broken' || stock.status === 'broken') return 'Rusak';
+    return { available:'Siap pakai', assigned:'Terpakai', lost:'Hilang' }[stock.status] || stock.status;
+  }
+
+  function openMove(stock) {
+    const state = stock.condition === 'broken' && stock.status !== 'lost' ? 'broken' : stock.status;
+    const actions = { available:[['assign','Gunakan / pasang'],['broken','Tandai rusak'],['lost','Tandai hilang']], assigned:[['return','Kembalikan ke gudang'],['broken','Tandai rusak']], broken:[['repair','Selesai diperbaiki']] }[state] || [];
+    if (!actions.length) return;
+    const select = document.getElementById('move-action'); select.replaceChildren();
+    actions.forEach(([value,label]) => select.add(new Option(label, value)));
+    document.getElementById('move-form').action = '/admin/inventory/stock/' + stock.id + '/move';
+    document.getElementById('move-quantity').value = stock.quantity;
+    document.getElementById('move-quantity').max = stock.quantity;
+    document.getElementById('move-location').value = state === 'available' ? '' : (stock.location || '');
+    document.getElementById('move-customer').value = stock.assigned_to_customer_id || '';
+    document.getElementById('move-note').value = '';
+    document.getElementById('move-destination-type').value = state === 'available' ? 'technician' : 'internal';
+    document.getElementById('move-destination-label').value = '';
+    document.getElementById('modal-detail').classList.remove('show');
+    document.getElementById('modal-move').classList.add('show');
   }
 
   function closeModal(id) { document.getElementById(id).classList.remove('show'); }
 
-  function filterItems(q) {
+  function filterItems() {
     const rows = document.querySelectorAll('#items-list tr');
-    q = q.toLowerCase();
+    const q = document.getElementById('inv-search').value.trim().toLowerCase();
+    const status = document.getElementById('inv-status-filter').value;
     rows.forEach(row => {
       const text = row.innerText.toLowerCase();
-      row.style.display = text.includes(q) ? '' : 'none';
+      const matchesStatus = status === 'all' || row.dataset.status === status || (status === 'assigned' && row.dataset.assigned === '1') || (status === 'broken' && row.dataset.broken === '1');
+      row.style.display = text.includes(q) && matchesStatus ? '' : 'none';
     });
   }
+
+  document.querySelectorAll('.inv-detail').forEach(button => button.addEventListener('click', () => viewStock(button.dataset.id)));
+  document.querySelectorAll('.inv-add-stock').forEach(button => button.addEventListener('click', () => openAddStock(button.dataset.id)));
+  document.querySelectorAll('.inv-edit-item').forEach(button => button.addEventListener('click', () => openEditItem(inventoryItems.find(item => String(item.id) === button.dataset.id))));
+  const startTab = location.hash.slice(1);
+  syncPurchaseMode();
+  if (['categories','logs'].includes(startTab)) showTab(startTab);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') document.querySelectorAll('.mo.show').forEach(modal => modal.classList.remove('show')); });
+  document.querySelectorAll('.mo').forEach(modal => modal.addEventListener('click', event => { if (event.target === modal) modal.classList.remove('show'); }));
 
   function toggleSidebar() { document.querySelector('.sidebar').classList.toggle('open'); }
 </script>

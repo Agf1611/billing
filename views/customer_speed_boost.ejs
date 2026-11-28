@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Speed Boost · Pelanggan</title>
+  <link rel="stylesheet" href="/css/customer-speed-boost.css?v=20261103-3">
+  <script src="/js/customer-speed-boost.js?v=20261103-3" defer></script>
+</head>
+<body>
+<%
+  const rupiah = n => 'Rp'+Number(n).toLocaleString('id-ID');
+  const date = x => x ? new Date(x.includes('T')?x:x.replace(' ','T')+'Z').toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'medium',timeStyle:'short'})+' WIB' : '—';
+  const current = state.current;
+  const pending = current?.status === 'pending';
+%>
+<main class="boost-shell" data-current-id="<%= current?.id || '' %>" data-current-status="<%= current?.status || '' %>">
+  <a class="back" href="/customer/dashboard"><span aria-hidden="true">←</span> Beranda</a>
+  <header class="hero">
+    <span class="hero-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 18a9 9 0 1 1 16 0M12 13l5-5M6 13H4m8-7V4m6 9h2"/><circle cx="12" cy="13" r="2"/></svg></span>
+    <div><span class="eyebrow">SPEED BOOST</span><h1>Hingga 30 Mbps</h1><p>Kecepatan ekstra saat dibutuhkan.</p></div>
+  </header>
+  <% if(error) { %><div class="notice danger" role="alert"><%= error %></div><% } %>
+  <% if(typeof notice!=='undefined' && notice) { %><div class="notice" role="status"><%= notice %></div><% } %>
+  <% if(current) { %>
+    <section class="card payment-card" aria-label="Pesanan boost">
+      <div class="card-heading"><span class="badge <%= current.status==='active'?'success':'' %>"><%= state.labels[current.status] || current.status %></span><span class="order-id">#<%= current.id %></span></div>
+      <% if(pending) { %>
+        <div class="payment-title"><h2>Bayar dengan QRIS</h2><p>Boost <%= current.hours/24 %> hari · hingga 30 Mbps</p></div>
+        <p class="payment-hint" data-boost-expiry="<%= current.expires_at %>" role="timer">Menghitung sisa waktu…</p>
+        <div class="qr-frame" data-qr-frame aria-busy="true">
+          <div class="qr-message" data-qr-loading role="status"><span class="spinner" aria-hidden="true"></span><span>Menyiapkan QRIS…</span></div>
+          <img class="qr-image" data-qr-image data-qr-url="<%= typeof qrUrl!=='undefined'?qrUrl:'' %>" width="240" height="240" alt="QRIS pembayaran Speed Boost" hidden>
+          <div class="qr-message" data-qr-error role="alert" hidden><span>QRIS belum termuat.</span><button class="text-button" type="button" data-qr-retry>Coba lagi</button></div>
+        </div>
+        <noscript><style>.qr-frame{display:none}</style><img class="qr-image" src="<%= typeof qrUrl!=='undefined'?qrUrl:'' %>" width="240" height="240" alt="QRIS pembayaran Speed Boost"><p>Segarkan halaman untuk memeriksa pembayaran.</p></noscript>
+        <div class="total-label">Total pembayaran</div><div class="total"><%= rupiah(current.pay_amount) %></div>
+        <div class="price-detail"><span>Harga <%= rupiah(current.amount) %></span><span>+ kode unik <%= rupiah(current.unique_code) %></span></div>
+        <div class="deadline"><span>Bayar sebelum</span><strong><%= date(current.expires_at) %></strong></div>
+        <p class="payment-hint">Bayar tepat sesuai total. Status diperbarui otomatis.</p>
+        <div class="notice" data-boost-expired hidden role="status">QRIS kedaluwarsa. Jangan gunakan QR ini. <a href="/customer/speed-boost">Pilih durasi kembali</a></div>
+        <details class="cancel-payment" data-boost-cancel><summary>Batalkan pembayaran</summary><p>Belum membayar? Batalkan untuk memilih durasi lagi. Jika sudah membayar, periksa status dahulu.</p><form method="post" action="/customer/speed-boost/orders/<%= current.id %>/cancel" data-boost-cancel-form><input type="hidden" name="_csrf" value="<%= typeof csrfToken!=='undefined'?csrfToken:'' %>"><button class="text-button" type="submit">Ya, batalkan</button></form></details>
+      <% } else if(current.status==='active') { %>
+        <div class="state-copy"><h2>Boost Anda aktif</h2><p>Hingga 30 Mbps selama <%= current.hours/24 %> hari.</p></div>
+        <dl><dt>Mulai</dt><dd><%= date(current.started_at) %></dd><dt>Berakhir</dt><dd><%= date(current.ends_at) %></dd></dl>
+        <p class="fine-print">Setelah selesai, kecepatan kembali ke paket utama.</p>
+      <% } else if(['review','late_paid'].includes(current.status)) { %>
+        <div class="state-copy"><h2>Kami perlu memeriksa pesanan</h2><p>Hubungi admin dengan nomor #<%= current.id %>. Tidak perlu membayar ulang.</p></div>
+      <% } else if(current.status==='restoring') { %>
+        <div class="state-copy"><h2>Kembali ke paket utama</h2><p>Pengaturan sedang dipulihkan. Status isolir, jika ada, tetap berlaku.</p></div>
+      <% } else { %>
+        <div class="state-copy"><span class="spinner small" aria-hidden="true"></span><h2>Menyiapkan boost Anda</h2><p>Pembayaran diterima. Pastikan modem menyala.</p></div>
+        <p class="fine-print">Masa aktif dimulai setelah sesi boost terverifikasi.</p>
+      <% } %>
+      <a class="refresh-link" href="/customer/speed-boost">Perbarui status <span aria-hidden="true">↻</span></a>
+    </section>
+  <% } else { %>
+    <section class="card" aria-label="Pilihan Speed Boost">
+      <div class="section-title"><h2>Pilih durasi</h2><span>Sekali bayar</span></div>
+      <% if(state.reason || !state.ready) { %><div class="notice"><%= state.reason || 'Pembelian boost belum dibuka. Silakan hubungi admin.' %></div><% } %>
+      <form method="post" action="/customer/speed-boost" data-boost-form>
+        <input type="hidden" name="_csrf" value="<%= typeof csrfToken!=='undefined'?csrfToken:'' %>">
+        <div class="offers"><% state.offers.forEach((o,i) => { %>
+          <label class="offer"><input type="radio" name="hours" value="<%= o.hours %>" <%= i===0?'checked':'' %> required><span class="offer-duration"><%= o.days %> hari</span><strong><%= rupiah(o.price) %></strong><span class="offer-hours"><%= o.hours %> jam</span></label>
+        <% }) %></div>
+        <% if(state.ready) { %>
+          <button class="primary-button" type="submit" data-pay-button><span class="spinner button-spinner" aria-hidden="true" hidden></span><span data-pay-label>Bayar dengan QRIS</span></button>
+          <div class="submit-feedback" data-submit-feedback role="status" hidden>Menyiapkan pembayaran. Mohon tunggu…</div>
+          <p class="fine-print purchase-note">Kode unik ditampilkan saat pembayaran.</p>
+        <% } %>
+      </form>
+    </section>
+  <% } %>
+  <details class="details-card"><summary>Info singkat boost</summary><div class="details-content"><p>Durasi berjalan terus setelah boost terverifikasi, termasuk saat WiFi tidak dipakai. Tagihan bulanan dan jatuh tempo tetap sama.</p><p>Untuk layanan aktif, satu boost dalam satu waktu. Boost tidak membuka isolir. Kecepatan aktual mengikuti kondisi jaringan dan WiFi.</p></div></details>
+  <% if(state.orders.length) { %>
+    <details class="details-card"><summary>Riwayat boost <span class="count"><%= state.orders.length %></span></summary><div class="details-content">
+      <% state.orders.forEach(o => { %><div class="history"><div><strong>Boost <%= o.hours/24 %> hari</strong><small>#<%= o.id %> · <%= date(o.created_at) %></small></div><div class="history-right"><strong><%= rupiah(o.pay_amount) %></strong><small><%= state.labels[o.status] || o.status %></small></div></div><% }) %>
+    </div></details>
+  <% } %>
+</main>
+</body></html>

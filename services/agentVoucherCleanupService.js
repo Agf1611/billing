@@ -217,6 +217,8 @@ async function cleanupExpiredAgentVouchers(options = {}) {
         }
 
         let comment = String(user.comment || '').trim();
+        // Native vouchers retain their expiry tombstone; deleting it could revive legacy fallback access.
+        if (comment.startsWith('snv1:')) continue;
         const expectedComment = String(voucher.comment || '').trim();
         if (!isManagedVoucherComment(comment) && !isManagedVoucherComment(expectedComment)) continue;
 

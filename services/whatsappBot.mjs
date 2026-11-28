@@ -109,7 +109,7 @@ function getPhoneFromKey(key) {
 }
 
 function waBrand() {
-  const companyHeader = getSetting('company_header', 'PT Media Solusi Sukses');
+  const companyHeader = getSetting('company_header', 'SICKAS');
   const footerInfo = getSetting('footer_info', 'Internet Tanpa Batas');
   const sep = '─'.repeat(30);
   return { companyHeader, footerInfo, sep };
@@ -424,7 +424,7 @@ async function resolveTargetTagForAdmin(tagToken) {
 }
 
 function formatListOnu(devices) {
-  const companyHeader = getSetting('company_header', 'PT Media Solusi Sukses');
+  const companyHeader = getSetting('company_header', 'SICKAS');
   const footerInfo = getSetting('footer_info', 'Internet Tanpa Batas');
   
   const header = `📱 *DAFTAR ONU BER-TAG*
@@ -448,7 +448,7 @@ ${footerInfo}`;
     const pppoeUsername = d.InternetGatewayDevice?.WANDevice?.['1']?.WANConnectionDevice?.['1']?.WANPPPConnection?.['1']?.Username?._value || '-';
     const li = d._lastInform ? new Date(d._lastInform).toLocaleString('id-ID') : '-';
     return `${num}. 🏷️ *${tags}*
-   � PPPoE: ${pppoeUsername}
+   PPPoE: ${pppoeUsername}
    ⏱️ Last inform: ${li}`;
   }).join('\n\n');
   
@@ -1734,7 +1734,7 @@ export async function startWhatsAppBot(options = {}) {
             
             const customer = customerSvc.getCustomerById(targetInv.customer_id);
             if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-              const prepaidCoverage = billingSvc.getPrepaidCoverage(targetInv.customer_id);
+              const prepaidCoverage = billingSvc.getPaymentCoverage(targetInv.customer_id);
               if (prepaidCoverage.covered) {
                 await customerSvc.activateCustomer(targetInv.customer_id);
                 await reply(`✅ Invoice *#${targetInvId}* LUNAS. Pelanggan *${targetInv.customer_name}* otomatis diaktifkan kembali.`);

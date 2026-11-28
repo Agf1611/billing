@@ -76,6 +76,13 @@
   </style>
 </head>
 <body>
+  <%
+    const voucherBranding = typeof branding !== 'undefined' && branding ? branding : {};
+    const voucherProvider = voucherBranding.provider || { enabled: false };
+    const voucherProviderName = voucherProvider.enabled
+      ? (voucherProvider.legalName || voucherProvider.displayName || voucherProvider.brandName)
+      : '';
+  %>
   <div class="top-actions">
     <button type="button" onclick="window.print()"><%= t('agent.print_thermal', 'Print Thermal') %></button>
     <button type="button" onclick="try{window.close()}catch(e){}">Close</button>
@@ -88,6 +95,9 @@
     <% const wa = (settings && settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length) ? settings.whatsapp_admin_numbers[0] : (settings && settings.company_phone ? settings.company_phone : ''); %>
     <% if (wa) { %>
       <div class="small">Telp/WA: <%= String(wa).startsWith('0') ? wa : ('+' + wa) %></div>
+    <% } %>
+    <% if (voucherProviderName) { %>
+      <div class="tiny">Penyelenggara layanan internet: <%= voucherProviderName %></div>
     <% } %>
   </div>
 

@@ -20,6 +20,43 @@
     .cashier-filter-controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
     .cashier-filter-badges { display:flex; gap:8px; flex-wrap:wrap; }
     .cashier-mobile-list { display:none; }
+    .cashier-wallet { margin-bottom:16px; border:1px solid rgba(99,102,241,.22); border-radius:20px; padding:18px; background:linear-gradient(135deg,rgba(37,99,235,.13),rgba(16,185,129,.08)); }
+    .cashier-wallet-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+    .cashier-wallet-label { display:block; color:var(--muted); font-size:11px; font-weight:800; text-transform:uppercase; }
+    .cashier-wallet-total { display:block; margin-top:5px; color:var(--text); font-size:28px; line-height:1.1; font-weight:900; }
+    .cashier-wallet-icon { width:46px; height:46px; border-radius:14px; display:grid; place-items:center; background:var(--primary); color:#fff; font-size:20px; }
+    .cashier-wallet-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:16px; }
+    .cashier-wallet-meta > div { padding:10px 12px; border-radius:14px; background:rgba(255,255,255,.08); border:1px solid var(--border); }
+    .cashier-wallet-meta span { display:block; color:var(--muted); font-size:10px; }
+    .cashier-wallet-meta strong { display:block; color:var(--text); font-size:14px; margin-top:3px; }
+    .cashier-settle-layout { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(280px,.65fr); gap:14px; margin-bottom:16px; }
+    .cashier-settle-panel { border:1px solid var(--border); border-radius:18px; padding:15px; background:rgba(255,255,255,.04); min-width:0; }
+    .cashier-settle-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+    .cashier-settle-head strong { font-size:14px; color:var(--text); }
+    .cashier-settle-head span { font-size:11px; color:var(--muted); }
+    .cashier-settle-list { display:grid; gap:8px; max-height:390px; overflow:auto; padding-right:3px; }
+    .cashier-settle-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:center; padding:11px; border:1px solid var(--border); border-radius:14px; cursor:pointer; }
+    .cashier-settle-row input { width:18px; height:18px; accent-color:var(--primary); }
+    .cashier-settle-row strong,.cashier-settle-row small { display:block; }
+    .cashier-settle-row strong { color:var(--text); font-size:12px; }
+    .cashier-settle-row small { color:var(--muted); font-size:10px; margin-top:3px; }
+    .cashier-settle-amount { white-space:nowrap; font-size:12px!important; }
+    .cashier-settle-form { display:grid; gap:11px; }
+    .cashier-methods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .cashier-methods label { cursor:pointer; }
+    .cashier-methods input { position:absolute; opacity:0; }
+    .cashier-methods span { min-height:54px; display:grid; place-items:center; gap:2px; border:1px solid var(--border); border-radius:14px; color:var(--muted); font-size:11px; font-weight:800; }
+    .cashier-methods input:checked + span { color:var(--primary); border-color:var(--primary); background:rgba(99,102,241,.10); }
+    .cashier-selected-summary { display:flex; justify-content:space-between; gap:12px; padding:11px 12px; border-radius:14px; background:rgba(99,102,241,.10); color:var(--muted); font-size:11px; }
+    .cashier-selected-summary strong { color:var(--text); font-size:13px; }
+    .cashier-request-list { display:grid; gap:8px; max-height:390px; overflow:auto; }
+    .cashier-request { padding:11px 12px; border-radius:14px; border:1px solid var(--border); }
+    .cashier-request-line { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+    .cashier-request-line strong { color:var(--text); font-size:12px; }
+    .cashier-request-line small { display:block; color:var(--muted); font-size:10px; margin-top:3px; }
+    .cashier-request-status { padding:5px 8px; border-radius:999px; font-size:9px; font-weight:800; white-space:nowrap; background:rgba(245,158,11,.12); color:#f59e0b; }
+    .cashier-request-status.approved { background:rgba(34,197,94,.12); color:#22c55e; }
+    .cashier-request-status.rejected,.cashier-request-status.cancelled { background:rgba(239,68,68,.10); color:#ef4444; }
     .cashier-mobile-card { border:1px solid var(--border); border-radius:18px; background:rgba(255,255,255,0.03); padding:14px 16px; }
     .cashier-mobile-card + .cashier-mobile-card { margin-top:12px; }
     .cashier-mobile-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:10px; }
@@ -41,6 +78,8 @@
       .card-bd[style] .fs { min-width:0 !important; width:100%; }
       .cashier-filter-controls { flex-direction:column; align-items:stretch; }
       .cashier-filter-chip { width:fit-content; }
+      .cashier-settle-layout { grid-template-columns:1fr; }
+      .cashier-wallet-total { font-size:24px; }
     }
     @media (max-width: 520px) {
       .cashier-stat-grid,
@@ -67,9 +106,38 @@
   </div>
 
   <div class="page">
+    <%
+      const cashState = (typeof cashierCashState !== 'undefined' && cashierCashState) ? cashierCashState : null;
+      const cashRequests = Array.isArray(typeof cashierSettlementRequests !== 'undefined' ? cashierSettlementRequests : []) ? cashierSettlementRequests : [];
+      const canSettle = Boolean(typeof canSubmitCashierSettlement !== 'undefined' && canSubmitCashierSettlement);
+      const rupiah = (value) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
+    %>
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div>
     <% } %>
+
+    <% if (typeof cashierCashError !== 'undefined' && cashierCashError) { %>
+      <div class="alert alert-d"><%= cashierCashError %></div>
+    <% } %>
+
+    <% if (cashState) { %>
+      <section class="cashier-wallet" aria-label="Ringkasan kas kasir">
+        <div class="cashier-wallet-head">
+          <div>
+            <span class="cashier-wallet-label">Bisa disetor</span>
+            <strong class="cashier-wallet-total"><%= rupiah(cashState.availableAmount) %></strong>
+          </div>
+          <span class="cashier-wallet-icon"><i class="bi bi-wallet2"></i></span>
+        </div>
+        <div class="cashier-wallet-meta">
+          <div><span>Uang dipegang</span><strong><%= rupiah(cashState.heldAmount) %></strong></div>
+          <div><span>Menunggu admin</span><strong><%= rupiah(cashState.reservedAmount) %></strong></div>
+        </div>
+      </section>
+
+    <% } %>
+
+    <section class="cashier-settle-panel" style="margin-bottom:16px"><div class="cashier-settle-head"><div><strong>Setoran & Rincian Pelanggan</strong><br><span>Centang pembayaran yang disetor atau lihat rincian setoran sebelumnya.</span></div></div><div style="display:flex;gap:10px;flex-wrap:wrap"><% (cashiers || []).filter(c => !cashierId || Number(c.id) === Number(cashierId)).forEach(c => { %><a class="btn btn-p" href="/admin/cashiers/<%= c.id %>/settlements"><i class="bi bi-check2-square"></i> Setoran <%= c.name %></a><% }) %></div></section>
 
     <div class="cashier-stat-grid" style="margin-bottom:16px">
       <div class="cashier-stat">
@@ -225,5 +293,41 @@
     </div>
   </div>
 </div>
+<script>
+  (function () {
+    const form = document.getElementById('cashierSettlementForm');
+    if (!form) return;
+    const checks = Array.from(form.querySelectorAll('input[data-cashier-amount]'));
+    const selectAll = document.getElementById('cashierSelectAll');
+    const total = document.getElementById('cashierSelectedTotal');
+    const count = document.getElementById('cashierSelectedCount');
+    const submit = document.getElementById('cashierSettlementSubmit');
+    const proof = document.getElementById('cashierProofWrap');
+    const depositAll = document.getElementById('cashierDepositAll');
+    const format = (value) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
+    function refresh() {
+      const selected = checks.filter((item) => item.checked);
+      const amount = selected.reduce((sum, item) => sum + Number(item.dataset.cashierAmount || 0), 0);
+      if (count) count.textContent = `${selected.length} transaksi dipilih`;
+      if (total) total.textContent = format(amount);
+      if (submit) submit.disabled = selected.length === 0;
+      if (selectAll) selectAll.textContent = selected.length === checks.length && checks.length ? 'Batal pilih' : 'Pilih semua';
+      if (depositAll) depositAll.value = selected.length === checks.length && checks.length ? '1' : '0';
+    }
+    checks.forEach((item) => item.addEventListener('change', refresh));
+    selectAll?.addEventListener('click', () => {
+      const shouldSelect = !checks.length || !checks.every((item) => item.checked);
+      checks.forEach((item) => { item.checked = shouldSelect; });
+      refresh();
+    });
+    form.querySelectorAll('input[name="method"]').forEach((item) => item.addEventListener('change', () => {
+      if (proof) proof.hidden = item.value !== 'transfer' || !item.checked;
+    }));
+    form.addEventListener('submit', () => {
+      if (submit) { submit.disabled = true; submit.innerHTML = '<i class="bi bi-hourglass-split"></i> Mengirim...'; }
+    });
+    refresh();
+  })();
+</script>
 </body>
 </html>

@@ -26,6 +26,17 @@
     .task-manage-btn{padding-inline:12px;font-weight:700}
     .task-toolbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
     .task-filters{display:flex;gap:8px;flex-wrap:wrap}
+    .task-stat-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+    .task-stat-grid .sc{min-height:90px;padding:14px 16px}
+    .task-stat-grid .sc-val{font-size:28px}
+    .task-live{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px;line-height:1.35}
+    .task-live-dot{width:7px;height:7px;border-radius:50%;background:#20c997;box-shadow:0 0 0 4px rgba(32,201,151,.12);flex:0 0 auto}
+    .task-filter-actions{display:flex;gap:8px}
+    .task-source{color:inherit;text-decoration:none}
+    .task-source:hover{text-decoration:underline}
+    .task-card[data-status="done"]{border-left:3px solid rgba(34,197,94,.62)}
+    .task-card[data-status="en_route"]{border-left:3px solid rgba(14,165,233,.72)}
+    .task-card[data-status="in_progress"]{border-left:3px solid rgba(245,158,11,.72)}
     .task-note{font-size:11px;color:var(--muted);line-height:1.45;margin:-2px 0 14px}
     .task-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
     .task-detail-cell{padding:10px 11px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.05)}
@@ -44,8 +55,13 @@
     body[data-theme="light"] .task-detail-cell,
     body[data-theme="light"] .task-detail-block{background:rgba(105,88,255,.04);border-color:rgba(148,163,184,.18)}
     @media(max-width:768px){
+      .task-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .task-stat-grid .sc{min-height:82px;padding:12px}
+      .task-stat-grid .sc-val{font-size:24px}
       .task-toolbar,.task-filters{flex-direction:column;align-items:stretch}
       .task-filters .fs,.task-filters .btn{width:100% !important}
+      .task-filter-actions{width:100%}
+      .task-filter-actions .btn{flex:1 1 0}
       .task-compact-row{align-items:stretch;flex-direction:column}
       .task-actions{justify-content:stretch}
       .task-actions .btn{flex:1 1 auto}
@@ -59,11 +75,15 @@
       .task-manage-btn{padding-inline:10px}
     }
   </style>
+<link rel="stylesheet" href="/css/operations-workflow.css?v=20261117-1">
 </head>
-<body>
+<body class="op-page">
 <%
+  const pagination = typeof taskPagination !== 'undefined' ? taskPagination : {page:1,hasNext:false};
+  const taskPageHref = page => '/admin/technician-tasks?' + new URLSearchParams({status:filterStatus,task_type:filterTaskType,technician_id:String(filterTechnicianId || 0),page:String(page)});
   const tasksList = Array.isArray(tasks) ? tasks : [];
-  const statsData = (stats && typeof stats === 'object') ? stats : { total: 0, assigned: 0, inProgress: 0, done: 0 };
+  const inventoryStockList = Array.isArray(availableInventoryStock) ? availableInventoryStock : [];
+  const statsData = (stats && typeof stats === 'object') ? stats : { total: 0, active: 0, assigned: 0, enRoute: 0, inProgress: 0, done: 0, doneThisMonth: 0, cancelled: 0 };
   const techniciansList = Array.isArray(technicians) ? technicians : [];
   const taskTypeMap = {
     install: 'Pemasangan Baru',
@@ -82,104 +102,155 @@
   };
   const taskStatusMap = {
     assigned: 'Ditugaskan',
+    en_route: 'Menuju Lokasi',
     in_progress: 'Dikerjakan',
+    waiting_customer: 'Menunggu Pelanggan',
     done: 'Selesai',
     cancelled: 'Dibatalkan'
   };
-  const safeTaskData = (task) => JSON.stringify(task).replace(/</g, '\\u003c');
+  const taskStatusClass = {
+    assigned: 'bp',
+    en_route: 'bp',
+    in_progress: 'bw',
+    waiting_customer: 'bw',
+    done: 'bs',
+    cancelled: 'bd'
+  };
+  const operationTime = value => { if (!value) return '-'; const raw=String(value).trim(); const date=new Date(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(raw) ? raw.replace(' ','T')+'Z' : raw); return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' WIB'; };
+  const formatTaskTime = operationTime;
+  const formatVisitTime = value => operationTime(value && /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?$/.test(String(value)) ? String(value).replace(' ','T')+'+07:00' : value);
+  const pageUpdatedAt = formatTaskTime(generatedAt || new Date().toISOString());
+  const jakartaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  const safeTaskData = (task) => JSON.stringify(task)
+    .replace(/&/g, '\\u0026')
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/'/g, '\\u0027');
 %>
 <%- include('partials/sidebar', { activePage: 'technician_tasks', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-clipboard-check"></i> Tugas Teknisi</div>
+    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()" aria-label="Buka menu"><i aria-hidden="true" class="bi bi-list"></i></button><i aria-hidden="true" class="bi bi-clipboard-check"></i> Tugas Teknisi</div>
     <div class="tb-right">
       <button type="button" class="btn btn-g btn-sm tb-theme-btn" data-theme-toggle aria-label="Ganti tema admin">
-        <i class="bi bi-sun"></i><span>Terang</span>
+        <i aria-hidden="true" class="bi bi-sun"></i><span>Terang</span>
       </button>
-      <button class="btn btn-p btn-sm" type="button" onclick="openModal('addTaskModal')"><i class="bi bi-plus-lg"></i> Buat Tugas</button>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
+      <a class="btn btn-g btn-sm" href="<%= '/admin/technician-tasks?' + new URLSearchParams({ status: filterStatus || 'all', task_type: filterTaskType || 'all', technician_id: String(filterTechnicianId || 0) }).toString() %>" title="Ambil data terbaru"><i aria-hidden="true" class="bi bi-arrow-clockwise"></i><span>Refresh</span></a>
+      <button class="btn btn-p btn-sm" type="button" onclick="openModal('addTaskModal')"><i aria-hidden="true" class="bi bi-plus-lg"></i> <span>Buat Tugas</span></button>
+      <a href="/admin/logout" class="btn btn-g btn-sm"><i aria-hidden="true" class="bi bi-box-arrow-left"></i></a>
     </div>
   </div>
   <div class="page">
+<%- include('partials/operations_nav', {operationPage:'tasks'}) %>
     <% if (msg) { %>
-      <div class="alert alert-<%= msg.type === 'error' ? 'd' : 's' %>"><i class="bi bi-<%= msg.type === 'error' ? 'exclamation-circle' : 'check-circle' %>"></i> <%= msg.text %></div>
+      <div class="alert alert-<%= msg.type === 'error' ? 'd' : 's' %>"><i aria-hidden="true" class="bi bi-<%= msg.type === 'error' ? 'exclamation-circle' : 'check-circle' %>"></i> <%= msg.text %></div>
     <% } %>
 
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
-      <div class="sc p"><i class="bi bi-clipboard-data sc-icon"></i><div class="sc-label">Total Job</div><div class="sc-val"><%= statsData.total %></div></div>
-      <div class="sc d"><i class="bi bi-hourglass-split sc-icon"></i><div class="sc-label">Ditugaskan</div><div class="sc-val"><%= statsData.assigned %></div></div>
-      <div class="sc w"><i class="bi bi-tools sc-icon"></i><div class="sc-label">Dikerjakan</div><div class="sc-val"><%= statsData.inProgress %></div></div>
-      <div class="sc s"><i class="bi bi-check-circle sc-icon"></i><div class="sc-label">Selesai</div><div class="sc-val"><%= statsData.done %></div></div>
+    <header class="op-heading"><h1>Tugas teknisi</h1><p>Tentukan penanggung jawab, pantau kunjungan, dan periksa bukti pekerjaan sebelum selesai.</p></header>
+    <div class="stat-grid task-stat-grid">
+      <div class="sc p"><i aria-hidden="true" class="bi bi-activity sc-icon"></i><div class="sc-label">Pekerjaan Aktif</div><div class="sc-val"><%= statsData.active %></div><div class="sc-sub">dari <%= statsData.total %> pekerjaan</div></div>
+      <div class="sc d"><i aria-hidden="true" class="bi bi-person-check sc-icon"></i><div class="sc-label">Ditugaskan</div><div class="sc-val"><%= statsData.assigned %></div><div class="sc-sub">menunggu berangkat</div></div>
+      <div class="sc p"><i aria-hidden="true" class="bi bi-geo-alt sc-icon"></i><div class="sc-label">Menuju Lokasi</div><div class="sc-val"><%= statsData.enRoute %></div><div class="sc-sub">dalam perjalanan</div></div>
+      <div class="sc w"><i aria-hidden="true" class="bi bi-tools sc-icon"></i><div class="sc-label">Dikerjakan</div><div class="sc-val"><%= statsData.inProgress %></div><div class="sc-sub">sedang ditangani</div></div>
+      <div class="sc w"><i aria-hidden="true" class="bi bi-hourglass-split sc-icon"></i><div class="sc-label">Menunggu Pelanggan</div><div class="sc-val"><%= statsData.waitingCustomer || 0 %></div><div class="sc-sub">menunggu konfirmasi hasil</div></div>
+      <div class="sc s"><i aria-hidden="true" class="bi bi-check-circle sc-icon"></i><div class="sc-label">Selesai Bulan Ini</div><div class="sc-val"><%= statsData.doneThisMonth %></div><div class="sc-sub"><%= statsData.done %> selesai seluruhnya</div></div>
+      <div class="sc d"><i aria-hidden="true" class="bi bi-shield-exclamation sc-icon"></i><div class="sc-label">Perlu Review Data Lama</div><div class="sc-val"><%= statsData.needsReview || 0 %></div><div class="sc-sub">catatan, bukti, atau honor belum lengkap</div></div>
     </div>
 
-    <div class="card">
+    <div class="card" data-op-filter>
       <div class="card-hd task-toolbar">
-        <h6><i class="bi bi-list-ul"></i> Operasional Lapangan (<%= tasksList.length %>)</h6>
-        <button class="btn btn-p btn-sm" type="button" onclick="openModal('addTaskModal')"><i class="bi bi-plus-lg"></i> Tugas Baru</button>
+        <div>
+          <h6><i aria-hidden="true" class="bi bi-list-ul"></i> Daftar pekerjaan (<%= tasksList.length %>)</h6>
+          <div class="task-live"><span class="task-live-dot"></span><span>Data diperbarui <%= pageUpdatedAt %>.</span></div>
+        </div>
+        <button class="btn btn-p btn-sm" type="button" onclick="openModal('addTaskModal')"><i aria-hidden="true" class="bi bi-plus-lg"></i> Tugas Baru</button>
       </div>
       <div class="card-bd">
-        <div class="task-note"><i class="bi bi-whatsapp"></i> Daftar dibuat ringkas. Detail lengkap tugas tetap ada di ikon detail, dan notifikasi WhatsApp otomatis tetap aktif saat tugas dibuat atau diubah.</div>
+        <p class="task-note">50 tugas per halaman pada status yang dipilih. Buka detail untuk memeriksa riwayat, bukti foto, dan material.</p>
+        <div class="op-search"><label>Cari pada daftar ini<input class="fc" type="search" data-op-search placeholder="Judul, pelanggan, teknisi, alamat, atau #tugas" maxlength="120"></label><button type="button" class="btn btn-g btn-sm" data-op-clear>Hapus pencarian</button><output data-op-count aria-live="polite"></output></div>
         <form method="GET" action="/admin/technician-tasks" class="task-filters" style="margin-bottom:16px">
-          <select class="fs" name="status" style="width:160px" onchange="this.form.submit()">
+          <select class="fs" name="status" aria-label="Status tugas" style="width:160px">
+            <option value="active" <%= filterStatus === 'active' ? 'selected' : '' %>>Pekerjaan aktif</option>
             <option value="all" <%= filterStatus === 'all' ? 'selected' : '' %>>Semua Status</option>
             <option value="assigned" <%= filterStatus === 'assigned' ? 'selected' : '' %>>Ditugaskan</option>
+            <option value="en_route" <%= filterStatus === 'en_route' ? 'selected' : '' %>>Menuju Lokasi</option>
             <option value="in_progress" <%= filterStatus === 'in_progress' ? 'selected' : '' %>>Dikerjakan</option>
+            <option value="waiting_customer" <%= filterStatus === 'waiting_customer' ? 'selected' : '' %>>Menunggu Pelanggan</option>
             <option value="done" <%= filterStatus === 'done' ? 'selected' : '' %>>Selesai</option>
             <option value="cancelled" <%= filterStatus === 'cancelled' ? 'selected' : '' %>>Dibatalkan</option>
           </select>
-          <select class="fs" name="task_type" style="width:180px" onchange="this.form.submit()">
+          <select class="fs" name="task_type" aria-label="Jenis tugas" style="width:180px">
             <option value="all" <%= filterTaskType === 'all' ? 'selected' : '' %>>Semua Jenis</option>
             <% Object.entries(taskTypeMap).forEach(([key, label]) => { %>
               <option value="<%= key %>" <%= filterTaskType === key ? 'selected' : '' %>><%= label %></option>
             <% }) %>
           </select>
-          <select class="fs" name="technician_id" style="width:190px" onchange="this.form.submit()">
+          <select class="fs" name="technician_id" aria-label="Teknisi" style="width:190px">
             <option value="0">Semua Teknisi</option>
             <% techniciansList.forEach((tech) => { %>
               <option value="<%= tech.id %>" <%= Number(filterTechnicianId || 0) === Number(tech.id) ? 'selected' : '' %>><%= tech.name %></option>
             <% }) %>
           </select>
+          <div class="task-filter-actions">
+            <button class="btn btn-p btn-sm" type="submit"><i aria-hidden="true" class="bi bi-funnel"></i> Terapkan</button>
+            <a class="btn btn-g btn-sm" href="/admin/technician-tasks"><i aria-hidden="true" class="bi bi-x-circle"></i> Reset</a>
+          </div>
         </form>
 
         <% if (!tasksList.length) { %>
           <div class="text-center text-muted" style="padding:32px 12px">Belum ada tugas teknisi. Buat tugas baru untuk pemasangan, perbaikan, survey, atau pekerjaan lapangan lainnya.</div>
         <% } %>
 
+        <p class="op-empty" data-op-empty hidden>Tidak ada pekerjaan yang cocok. Ubah pencarian atau filter status.</p>
+        <nav class="op-pagination" aria-label="Halaman tugas"><% if(pagination.page > 1){ %><a class="btn btn-g btn-sm" href="<%= taskPageHref(pagination.page-1) %>">Sebelumnya</a><% } %><span>Halaman <%= pagination.page %></span><% if(pagination.hasNext){ %><a class="btn btn-g btn-sm" href="<%= taskPageHref(pagination.page+1) %>">Berikutnya</a><% } %></nav>
         <div class="task-grid">
           <% tasksList.forEach((task) => { %>
-            <div class="task-card">
+            <% const taskIsOverdue = ['assigned','en_route','in_progress','waiting_customer'].includes(task.status) && task.due_date && String(task.due_date).slice(0, 10) < jakartaToday; %>
+            <% const taskNeedsReview = task.status === 'done' && (!String(task.completion_note || '').trim() || (['install','repair','maintenance','relocation'].includes(task.task_type) && Number(task.evidence_count || 0) < 1) || !task.compensation_id); %>
+            <div class="task-card" data-op-row data-op-text="<%= ['#'+task.id, task.title, task.linked_customer_name, task.customer_name, task.technician_name, task.customer_address, task.pppoe_username].filter(Boolean).join(' ') %>" data-status="<%= task.status %>">
               <div class="task-head">
                 <div class="task-title">
-                  <strong><%= task.title %></strong>
-                  <div class="task-sub"><%= task.technician_name || 'Belum ditugaskan' %> • Dibuat <%= new Date(task.created_at).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) %></div>
+                  <strong><%= task.title %> <span class="task-sub">#<%= task.id %></span></strong>
+                  <div class="task-sub"><%= task.technician_name || 'Belum ditugaskan' %> • <%= task.status === 'done' ? 'Selesai' : 'Diperbarui' %> <%= formatTaskTime(task.status === 'done' ? (task.completed_at || task.updated_at || task.created_at) : (task.updated_at || task.created_at)) %></div>
                 </div>
-                <span class="badge <%= task.status === 'done' ? 'bs' : task.status === 'in_progress' ? 'bw' : task.status === 'cancelled' ? 'bd' : 'bp' %>"><%= taskStatusMap[task.status] || String(task.status || '').toUpperCase() %></span>
+                <span class="badge <%= taskStatusClass[task.status] || 'bp' %>"><%= taskStatusMap[task.status] || String(task.status || '').toUpperCase() %></span>
               </div>
 
               <div class="task-pills">
                 <span class="badge bp"><%= taskTypeMap[task.task_type] || task.task_type %></span>
                 <span class="badge <%= task.priority === 'urgent' ? 'bd' : task.priority === 'high' ? 'bw' : task.priority === 'low' ? 'bs' : 'bp' %>"><%= taskPriorityMap[task.priority] || task.priority %></span>
+                <% if (['assigned','en_route','in_progress'].includes(task.status)) { %>
+                  <span class="badge <%= task.acknowledged_at ? 'bs' : 'bd' %>"><i aria-hidden="true" class="bi bi-<%= task.acknowledged_at ? 'check2-circle' : 'clock-history' %>"></i> <%= task.acknowledged_at ? 'Diterima teknisi' : 'Belum diterima' %></span>
+                <% } %>
+                <% if (taskIsOverdue) { %><span class="badge bd"><i aria-hidden="true" class="bi bi-exclamation-triangle"></i> Terlambat</span><% } %>
+                <% if (Number(task.schedule_conflict_count || 0) > 0) { %><span class="badge bd"><i aria-hidden="true" class="bi bi-calendar-x"></i> Jadwal bentrok</span><% } %>
+                <% if (taskNeedsReview) { %><span class="badge bd"><i aria-hidden="true" class="bi bi-shield-exclamation"></i> Data lama perlu review</span><% } %>
+                <% if (task.ticket_id) { %><a class="badge bp task-source" href="/admin/tickets/<%= task.ticket_id %>"><i aria-hidden="true" class="bi bi-chat-dots"></i> Tiket #<%= task.ticket_id %></a><% } %>
               </div>
 
+              <p class="op-next"><%= task.status === 'done' ? (taskNeedsReview ? 'Berikutnya: periksa catatan, bukti foto, dan pengajuan honor.' : 'Pekerjaan selesai. Bukti dan riwayat tersedia di Detail.') : task.status === 'waiting_customer' ? 'Berikutnya: tunggu konfirmasi pelanggan atas hasil pekerjaan.' : task.status === 'cancelled' ? 'Tugas dibatalkan. Periksa alasan di riwayat pekerjaan.' : !task.acknowledged_at ? 'Berikutnya: pastikan teknisi menerima tugas dan jadwal kunjungan.' : 'Berikutnya: pantau kunjungan dan hasil pekerjaan teknisi.' %></p>
               <div class="task-compact-row">
                 <div class="task-compact-main">
                   <div class="task-customer"><%= task.linked_customer_name || task.customer_name || '-' %></div>
                   <div class="task-mini-meta">
-                    <span class="task-mini-chip"><i class="bi bi-calendar-event"></i> Jadwal <strong><%= task.scheduled_date || '-' %></strong></span>
-                    <span class="task-mini-chip"><i class="bi bi-clock-history"></i> Deadline <strong><%= task.due_date || '-' %></strong></span>
+                    <% if (task.status === 'done') { %>
+                      <span class="task-mini-chip"><i aria-hidden="true" class="bi bi-check-circle"></i> Selesai <strong><%= formatTaskTime(task.completed_at || task.updated_at || task.created_at) %></strong></span>
+                    <% } else { %>
+                      <span class="task-mini-chip"><i aria-hidden="true" class="bi bi-calendar-event"></i> Jadwal <strong><%= task.scheduled_date || '-' %></strong></span>
+                      <span class="task-mini-chip"><i aria-hidden="true" class="bi bi-clock-history"></i> Deadline <strong><%= task.due_date || '-' %></strong></span>
+                    <% } %>
                     <% if (task.linked_customer_phone || task.customer_phone) { %>
-                      <span class="task-mini-chip"><i class="bi bi-telephone"></i> <strong><%= task.linked_customer_phone || task.customer_phone %></strong></span>
+                      <span class="task-mini-chip"><i aria-hidden="true" class="bi bi-telephone"></i> <strong><%= task.linked_customer_phone || task.customer_phone %></strong></span>
                     <% } %>
                   </div>
-                  <div class="task-location"><i class="bi bi-geo-alt"></i><span><%= task.customer_address || task.location_note || '-' %></span></div>
+                  <div class="task-location"><i aria-hidden="true" class="bi bi-geo-alt"></i><span><%= task.customer_address || task.location_note || '-' %></span></div>
                 </div>
 
                 <div class="task-actions">
-                  <button type="button" class="btn btn-g btn-sm task-icon-btn" onclick="openModal('taskDetailModal<%= task.id %>')" title="Lihat detail">
-                    <i class="bi bi-eye"></i>
-                  </button>
+                  <button type="button" class="btn btn-g btn-sm" onclick="openModal('taskDetailModal<%= task.id %>')" title="Lihat detail">
+                    <i aria-hidden="true" class="bi bi-eye"></i> Detail</button>
                   <button type="button" class="btn btn-g btn-sm edit-task-btn task-manage-btn" data-task='<%- safeTaskData(task) %>'>
-                    <i class="bi bi-pencil"></i> Kelola
+                    <i aria-hidden="true" class="bi bi-pencil"></i> Kelola
                   </button>
                 </div>
               </div>
@@ -187,7 +258,7 @@
 
             <div class="mo" id="taskDetailModal<%= task.id %>">
               <div class="mb">
-                <div class="mh"><span class="mt"><i class="bi bi-eye"></i> Detail Tugas</span><button type="button" class="mc" onclick="closeModal('taskDetailModal<%= task.id %>')">&times;</button></div>
+                <div class="mh"><span class="mt"><i aria-hidden="true" class="bi bi-eye"></i> Detail Tugas</span><button type="button" class="mc" aria-label="Tutup dialog" onclick="closeModal('taskDetailModal<%= task.id %>')">&times;</button></div>
                 <div class="mbody">
                   <div class="task-detail-grid">
                     <div class="task-detail-cell">
@@ -222,6 +293,10 @@
                       <small>Deadline</small>
                       <div><%= task.due_date || '-' %></div>
                     </div>
+                    <div class="task-detail-cell">
+                      <small>Jam Kunjungan</small>
+                      <div><%= task.scheduled_start_at ? `${formatVisitTime(task.scheduled_start_at)} – ${formatVisitTime(task.scheduled_end_at)}` : '-' %></div>
+                    </div>
                   </div>
 
                   <div class="task-detail-block">
@@ -251,10 +326,60 @@
                       <div><%= task.completion_note %></div>
                     </div>
                   <% } %>
+
+                  <% if (taskNeedsReview) { %>
+                    <div class="task-detail-block" style="border-color:var(--danger)">
+                      <h6><i aria-hidden="true" class="bi bi-shield-exclamation"></i> Review Data Lama</h6>
+                      <div style="color:var(--muted)">Sistem tidak membuat catatan atau foto palsu. Lengkapi berdasarkan bukti operasional yang benar sebelum honor lama diproses.</div>
+                      <ul style="margin:8px 0 0;padding-left:18px">
+                        <% if (!String(task.completion_note || '').trim()) { %><li>Catatan penyelesaian belum ada.</li><% } %>
+                        <% if (['install','repair','maintenance','relocation'].includes(task.task_type) && Number(task.evidence_count || 0) < 1) { %><li>Foto bukti pekerjaan teknis belum ada.</li><% } %>
+                        <% if (!task.compensation_id) { %><li>Pengajuan honor belum terbentuk.</li><% } %>
+                      </ul>
+                    </div>
+                  <% } %>
+
+                  <div class="task-detail-block">
+                    <h6>Material / Perangkat</h6>
+                    <% if (Array.isArray(task.materials) && task.materials.length) { %>
+                      <div style="display:grid;gap:8px;margin-bottom:12px">
+                        <% task.materials.forEach((material) => { %>
+                          <div style="display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--border);padding-bottom:7px">
+                            <span><strong><%= material.item_name %></strong><% if (material.serial_number) { %> · SN <%= material.serial_number %><% } %><br><small><%= material.quantity %> <%= material.unit %> · <%= material.note || '-' %></small></span>
+                            <span class="badge <%= material.status === 'used' ? 'bs' : material.status === 'returned' ? 'bp' : 'bw' %>"><%= material.status === 'used' ? 'Terpakai' : material.status === 'returned' ? 'Dikembalikan' : 'Menunggu teknisi' %></span>
+                          </div>
+                        <% }) %>
+                      </div>
+                    <% } else { %>
+                      <div style="color:var(--muted);margin-bottom:10px">Belum ada material yang disiapkan.</div>
+                    <% } %>
+                    <% if (['assigned','en_route','in_progress'].includes(task.status) && inventoryStockList.length) { %>
+                      <form method="POST" action="/admin/technician-tasks/<%= task.id %>/materials" class="grid-2">
+                        <div class="fg"><label class="fl">Ambil dari stok</label><select class="fs" name="inventory_stock_id" required><option value="">Pilih material</option><% inventoryStockList.forEach((stock) => { %><option value="<%= stock.id %>"><%= stock.item_name %><%= stock.serial_number ? ` · SN ${stock.serial_number}` : '' %> · tersedia <%= stock.quantity %> <%= stock.unit %></option><% }) %></select></div>
+                        <div class="fg"><label class="fl">Jumlah</label><input class="fc" type="number" name="quantity" value="1" min="1" required></div>
+                        <div class="fg" style="grid-column:1/-1"><label class="fl">Catatan material</label><input class="fc" name="note" maxlength="500" placeholder="Contoh: ONU pengganti / kabel 20 meter"></div>
+                        <div style="grid-column:1/-1"><button class="btn btn-p btn-sm" type="submit"><i aria-hidden="true" class="bi bi-box-seam"></i> Siapkan Material</button></div>
+                      </form>
+                    <% } %>
+                  </div>
+
+                  <% if (Array.isArray(task.events) && task.events.length) { %>
+                    <div class="task-detail-block">
+                      <h6>Histori Operasional</h6>
+                      <div style="display:grid;gap:9px">
+                        <% task.events.slice(0, 12).forEach((event) => { %>
+                          <div style="border-left:3px solid var(--primary);padding-left:10px">
+                            <strong><%= event.message || event.event_type %></strong>
+                            <div style="color:var(--muted);font-size:12px;margin-top:2px"><%= event.actor_name || 'Sistem' %> · <%= formatTaskTime(event.created_at) %></div>
+                          </div>
+                        <% }) %>
+                      </div>
+                    </div>
+                  <% } %>
                 </div>
                 <div class="mf">
                   <button type="button" class="btn btn-g" onclick="closeModal('taskDetailModal<%= task.id %>')">Tutup</button>
-                  <button type="button" class="btn btn-p edit-task-btn" data-task='<%- safeTaskData(task) %>' onclick="closeModal('taskDetailModal<%= task.id %>')"><i class="bi bi-pencil"></i> Kelola</button>
+                  <button type="button" class="btn btn-p edit-task-btn" data-task='<%- safeTaskData(task) %>' onclick="closeModal('taskDetailModal<%= task.id %>')"><i aria-hidden="true" class="bi bi-pencil"></i> Kelola</button>
                 </div>
               </div>
             </div>
@@ -268,7 +393,7 @@
 <div class="mo" id="addTaskModal">
   <div class="mb">
     <form method="POST" action="/admin/technician-tasks">
-      <div class="mh"><span class="mt"><i class="bi bi-plus-circle"></i> Buat Tugas Teknisi</span><button type="button" class="mc" onclick="closeModal('addTaskModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><i aria-hidden="true" class="bi bi-plus-circle"></i> Buat Tugas Teknisi</span><button type="button" class="mc" aria-label="Tutup dialog" onclick="closeModal('addTaskModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl">Judul Tugas</label><input class="fc" name="title" placeholder="Contoh: Pemasangan baru rumah Pak Budi" required></div>
         <div class="grid-2">
@@ -280,6 +405,11 @@
           <div class="fg"><label class="fl">Jadwal Kunjungan</label><input class="fc" type="date" name="scheduled_date"></div>
         </div>
         <div class="fg"><label class="fl">Deadline</label><input class="fc" type="date" name="due_date"></div>
+        <div class="grid-2">
+          <div class="fg"><label class="fl">Jam Mulai Kunjungan</label><input class="fc" type="datetime-local" name="scheduled_start_at"></div>
+          <div class="fg"><label class="fl">Perkiraan Selesai</label><input class="fc" type="datetime-local" name="scheduled_end_at"></div>
+        </div>
+        <div class="fh" style="margin-top:-8px;margin-bottom:12px">Isi keduanya agar sistem dapat mendeteksi jadwal teknisi yang bertabrakan.</div>
         <div class="fg task-lookup">
           <label class="fl">Cari Pelanggan Existing</label>
           <input class="fc customer-lookup-input" placeholder="Ketik nama, nomor, PPPoE, atau alamat pelanggan">
@@ -311,7 +441,7 @@
 <div class="mo" id="editTaskModal">
   <div class="mb">
     <form method="POST" id="editTaskForm">
-      <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Kelola Tugas Teknisi</span><button type="button" class="mc" onclick="closeModal('editTaskModal')">&times;</button></div>
+      <div class="mh"><span class="mt"><i aria-hidden="true" class="bi bi-pencil"></i> Kelola Tugas Teknisi</span><button type="button" class="mc" aria-label="Tutup dialog" onclick="closeModal('editTaskModal')">&times;</button></div>
       <div class="mbody">
         <div class="fg"><label class="fl">Judul Tugas</label><input class="fc" name="title" id="edit-title" required></div>
         <div class="grid-2">
@@ -320,11 +450,15 @@
         </div>
         <div class="grid-2">
           <div class="fg"><label class="fl">Prioritas</label><select class="fs" name="priority" id="edit-priority"><option value="medium">Sedang</option><option value="high">Tinggi</option><option value="urgent">Urgent</option><option value="low">Rendah</option></select></div>
-          <div class="fg"><label class="fl">Status</label><select class="fs" name="status" id="edit-status"><option value="assigned">Ditugaskan</option><option value="in_progress">Dikerjakan</option><option value="done">Selesai</option><option value="cancelled">Dibatalkan</option></select></div>
+          <div class="fg"><label class="fl">Status</label><select class="fs" name="status" id="edit-status"><option value="assigned">Ditugaskan</option><option value="en_route">Menuju Lokasi</option><option value="in_progress">Dikerjakan</option><option value="waiting_customer">Menunggu Pelanggan</option><option value="done">Selesai (verifikasi admin)</option><option value="cancelled">Dibatalkan</option></select><div class="fh">Status selesai hanya dapat disimpan jika catatan dan bukti pekerjaan sudah memenuhi ketentuan.</div></div>
         </div>
         <div class="grid-2">
           <div class="fg"><label class="fl">Jadwal Kunjungan</label><input class="fc" type="date" name="scheduled_date" id="edit-scheduled-date"></div>
           <div class="fg"><label class="fl">Deadline</label><input class="fc" type="date" name="due_date" id="edit-due-date"></div>
+        </div>
+        <div class="grid-2">
+          <div class="fg"><label class="fl">Jam Mulai Kunjungan</label><input class="fc" type="datetime-local" name="scheduled_start_at" id="edit-scheduled-start-at"></div>
+          <div class="fg"><label class="fl">Perkiraan Selesai</label><input class="fc" type="datetime-local" name="scheduled_end_at" id="edit-scheduled-end-at"></div>
         </div>
         <input type="hidden" name="customer_id" id="edit-customer-id">
         <div class="grid-2">
@@ -429,6 +563,11 @@ updateInstallBlock(document.getElementById('addTaskModal'));
 
 document.getElementById('edit-task-type')?.addEventListener('change', () => updateInstallBlock(document.getElementById('editTaskModal')));
 
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  document.querySelectorAll('.mo.show').forEach((modal) => modal.classList.remove('show'));
+});
+
 document.addEventListener('click', (event) => {
   const button = event.target.closest('.edit-task-btn');
   if (!button) return;
@@ -441,6 +580,8 @@ document.addEventListener('click', (event) => {
   document.getElementById('edit-status').value = task.status || 'assigned';
   document.getElementById('edit-scheduled-date').value = task.scheduled_date || '';
   document.getElementById('edit-due-date').value = task.due_date || '';
+  document.getElementById('edit-scheduled-start-at').value = String(task.scheduled_start_at || '').replace(' ', 'T').slice(0, 16);
+  document.getElementById('edit-scheduled-end-at').value = String(task.scheduled_end_at || '').replace(' ', 'T').slice(0, 16);
   document.getElementById('edit-customer-id').value = task.customer_id || '';
   document.getElementById('edit-customer-name').value = task.customer_name || task.linked_customer_name || '';
   document.getElementById('edit-customer-phone').value = task.customer_phone || task.linked_customer_phone || '';
@@ -456,7 +597,10 @@ document.addEventListener('click', (event) => {
   openModal('editTaskModal');
 });
 
-setTimeout(() => document.querySelectorAll('.alert').forEach((alert) => { alert.style.display = 'none'; }), 5000);
+
+
+
 </script>
+<script src="/js/operations-workflow.js?v=20261117-1" defer></script>
 </body>
 </html>

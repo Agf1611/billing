@@ -1,0 +1,60 @@
+<% const rangeLabel=range==='all'?'semua waktu':range+' hari terakhir'; const formatDate=(value)=>{if(!value)return 'Belum ada aktivitas';const date=new Date(String(value).replace(' ','T')+(String(value).includes('T')?'':'Z'));return Number.isNaN(date.getTime())?String(value):date.toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'});}; %>
+<section class="sh-kpis" aria-label="Ringkasan operasional Sales">
+  <% [
+    ['Sales aktif',stats.active_sales,'people','team','Saat ini','blue'],
+    ['Draft tersimpan',stats.drafts,'file-earmark-text','prospects','Saat ini','slate'],
+    ['Menunggu tinjauan',stats.pending,'hourglass-split','prospects&status=pending','Perlu tindakan','amber'],
+    ['Siap dikonversi',stats.reviewed,'person-check','prospects&status=reviewed','Saat ini','violet'],
+    ['Konversi',stats.converted_period,'graph-up-arrow','prospects&status=converted',rangeLabel,'green'],
+    ['Insentif siap bayar','Rp '+Number(stats.ready_amount||0).toLocaleString('id-ID'),'wallet2','incentives&status=earned',Number(stats.ready_count||0)+' hak · '+Number(stats.ready_sales||0)+' sales','teal']
+  ].forEach(([label,value,icon,target,meta,tone])=>{ %>
+  <a class="sh-kpi is-<%= tone %>" href="/admin/sales?tab=<%= target %>&range=<%= range %>"><span class="sh-kpi-icon"><i class="bi bi-<%= icon %>"></i></span><span class="sh-kpi-label"><%= label %></span><strong><%= value %></strong><small><%= meta %></small><i class="bi bi-arrow-up-right sh-kpi-go"></i></a>
+  <% }) %>
+</section>
+
+<section class="sh-dashboard-grid">
+  <article class="sh-panel sh-attention">
+    <header class="sh-panel-head"><div><small>PRIORITAS HARI INI</small><h2>Perlu ditindaklanjuti</h2></div><span class="sh-live"><i></i> Kondisi saat ini</span></header>
+    <div class="sh-attention-list">
+      <% [
+        ['Prospek menunggu tinjauan',stats.pending,'hourglass-split','prospects&status=pending','amber'],
+        ['Akun sales terkunci',stats.locked_accounts,'lock','team&account=locked','red'],
+        ['Sales belum punya login',stats.missing_login,'person-exclamation','team&account=missing_login','violet'],
+        ['Sales belum punya wilayah',stats.missing_area,'geo-alt','team&account=missing_area','blue'],
+        ['Insentif siap dibayar',stats.ready_count,'wallet2','incentives&status=earned','green']
+      ].forEach(([label,value,icon,target,tone])=>{ %><a href="/admin/sales?tab=<%= target %>&range=<%= range %>" class="sh-attention-item is-<%= tone %>"><span><i class="bi bi-<%= icon %>"></i></span><div><strong><%= label %></strong><small><%= Number(value||0)===0?'Tidak ada masalah':'Buka dan selesaikan' %></small></div><b><%= Number(value||0) %></b><i class="bi bi-chevron-right"></i></a><% }) %>
+    </div>
+  </article>
+
+  <article class="sh-panel sh-funnel-panel">
+    <header class="sh-panel-head"><div><small>PIPELINE · <%= rangeLabel.toUpperCase() %></small><h2>Funnel prospek</h2></div><a href="/admin/sales?tab=prospects&range=<%= range %>">Buka prospek <i class="bi bi-arrow-right"></i></a></header>
+    <% const funnelMax=Math.max(1,Number(commandCenter.funnel.created||0)); const funnelItems=[['Dibuat',commandCenter.funnel.created,'blue'],['Dikirim',commandCenter.funnel.submitted,'cyan'],['Diterima',commandCenter.funnel.reviewed,'violet'],['Konversi',commandCenter.funnel.converted,'green'],['Ditolak',commandCenter.funnel.rejected,'red']]; %>
+    <div class="sh-funnel"><% funnelItems.forEach(([label,value,tone])=>{const width=Math.max(Number(value||0)?8:0,Math.round(Number(value||0)*100/funnelMax)); %><div class="sh-funnel-row"><div><span><%= label %></span><strong><%= Number(value||0) %></strong></div><div class="sh-funnel-track"><i class="is-<%= tone %>" style="width:<%= width %>%"></i></div></div><% }) %></div>
+    <div class="sh-funnel-rate"><span>Rasio konversi</span><strong><%= Number(commandCenter.funnel.submitted||0)?Math.round(Number(commandCenter.funnel.converted||0)*100/Number(commandCenter.funnel.submitted)):0 %>%</strong><small>dari prospek yang dikirim</small></div>
+  </article>
+</section>
+
+<section class="sh-panel sh-trend-panel">
+  <header class="sh-panel-head"><div><small>AKTIVITAS PIPELINE</small><h2>Tren pengiriman dan konversi</h2></div><div class="sh-chart-legend"><span><i class="is-blue"></i>Dikirim</span><span><i class="is-green"></i>Konversi</span></div></header>
+  <div class="sh-chart-wrap"><canvas id="salesTrendChart" aria-label="Grafik tren prospek <%= rangeLabel %>" role="img"></canvas><div class="sh-chart-empty" id="salesTrendEmpty" hidden><i class="bi bi-bar-chart"></i><strong>Belum ada aktivitas pada periode ini</strong><span>Grafik akan terisi setelah sales mengirim prospek.</span></div></div>
+  <script type="application/json" id="salesTrendData"><%- JSON.stringify(commandCenter.trend).replace(/</g,'\\u003c') %></script>
+</section>
+
+<section class="sh-dashboard-grid is-wide-left">
+  <article class="sh-panel sh-performance">
+    <header class="sh-panel-head"><div><small>KINERJA TIM · <%= rangeLabel.toUpperCase() %></small><h2>Performa per sales</h2></div><a href="/admin/sales?tab=team&range=<%= range %>">Lihat semua <i class="bi bi-arrow-right"></i></a></header>
+    <% if(!commandCenter.team.length){ %><div class="sh-empty is-compact"><i class="bi bi-people"></i><h2>Belum ada anggota sales</h2><p>Tambahkan sales untuk mulai memantau performa.</p></div><% } else { %>
+    <div class="sh-table-wrap"><div class="sh-performance-head"><span>Sales</span><span>Dikirim</span><span>Menunggu</span><span>Konversi</span><span>Rasio</span></div><div class="sh-performance-list"><% commandCenter.team.slice(0,7).forEach(person=>{ %><a href="/admin/sales?tab=team&edit=<%= person.id %>&range=<%= range %>" class="sh-performance-row"><span class="sh-person"><i><%= person.name.slice(0,1).toUpperCase() %></i><b><%= person.name %><small><%= person.area_names||'Belum ada wilayah' %></small></b></span><strong><%= person.submitted_count %></strong><strong class="<%= person.pending_count?'is-amber':'' %>"><%= person.pending_count %></strong><strong class="is-green"><%= person.converted_count %></strong><span class="sh-rate"><b><%= person.conversion_rate %>%</b><i><em style="width:<%= Math.min(100,person.conversion_rate) %>%"></em></i></span></a><% }) %></div></div><% } %>
+  </article>
+
+  <article class="sh-panel sh-coverage">
+    <header class="sh-panel-head"><div><small>CAKUPAN OPERASIONAL</small><h2>Wilayah layanan</h2></div><a href="/admin/sales?tab=areas&range=<%= range %>">Kelola <i class="bi bi-arrow-right"></i></a></header>
+    <div class="sh-coverage-list"><% if(!commandCenter.areas.length){ %><div class="sh-empty is-compact"><p>Belum ada wilayah layanan.</p></div><% } %><% commandCenter.areas.slice().sort((a,b)=>Number(b.prospect_count)-Number(a.prospect_count)).slice(0,6).forEach(area=>{ %><div class="sh-coverage-row"><span class="sh-area-icon"><i class="bi bi-geo-alt"></i></span><div><strong><%= area.name %></strong><small><%= area.sales_count %> sales · <%= area.active_customer_count %> pelanggan aktif</small></div><b><%= area.prospect_count %><small>prospek</small></b><span class="sh-status-dot <%= area.sales_count?'is-ok':'is-warning' %>" title="<%= area.sales_count?'Memiliki sales':'Belum ada sales' %>"></span></div><% }) %></div>
+  </article>
+</section>
+
+<section class="sh-panel sh-activity-panel">
+  <header class="sh-panel-head"><div><small>PEMBARUAN TERKINI</small><h2>Aktivitas Sales</h2></div><span class="sh-muted">12 aktivitas terakhir</span></header>
+  <% const activityLabels={submitted:'Prospek dikirim',reviewed:'Prospek diterima',rejected:'Prospek ditolak',converted:'Menjadi pelanggan',earned:'Insentif siap dibayar',paid:'Insentif dibayar'}; %>
+  <% if(!commandCenter.activity.length){ %><div class="sh-empty is-compact"><i class="bi bi-activity"></i><p>Belum ada aktivitas Sales.</p></div><% } else { %><div class="sh-activity-list"><% commandCenter.activity.forEach(item=>{ %><a class="sh-activity-row" href="<%= item.prospect_id?'/admin/sales?tab=prospects&status='+(item.status==='submitted'?'pending':item.status)+'&prospect='+item.prospect_id:'/admin/sales?tab=incentives' %>"><span class="sh-activity-icon is-<%= item.status %>"><i class="bi bi-<%= item.kind==='incentive'?'wallet2':item.status==='converted'?'person-check':'person-plus' %>"></i></span><div><strong><%= activityLabels[item.status]||item.status %> · <%= item.subject %></strong><small><%= item.sales_name||item.actor||'Admin' %><% if(item.note){ %> · <%= item.note %><% } %></small></div><time><%= formatDate(item.happened_at) %></time><i class="bi bi-chevron-right"></i></a><% }) %></div><% } %>
+</section>

@@ -3,271 +3,83 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <%- include('partials/theme_init') %>
-  <title><%= t('admin.nav.customer_tickets', 'Keluhan Pelanggan') %> | <%= company %></title>
+  <title>Gangguan pelanggan | <%= company %></title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/admin.css">
   <style>
-    .ticket-filter-bar{display:flex;gap:10px;flex-wrap:wrap}
-    .mobile-stack{display:none}
-    .ticket-card{background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:11px;display:grid;gap:8px}
-    .ticket-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
-    .ticket-head strong{display:block;font-size:14px;line-height:1.15}
-    .ticket-sub{margin-top:2px;font-size:11px;color:var(--muted);line-height:1.35}
-    .ticket-meta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-    .ticket-meta{padding:8px 9px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.05)}
-    .ticket-meta small{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
-    .ticket-meta span,.ticket-meta strong{display:block;font-size:11px;line-height:1.35}
-    .ticket-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-    .ticket-actions .btn,.ticket-actions form .btn{justify-content:center;padding:0;height:34px;min-height:34px}
-    .quick-filter-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-    body[data-theme="light"] .ticket-card{
-      background:rgba(255,255,255,.9);
-      box-shadow:0 14px 30px rgba(165,162,211,.12);
-    }
-    body[data-theme="light"] .ticket-meta{
-      background:rgba(105,88,255,.04);
-      border-color:rgba(148,163,184,.18);
-    }
-    body[data-theme="light"] .ticket-head strong,
-    body[data-theme="light"] .ticket-meta strong,
-    body[data-theme="light"] .ticket-meta span{
-      color:#24304a;
-    }
-    body[data-theme="light"] .ticket-sub{
-      color:#6f7d98;
-    }
-    @media(max-width:768px){
-      .ticket-filter-bar{flex-direction:column}
-      .ticket-filter-bar .fs,.ticket-filter-bar .btn{width:100% !important}
-      .tbl-wrap{display:none}
-      .mobile-stack{display:grid;gap:8px;padding:0 0 12px}
-    }
-    @media(max-width:576px){
-      .stat-grid{grid-template-columns:repeat(2,1fr) !important}
-      .ticket-card{padding:10px;gap:7px}
-      .ticket-head strong{font-size:13px}
-      .ticket-sub{font-size:10px}
-      .ticket-meta{padding:7px 8px}
-      .ticket-meta small{font-size:9px;margin-bottom:3px}
-      .ticket-meta span,.ticket-meta strong{font-size:10.5px}
-      .ticket-actions .btn,.ticket-actions form .btn{height:32px;min-height:32px}
-    }
+    .ticket-stats{display:grid;grid-template-columns:repeat(6,minmax(110px,1fr));gap:9px;margin-bottom:14px;overflow-x:auto}
+    .ticket-stat{min-width:110px;padding:12px;border:1px solid var(--border);border-radius:16px;background:var(--bg2)}
+    .ticket-stat span,.ticket-stat strong{display:block}.ticket-stat span{font-size:10px;color:var(--muted);font-weight:800;text-transform:uppercase}.ticket-stat strong{font-size:22px;margin-top:3px}.ticket-stat.is-danger strong{color:var(--danger)}
+    .ticket-filters{display:grid;grid-template-columns:minmax(190px,1.5fr) repeat(4,minmax(130px,.7fr)) auto;gap:8px;align-items:center}
+    .ticket-table td{vertical-align:middle}.ticket-customer strong,.ticket-customer span{display:block}.ticket-customer span{font-size:10px;color:var(--muted);margin-top:2px}
+    .ticket-labels{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.ticket-label{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:999px;background:var(--bg);border:1px solid var(--border);color:var(--muted);font-size:9px;font-weight:800}
+    .ticket-sla{color:var(--danger);font-weight:900}.ticket-mobile{display:none;gap:9px}.ticket-card{padding:12px;border:1px solid var(--border);border-radius:16px;background:var(--bg2)}
+    .ticket-card-head{display:flex;justify-content:space-between;gap:8px}.ticket-card-title{font-size:13px;font-weight:900}.ticket-card-sub{font-size:10px;color:var(--muted);margin-top:3px}.ticket-card-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}.ticket-card-fact{padding:8px;border-radius:12px;background:var(--bg);border:1px solid var(--border)}.ticket-card-fact small,.ticket-card-fact strong{display:block}.ticket-card-fact small{font-size:9px;color:var(--muted);text-transform:uppercase}.ticket-card-fact strong{font-size:11px;margin-top:3px}.ticket-card-actions{display:grid;grid-template-columns:1fr 1fr auto;gap:7px;margin-top:9px}.ticket-card-actions .btn{justify-content:center}
+    @media(max-width:1180px){.ticket-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.ticket-filters .search-field{grid-column:1/-1}}
+    @media(max-width:760px){.ticket-stats{grid-template-columns:repeat(6,110px)}.ticket-filters{grid-template-columns:1fr 1fr}.ticket-filters .search-field{grid-column:1/-1}.ticket-desktop{display:none}.ticket-mobile{display:grid}}
   </style>
+<link rel="stylesheet" href="/css/operations-workflow.css?v=20261117-1">
 </head>
-<body>
+<body class="op-page">
+<% const operationTime = value => { if (!value) return '-'; const raw=String(value).trim(); const date=new Date(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(raw) ? raw.replace(' ','T')+'Z' : raw); return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' WIB'; }; %>
 <%- include('partials/sidebar', { activePage: 'tickets', company }) %>
 <div class="mw">
-  <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-headset"></i> <%= t('admin.nav.customer_tickets', 'Keluhan Pelanggan') %></div>
-    <div class="tb-right">
-      <button type="button" class="btn btn-g btn-sm tb-theme-btn" data-theme-toggle aria-label="Ganti tema admin">
-        <i class="bi bi-sun"></i>
-        <span>Terang</span>
-      </button>
-      <span class="adm-badge"><i class="bi bi-person-fill"></i> <%= (typeof session !== 'undefined' && session.isCashier) ? t('admin.role.cashier', 'Kasir') : t('admin.role.admin', 'Admin') %></span>
-      <a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i></a>
-    </div>
-  </div>
+  <div class="topbar"><div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()" aria-label="Buka menu"><i aria-hidden="true" class="bi bi-list"></i></button><i aria-hidden="true" class="bi bi-headset"></i> Gangguan pelanggan</div><div class="tb-right"><a class="btn btn-g btn-sm" href="/admin/tickets/auto-reply"><i aria-hidden="true" class="bi bi-robot"></i> Kelola Auto Reply</a><span class="adm-badge"><i aria-hidden="true" class="bi bi-person-fill"></i> Admin</span></div></div>
   <div class="page">
-
-    <% if (msg) { %>
-    <div class="alert alert-<%= msg.type==='success'?'s':'d' %>">
-      <i class="bi bi-<%= msg.type==='success'?'check-circle':'exclamation-circle' %>"></i> <%= msg.text %>
+<%- include('partials/operations_nav', {operationPage:'tickets'}) %>
+    <% if (msg) { %><div class="alert alert-<%= msg.type === 'success' ? 's' : 'd' %>"><i aria-hidden="true" class="bi bi-info-circle"></i><%= msg.text %></div><% } %>
+    <header class="op-heading"><h1>Gangguan pelanggan</h1><p>Periksa laporan baru, tentukan teknisi, lalu pantau penanganannya sampai selesai.</p></header>
+    <div class="ticket-stats">
+      <a class="ticket-stat" href="/admin/tickets?status=open"><span>Baru</span><strong><%= stats.open %></strong></a>
+      <a class="ticket-stat" href="/admin/tickets?status=assigned"><span>Ditugaskan</span><strong><%= stats.assigned %></strong></a>
+      <a class="ticket-stat" href="/admin/tickets?status=en_route"><span>Menuju Lokasi</span><strong><%= stats.enRoute || 0 %></strong></a>
+      <a class="ticket-stat" href="/admin/tickets?status=in_progress"><span>Dikerjakan</span><strong><%= stats.inProgress %></strong></a>
+      <a class="ticket-stat" href="/admin/tickets?status=waiting_customer"><span>Konfirmasi</span><strong><%= stats.waitingCustomer %></strong></a>
+      <a class="ticket-stat" href="/admin/tickets?status=resolved"><span>Selesai</span><strong><%= stats.resolved %></strong></a>
+      <a class="ticket-stat is-danger" href="/admin/tickets?status=late"><span>Lewat SLA</span><strong><%= stats.late %></strong></a>
     </div>
-    <% } %>
-
-    <!-- Summary Cards -->
-    <div class="stat-grid" style="grid-template-columns:repeat(4,1fr)">
-      <div class="sc p"><i class="bi bi-ticket-detailed sc-icon"></i><div class="sc-label"><%= t('admin.tickets.stats.total', 'Total Tiket') %></div><div class="sc-val"><%= stats.total %></div></div>
-      <div class="sc d"><i class="bi bi-exclamation-circle sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></div><div class="sc-val"><%= stats.open %></div></div>
-      <div class="sc w"><i class="bi bi-tools sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.in_progress', 'Sedang Dikerjakan') %></div><div class="sc-val"><%= stats.inProgress %></div></div>
-      <div class="sc s"><i class="bi bi-check-circle sc-icon"></i><div class="sc-label"><%= t('admin.tickets.status.resolved', 'Selesai') %></div><div class="sc-val"><%= stats.resolved %></div></div>
-    </div>
-
-    <!-- Filter -->
-    <div class="card page-filter-card">
-      <div class="card-hd">
-        <h6><i class="bi bi-list-ul"></i> <%= t('admin.tickets.list_title', 'Daftar Keluhan') %> (<%= tickets.length %>)</h6>
-      </div>
-      <div class="card-bd" style="padding-bottom:0">
-        <form method="GET" action="/admin/tickets" class="ticket-filter-bar" style="margin-bottom:18px">
-          <select class="fs" name="status" style="width:160px" onchange="this.form.submit()">
-            <option value="all" <%= filterStatus==='all'?'selected':'' %>><%= t('common.all_status', 'Semua Status') %></option>
-            <option value="open" <%= filterStatus==='open'?'selected':'' %>><%= t('admin.tickets.status.open', 'Belum Ditangani') %></option>
-            <option value="in_progress" <%= filterStatus==='in_progress'?'selected':'' %>><%= t('admin.tickets.status.in_progress', 'Sedang Dikerjakan') %></option>
-            <option value="resolved" <%= filterStatus==='resolved'?'selected':'' %>><%= t('admin.tickets.status.resolved', 'Selesai') %></option>
-          </select>
-        </form>
-        <div class="quick-filter-row page-chip-row">
-          <a href="/admin/tickets?status=open" class="btn btn-g btn-sm"><i class="bi bi-exclamation-circle"></i> Open</a>
-          <a href="/admin/tickets?status=in_progress" class="btn btn-g btn-sm"><i class="bi bi-tools"></i> Progress</a>
-          <a href="/admin/tickets?status=resolved" class="btn btn-g btn-sm"><i class="bi bi-check-circle"></i> Selesai</a>
-          <a href="/admin/tickets?status=all" class="btn btn-g btn-sm"><i class="bi bi-arrow-repeat"></i> Semua</a>
-        </div>
-      </div>
-      <div class="tbl-wrap">
-        <table class="dtbl">
-          <thead>
-            <tr>
-              <th>#ID</th>
-              <th><%= t('admin.tickets.table.time', 'Waktu') %></th>
-              <th><%= t('admin.tickets.table.customer', 'Pelanggan') %></th>
-              <th><%= t('admin.tickets.table.issue', 'Kendala') %></th>
-              <th><%= t('admin.tickets.table.technician', 'Teknisi') %></th>
-              <th><%= t('admin.tickets.table.status', 'Status') %></th>
-              <th><%= t('common.actions', 'Aksi') %></th>
-            </tr>
-          </thead>
-          <tbody>
-          <% if (tickets.length===0) { %>
-            <tr><td colspan="7" class="text-center text-muted" style="padding:32px"><%= t('admin.tickets.empty', 'Tidak ada tiket keluhan') %></td></tr>
-          <% } %>
-          <% tickets.forEach((ticket) => { %>
-            <tr>
-              <td class="text-muted">#<%= ticket.id %></td>
-              <td style="font-size:12px;color:var(--muted)">
-                <%= new Date(ticket.created_at).toLocaleString('id-ID', {dateStyle:'short', timeStyle:'short'}) %>
-              </td>
-              <td>
-                <div class="fw6"><%= ticket.customer_name %></div>
-                <div style="font-size:11px;color:var(--muted)"><%= ticket.customer_phone || '-' %></div>
-              </td>
-              <td style="color:var(--primary)"><%= ticket.subject %></td>
-              <td>
-                <% if (ticket.technician_name) { %>
-                  <div class="fw6" style="font-size:12px"><i class="bi bi-person-badge me-1"></i><%= ticket.technician_name %></div>
-                <% } else { %>
-                  <span class="text-muted small"><%= t('admin.tickets.no_technician', 'Belum ada') %></span>
-                <% } %>
-              </td>
-              <td>
-                <% if(ticket.status==='open'){%><span class="badge bd"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></span>
-                <%}else if(ticket.status==='in_progress'){%><span class="badge bw"><%= t('admin.tickets.status.working_short', 'Dikerjakan') %></span>
-                <%}else{%><span class="badge bs"><%= t('admin.tickets.status.resolved', 'Selesai') %></span><%}%>
-              </td>
-              <td>
-                <a href="/admin/tickets/<%= ticket.id %>" class="btn btn-p btn-icon btn-sm" title="Buka Chat">
-                  <i class="bi bi-chat-dots"></i>
-                </a>
-                <button class="btn btn-g btn-icon btn-sm update-btn" title="<%= t('admin.tickets.actions.update_status', 'Update Status') %>"
-                  data-id="<%= ticket.id %>"
-                  data-status="<%= ticket.status %>"
-                  data-message="<%= ticket.message %>"
-                  data-subject="<%= ticket.subject %>"
-                  data-customer="<%= ticket.customer_name %>"
-                  data-tech="<%= ticket.technician_name || t('admin.tickets.no_technician', 'Belum ada') %>">
-                  <i class="bi bi-pencil"></i>
-                </button>
-                <form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" style="display:inline" onsubmit="return confirm('<%= t('admin.tickets.confirm.delete', 'Hapus keluhan ini?') %>')">
-                  <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
-                </form>
-              </td>
-            </tr>
-          <% }) %>
-          </tbody>
-        </table>
-      </div>
-      <div class="mobile-stack">
-        <% if (tickets.length===0) { %>
-          <div class="text-center text-muted" style="padding:18px 6px"><%= t('admin.tickets.empty', 'Tidak ada tiket keluhan') %></div>
-        <% } %>
-        <% tickets.forEach((ticket) => { %>
-          <div class="ticket-card">
-            <div class="ticket-head">
-              <div>
-                <strong>#<%= ticket.id %> &bull; <%= ticket.customer_name %></strong>
-                <div class="ticket-sub"><%= ticket.customer_phone || '-' %> &bull; <%= new Date(ticket.created_at).toLocaleString('id-ID', {dateStyle:'short', timeStyle:'short'}) %></div>
-              </div>
-              <div>
-                <% if(ticket.status==='open'){%><span class="badge bd">Belum Ditangani</span>
-                <%}else if(ticket.status==='in_progress'){%><span class="badge bw">Dikerjakan</span>
-                <%}else{%><span class="badge bs">Selesai</span><%}%>
-              </div>
-            </div>
-
-            <div class="ticket-meta-grid">
-              <div class="ticket-meta">
-                <small>Kendala</small>
-                <strong style="color:var(--primary)"><%= ticket.subject %></strong>
-              </div>
-              <div class="ticket-meta">
-                <small>Teknisi</small>
-                <span><%= ticket.technician_name || t('admin.tickets.no_technician', 'Belum ada') %></span>
-              </div>
-              <div class="ticket-meta" style="grid-column:1 / -1;">
-                <small>Pesan Terakhir</small>
-                <span><%= ticket.last_message || ticket.message || '-' %></span>
-              </div>
-            </div>
-
-            <div class="ticket-actions">
-              <a class="btn btn-p btn-sm" href="/admin/tickets/<%= ticket.id %>" title="Buka Chat"><i class="bi bi-chat-dots"></i></a>
-              <button class="btn btn-g btn-sm update-btn" type="button" title="Update"
-                data-id="<%= ticket.id %>"
-                data-status="<%= ticket.status %>"
-                data-message="<%= ticket.message %>"
-                data-subject="<%= ticket.subject %>"
-                data-customer="<%= ticket.customer_name %>"
-                data-tech="<%= ticket.technician_name || t('admin.tickets.no_technician', 'Belum ada') %>">
-                <i class="bi bi-pencil"></i>
-              </button>
-              <form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" onsubmit="return confirm('<%= t('admin.tickets.confirm.delete', 'Hapus keluhan ini?') %>')">
-                <button class="btn btn-d btn-sm" type="submit" title="Hapus" style="width:100%"><i class="bi bi-trash"></i></button>
-              </form>
-            </div>
-          </div>
-        <% }) %>
+    <div class="card page-filter-card"><div class="card-hd"><h6><i aria-hidden="true" class="bi bi-funnel"></i> Antrean Operasional (<%= tickets.length %>)</h6></div><div class="card-bd">
+      <form class="ticket-filters" method="GET" action="/admin/tickets">
+        <input class="fc search-field" type="search" name="search" value="<%= filters.search %>" aria-label="Cari gangguan" placeholder="Cari tiket, pelanggan, ID, telepon..." maxlength="120">
+        <select class="fs" name="status" aria-label="Status gangguan"><% [['active','Aktif Saja'],['open','Baru'],['assigned','Ditugaskan'],['en_route','Menuju Lokasi'],['in_progress','Dikerjakan'],['waiting_customer','Menunggu Pelanggan'],['late','Lewat SLA'],['resolved','Selesai'],['cancelled','Dibatalkan'],['all','Semua Termasuk Arsip']].forEach(([value,label]) => { %><option value="<%= value %>" <%= filters.status === value ? 'selected' : '' %>><%= label %></option><% }) %></select>
+        <select class="fs" name="category" aria-label="Kategori gangguan"><option value="all">Semua Kategori</option><% Object.entries(categories || {}).forEach(([key,rule]) => { %><option value="<%= key %>" <%= filters.category === key ? 'selected' : '' %>><%= rule.label %></option><% }) %></select>
+        <select class="fs" name="priority" aria-label="Prioritas gangguan"><option value="all">Semua Prioritas</option><% [['urgent','Mendesak'],['high','Tinggi'],['normal','Normal'],['low','Rendah']].forEach(([value,label]) => { %><option value="<%= value %>" <%= filters.priority === value ? 'selected' : '' %>><%= label %></option><% }) %></select>
+        <select class="fs" name="technician_id" aria-label="Teknisi"><option value="">Semua Teknisi</option><% (technicians || []).forEach((tech) => { %><option value="<%= tech.id %>" <%= Number(filters.technicianId) === Number(tech.id) ? 'selected' : '' %>><%= tech.name %></option><% }) %></select>
+        <button class="btn btn-p" type="submit"><i aria-hidden="true" class="bi bi-search"></i> Terapkan</button><a class="btn btn-g" href="/admin/tickets">Reset filter</a>
+      </form>
+    </div></div>
+    <div class="card">
+      <div class="card-bd ticket-desktop" style="padding:0;overflow:auto"><table class="tbl ticket-table"><thead><tr><th>Tiket</th><th>Pelanggan</th><th>Kendala</th><th>Petugas</th><th>Status / SLA</th><th>Aksi</th></tr></thead><tbody>
+        <% if (!tickets.length) { %><tr><td colspan="6" class="text-center text-muted" style="padding:34px">Tidak ada tiket yang sesuai filter.</td></tr><% } %>
+        <% tickets.forEach((ticket) => { %><tr>
+          <td><strong>#<%= ticket.id %></strong><div class="text-muted" style="font-size:10px"><%= operationTime(ticket.created_at) %></div></td>
+          <td class="ticket-customer"><strong><%= ticket.customer_name %></strong><span><%= ticket.customer_code || '-' %> &bull; <%= ticket.customer_phone || '-' %></span></td>
+          <td><strong><%= ticket.subject %></strong><div class="ticket-labels"><span class="ticket-label"><i aria-hidden="true" class="bi bi-grid"></i><%= ticket.category_label %></span><span class="ticket-label"><i aria-hidden="true" class="bi bi-flag"></i><%= ticket.priority_label %></span></div></td>
+          <td><%= ticket.technician_name || (ticket.is_active ? 'Belum ditugaskan' : 'Tidak tercatat (legacy)') %></td>
+          <td><span class="badge <%= ticket.status === 'resolved' ? 'bs' : ticket.status === 'waiting_customer' || ticket.status === 'in_progress' ? 'bw' : 'bd' %>"><%= ticket.status_label %></span><% if(ticket.response_overdue || ticket.resolution_overdue){%><div class="ticket-sla" style="font-size:10px;margin-top:5px"><i aria-hidden="true" class="bi bi-exclamation-triangle"></i> Lewat SLA</div><%}%></td>
+          <td><div style="display:flex;gap:6px"><a class="btn btn-p btn-sm" href="/admin/tickets/<%= ticket.id %>" title="Buka"><i aria-hidden="true" class="bi bi-chat-dots"></i> Buka</a><button class="btn btn-g btn-sm update-btn" type="button" title="Atur" data-id="<%= ticket.id %>" data-status="<%= ticket.status %>" data-category="<%= ticket.category %>" data-priority="<%= ticket.priority %>" data-technician-id="<%= ticket.technician_id || '' %>" data-customer="<%= ticket.customer_name %>" data-subject="<%= ticket.subject %>"><i aria-hidden="true" class="bi bi-sliders"></i> Atur</button></div></td>
+        </tr><% }) %></tbody></table></div>
+      <div class="card-bd ticket-mobile">
+        <% if (!tickets.length) { %><div class="text-center text-muted" style="padding:24px">Tidak ada tiket yang sesuai filter.</div><% } %>
+        <% tickets.forEach((ticket) => { %><div class="ticket-card"><div class="ticket-card-head"><div><div class="ticket-card-title">#<%= ticket.id %> &bull; <%= ticket.customer_name %></div><div class="ticket-card-sub"><%= ticket.subject %></div></div><span class="badge <%= ticket.status === 'resolved' ? 'bs' : ticket.status === 'waiting_customer' || ticket.status === 'in_progress' ? 'bw' : 'bd' %>"><%= ticket.status_label %></span></div>
+          <div class="ticket-card-grid"><div class="ticket-card-fact"><small>Kategori</small><strong><%= ticket.category_label %></strong></div><div class="ticket-card-fact"><small>Prioritas</small><strong><%= ticket.priority_label %></strong></div><div class="ticket-card-fact"><small>Petugas</small><strong><%= ticket.technician_name || (ticket.is_active ? 'Belum ada' : 'Tidak tercatat (legacy)') %></strong></div><div class="ticket-card-fact"><small>SLA</small><strong class="<%= ticket.response_overdue || ticket.resolution_overdue ? 'ticket-sla' : '' %>"><%= ticket.is_active ? (ticket.response_overdue || ticket.resolution_overdue ? 'Terlambat' : 'Normal') : 'Selesai' %></strong></div></div>
+          <div class="ticket-card-actions"><a class="btn btn-p btn-sm" href="/admin/tickets/<%= ticket.id %>"><i aria-hidden="true" class="bi bi-chat-dots"></i> Buka</a><button class="btn btn-g btn-sm update-btn" type="button" data-id="<%= ticket.id %>" data-status="<%= ticket.status %>" data-category="<%= ticket.category %>" data-priority="<%= ticket.priority %>" data-technician-id="<%= ticket.technician_id || '' %>" data-customer="<%= ticket.customer_name %>" data-subject="<%= ticket.subject %>"><i aria-hidden="true" class="bi bi-sliders"></i> Atur</button><form method="POST" action="/admin/tickets/<%= ticket.id %>/delete" onsubmit="return confirm('Arsipkan tiket ini?')"><button class="btn btn-d btn-icon btn-sm" title="Arsipkan"><i aria-hidden="true" class="bi bi-archive"></i></button></form></div>
+        </div><% }) %>
       </div>
     </div>
   </div>
 </div>
-
-<!-- Modal Update -->
-<div class="mo" id="updateModal">
-  <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> <%= t('admin.tickets.modal.title', 'Update Status Keluhan') %></span><button class="mc" onclick="closeModal('updateModal')">&times;</button></div>
-    <form method="POST" id="updateForm">
-      <div class="mbody">
-        <div class="fg"><label class="fl"><%= t('admin.tickets.table.customer', 'Pelanggan') %></label><input class="fc" id="upCustomer" readonly></div>
-        <div class="fg"><label class="fl"><%= t('admin.tickets.table.issue', 'Kendala') %></label><input class="fc" id="upSubject" readonly></div>
-        <div class="fg"><label class="fl"><%= t('admin.tickets.table.technician', 'Teknisi') %></label><input class="fc" id="upTechnician" readonly></div>
-        <div class="fg"><label class="fl"><%= t('admin.tickets.modal.message', 'Detail Pesan') %></label><textarea class="fc" id="upMessage" rows="3" readonly></textarea></div>
-        <div class="fg">
-          <label class="fl"><%= t('admin.tickets.actions.update_status', 'Update Status') %></label>
-          <select class="fs" name="status" id="upStatus">
-            <option value="open"><%= t('admin.tickets.status.open', 'Belum Ditangani') %></option>
-            <option value="in_progress"><%= t('admin.tickets.status.in_progress', 'Sedang Dikerjakan') %></option>
-            <option value="resolved"><%= t('admin.tickets.status.resolved', 'Selesai') %></option>
-          </select>
-        </div>
-      </div>
-      <div class="mf">
-        <button type="button" class="btn btn-g" onclick="closeModal('updateModal')"><%= t('common.cancel', 'Batal') %></button>
-        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg"></i> <%= t('admin.tickets.actions.save_changes', 'Simpan Perubahan') %></button>
-      </div>
-    </form>
-  </div>
-</div>
-
+<div class="mo" id="updateModal"><div class="mb"><div class="mh"><span class="mt"><i aria-hidden="true" class="bi bi-sliders"></i> Atur Tiket</span><button class="mc" aria-label="Tutup dialog" onclick="closeModal('updateModal')">&times;</button></div><form method="POST" id="updateForm"><div class="mbody">
+  <div class="fg"><label class="fl">Pelanggan</label><input class="fc" id="upCustomer" readonly></div><div class="fg"><label class="fl">Kendala</label><input class="fc" id="upSubject" readonly></div>
+  <div class="fg"><label class="fl">Kategori</label><select class="fs" name="category" id="upCategory"><% Object.entries(categories || {}).forEach(([key,rule]) => { %><option value="<%= key %>"><%= rule.label %></option><% }) %></select></div>
+  <div class="fg"><label class="fl">Prioritas</label><select class="fs" name="priority" id="upPriority"><option value="urgent">Mendesak</option><option value="high">Tinggi</option><option value="normal">Normal</option><option value="low">Rendah</option></select></div>
+  <div class="fg"><label class="fl">Teknisi</label><select class="fs" name="technician_id" id="upTechnician"><option value="">Belum ditugaskan</option><% (technicians || []).forEach((tech) => { %><option value="<%= tech.id %>"><%= tech.name %></option><% }) %></select></div>
+  <div class="fg"><label class="fl">Status</label><select class="fs" name="status" id="upStatus"><option value="open">Baru</option><option value="assigned">Ditugaskan</option><option value="en_route">Menuju Lokasi</option><option value="in_progress">Dikerjakan</option><option value="waiting_customer">Menunggu Pelanggan</option><option value="resolved">Selesai</option><option value="cancelled">Dibatalkan</option></select></div>
+</div><div class="mf"><button type="button" class="btn btn-g" onclick="closeModal('updateModal')">Batal</button><button type="submit" class="btn btn-p"><i aria-hidden="true" class="bi bi-check-lg"></i> Simpan</button></div></form></div></div>
 <script>
-function openModal(id){document.getElementById(id).classList.add('show')}
-function closeModal(id){document.getElementById(id).classList.remove('show')}
-document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('show')}));
-
-document.addEventListener('click', function(e) {
-  const btn = e.target.closest('.update-btn');
-  if (!btn) return;
-  
-  document.getElementById('updateForm').action = '/admin/tickets/' + btn.dataset.id + '/update';
-  document.getElementById('upStatus').value = btn.dataset.status;
-  document.getElementById('upMessage').value = btn.dataset.message;
-  document.getElementById('upSubject').value = btn.dataset.subject;
-  document.getElementById('upCustomer').value = btn.dataset.customer;
-  document.getElementById('upTechnician').value = btn.dataset.tech;
-  openModal('updateModal');
-});
-
-setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='none'),5000);
+function openModal(id){document.getElementById(id)?.classList.add('show')}function closeModal(id){document.getElementById(id)?.classList.remove('show')}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal('updateModal')});document.getElementById('updateModal').addEventListener('click',e=>{if(e.target===e.currentTarget)closeModal('updateModal')});
+document.addEventListener('click',(event)=>{const btn=event.target.closest('.update-btn');if(!btn)return;document.getElementById('updateForm').action='/admin/tickets/'+btn.dataset.id+'/update';document.getElementById('upCustomer').value=btn.dataset.customer||'';document.getElementById('upSubject').value=btn.dataset.subject||'';document.getElementById('upStatus').value=btn.dataset.status||'open';document.getElementById('upCategory').value=btn.dataset.category||'other';document.getElementById('upPriority').value=btn.dataset.priority||'normal';document.getElementById('upTechnician').value=btn.dataset.technicianId||'';openModal('updateModal')});
 </script>
-</body>
-</html>
+<script src="/js/operations-workflow.js?v=20261117-1" defer></script>
+</body></html>

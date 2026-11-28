@@ -1,0 +1,15 @@
+<% const compactProgress = typeof progressCompact !== 'undefined' && progressCompact; %>
+<% if (compactProgress) { %>
+<section class="customer-payment-progress customer-payment-progress--compact" data-payment-progress data-endpoint="<%= progressEndpoint %>" hidden aria-label="Status layanan">
+  <div class="customer-payment-progress__compact-head"><span class="customer-payment-progress__dot" data-service-dot></span><strong data-progress-service>Memuat status</strong></div>
+  <details class="customer-payment-progress__details"><summary>Detail status</summary><div class="customer-payment-progress__row"><span class="customer-payment-progress__dot" data-payment-dot></span><div><strong data-progress-payment>Memuat status</strong><p data-progress-payment-message <%= typeof progressPaymentMessage !== 'undefined' ? 'id=paymentStateMessage' : '' %>><%= typeof progressPaymentMessage !== 'undefined' ? progressPaymentMessage : '' %></p></div></div><p data-progress-service-message></p><footer><span data-progress-updated></span><button type="button" data-progress-refresh aria-label="Perbarui status layanan" title="Perbarui status"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button></footer></details>
+</section>
+<% } else { %>
+<section class="customer-payment-progress" data-payment-progress data-endpoint="<%= progressEndpoint %>" hidden aria-label="Pembayaran dan aktivasi layanan">
+  <div class="customer-payment-progress__row"><span class="customer-payment-progress__dot" data-payment-dot></span><div><small>Pembayaran terakhir</small><strong data-progress-payment>Memuat status</strong><p data-progress-payment-message></p></div></div>
+  <div class="customer-payment-progress__row"><span class="customer-payment-progress__dot" data-service-dot></span><div><small>Aktivasi layanan</small><strong data-progress-service>Memuat status</strong><p data-progress-service-message></p></div></div>
+  <footer><span data-progress-updated></span><button type="button" data-progress-refresh>Perbarui</button></footer>
+</section>
+<% } %>
+<link rel="stylesheet" href="/css/customer-payment-progress.css?v=20261105-compact">
+<script defer src="/js/customer-payment-progress.js?v=20261102"></script>

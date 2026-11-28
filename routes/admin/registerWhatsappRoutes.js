@@ -1,6 +1,7 @@
 ﻿const multer = require('multer');
 const { persistCompressedImageUpload } = require('../../services/imageUploadService');
 const whatsappGateway = require('../../services/whatsappGatewayService');
+const customerMessageSvc = require('../../services/customerMessageService');
 const {
   TEMPLATE_IMAGE_SETTINGS,
   sendTemplateMessage
@@ -69,7 +70,7 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
   async function persistAnnouncementImage(file) {
     if (!file?.buffer?.length) return null;
     const saved = await persistCompressedImageUpload(file, 'announcement', {
-      maxBytes: 900 * 1024,
+      maxBytes: 500 * 1024,
       maxDimension: 1800
     });
     return saved && saved.publicUrl ? saved : null;
@@ -97,7 +98,7 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
         : null;
       if (file) {
         const saved = await persistCompressedImageUpload(file, `whatsapp-template-${templateKey}`, {
-          maxBytes: 900 * 1024,
+          maxBytes: 500 * 1024,
           maxDimension: 1800
         });
         removeUploadedTemplateImage(previousUrl);
@@ -223,40 +224,60 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
       const uploadedImage = await persistAnnouncementImage(req.file);
       const imageUrl = uploadedImage?.publicUrl || '';
       const absoluteImageUrl = resolveAbsoluteAssetUrl(req, imageUrl);
-      const result = await sendPushToCustomer(customer, {
-        settings,
+      const testMessageLog = customerMessageSvc.createMessageLog({
+        sourceKey: `push-test:${Date.now()}:${Number(customer.id)}`,
+        sourceType: 'admin-test-push',
+        kind: 'announcement',
         title,
-        message,
-        targetUrl: `${baseUrl}/customer/dashboard#home`,
-        imageUrl: absoluteImageUrl,
-        data: {
-          kind: 'test-push',
-          source: 'admin-test-push',
-          customerId: Number(customer.id || 0) || null,
-          ...(imageUrl ? { imageUrl, image_url: imageUrl } : {})
-        }
+        body: message,
+        targetLabel: `Test ke ${customer.name || customer.customer_code || lookup}`,
+        targetCount: 1,
+        actionTab: 'home',
+        imageUrl,
+        createdBy: req.session?.adminUser || 'Admin'
       });
-
-      if (!result || result.success !== true) {
-        throw new Error(`OneSignal belum menerima push: ${result?.reason || result?.error || 'unknown-error'}`);
-      }
-
+      const testMessageLogId = Number(testMessageLog?.id || 0) || null;
+      let testNotificationRow = null;
       try {
-        customerSvc.addPortalNotification(customer.id, {
+        testNotificationRow = customerSvc.addPortalNotification(customer.id, {
           kind: 'announcement',
           tab: 'home',
           title,
           body: message,
+          messageLogId: testMessageLogId,
           payload: buildAnnouncementPayload({
             source: 'admin-test-push',
             target: 'test',
             imageUrl,
             absoluteImageUrl
           })
-        });
+        }, { messageLogId: testMessageLogId, createdBy: req.session?.adminUser || 'Admin' });
       } catch (notificationError) {
-        logger.warn(`[PushTest] Push terkirim, tetapi gagal simpan inbox: ${notificationError.message}`);
+        logger.warn(`[PushTest] Gagal simpan inbox: ${notificationError.message}`);
       }
+      if (testMessageLogId) customerMessageSvc.recordChannel(testMessageLogId, 'push', 'queued', 1);
+      const result = await sendPushToCustomer(customer, {
+        settings,
+        title,
+        message,
+        targetUrl: `${baseUrl}/customer/dashboard${testNotificationRow?.id ? `#inbox/message/${Number(testNotificationRow.id)}` : '#inbox'}`,
+        imageUrl: absoluteImageUrl,
+        data: {
+          kind: 'test-push',
+          source: 'admin-test-push',
+          customerId: Number(customer.id || 0) || null,
+          messageLogId: testMessageLogId,
+          notificationId: Number(testNotificationRow?.id || 0) || null,
+          actionTab: 'home',
+          ...(imageUrl ? { imageUrl, image_url: imageUrl } : {})
+        }
+      });
+
+      if (!result || result.success !== true) {
+        if (testMessageLogId) customerMessageSvc.recordChannel(testMessageLogId, 'push', 'failed', 1);
+        throw new Error(`OneSignal belum menerima push: ${result?.reason || result?.error || 'unknown-error'}`);
+      }
+      if (testMessageLogId) customerMessageSvc.recordChannel(testMessageLogId, 'push', 'sent', 1);
 
       req.session._msg = {
         type: 'success',
@@ -342,40 +363,75 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
         if (typeof isPushConfigured !== 'function' || typeof sendPushToCustomer !== 'function' || !isPushConfigured(settings)) {
           throw new Error('OneSignal belum aktif atau belum lengkap. Cek App ID dan REST API Key di Pengaturan.');
         }
-        for (const item of portalAnnouncementItems) {
-          await sendPushToCustomer(item.customer, {
-            settings,
-            title: pushTitle,
-            message: item.body,
-            targetUrl: `${requestBaseUrl}/customer/dashboard#home`,
-            imageUrl: absoluteImageUrl,
-            data: {
-              kind: 'announcement',
-              source: isTestMode ? 'broadcast-test' : 'broadcast',
-              target,
-              ...(imageUrl ? { imageUrl, image_url: imageUrl } : {})
-            }
-          });
-        }
       }
+
+      const targetLabels = {
+        all: 'Semua pelanggan',
+        active: 'Pelanggan aktif',
+        suspended: 'Pelanggan isolir',
+        unpaid: 'Pelanggan belum bayar'
+      };
+      const messageLog = customerMessageSvc.createMessageLog({
+        sourceKey: `broadcast:${Date.now()}:${Math.random().toString(36).slice(2, 9)}`,
+        sourceType: isTestMode ? 'broadcast-test' : 'broadcast',
+        kind: 'announcement',
+        title: pushTitle,
+        body: String(message || '').trim(),
+        targetLabel: isTestMode
+          ? `Test ke ${uniqueCustomers[0]?.name || uniqueCustomers[0]?.customer_code || 'pelanggan'}`
+          : (targetLabels[target] || 'Pelanggan terpilih'),
+        targetCount: uniqueCustomers.length,
+        actionTab: 'home',
+        imageUrl,
+        createdBy: req.session?.adminUser || 'Admin'
+      });
+      const messageLogId = Number(messageLog?.id || 0) || null;
 
       try {
         for (const item of portalAnnouncementItems) {
-          customerSvc.addPortalNotification(item.customer.id, {
+          item.notificationRow = customerSvc.addPortalNotification(item.customer.id, {
             kind: 'announcement',
             tab: 'home',
             title: pushTitle,
             body: item.body,
+            messageLogId,
             payload: buildAnnouncementPayload({
               source: isTestMode ? 'broadcast-test' : 'broadcast',
               target,
               imageUrl,
               absoluteImageUrl
             })
-          });
+          }, { messageLogId, createdBy: req.session?.adminUser || 'Admin' });
         }
       } catch (notificationError) {
         logger.warn(`[Broadcast] Simpan inbox pengumuman gagal: ${notificationError.message}`);
+      }
+
+      if (shouldSendPush) {
+        const settings = typeof getSettings === 'function' ? getSettings() : {};
+        if (messageLogId) customerMessageSvc.recordChannel(messageLogId, 'push', 'queued', uniqueCustomers.length);
+        for (const item of portalAnnouncementItems) {
+          const notificationId = Number(item.notificationRow?.id || 0) || null;
+          const result = await sendPushToCustomer(item.customer, {
+            settings,
+            title: pushTitle,
+            message: item.body,
+            targetUrl: `${requestBaseUrl}/customer/dashboard${notificationId ? `#inbox/message/${notificationId}` : '#inbox'}`,
+            imageUrl: absoluteImageUrl,
+            data: {
+              kind: 'announcement',
+              source: isTestMode ? 'broadcast-test' : 'broadcast',
+              target,
+              messageLogId,
+              notificationId,
+              actionTab: 'home',
+              ...(imageUrl ? { imageUrl, image_url: imageUrl } : {})
+            }
+          });
+          if (messageLogId) {
+            customerMessageSvc.recordChannel(messageLogId, 'push', result?.success === true ? 'sent' : 'failed', 1);
+          }
+        }
       }
 
       if (!shouldSendWhatsapp) {
@@ -385,8 +441,14 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
 
       const ready = await whatsappGateway.ensureReady(25000);
       if (!ready) {
+        if (messageLogId) {
+          customerMessageSvc.recordChannel(messageLogId, 'whatsapp', 'queued', uniqueCustomers.length);
+          customerMessageSvc.recordChannel(messageLogId, 'whatsapp', 'failed', uniqueCustomers.length);
+        }
         throw new Error('WhatsApp belum terhubung. Silakan cek provider WhatsApp di menu Status.');
       }
+
+      if (messageLogId) customerMessageSvc.recordChannel(messageLogId, 'whatsapp', 'queued', uniqueCustomers.length);
 
       if (isTestMode) {
         const customer = uniqueCustomers[0];
@@ -404,7 +466,11 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
           imageUrl: absoluteImageUrl,
           fs
         });
-        if (!sentOk) throw new Error('sendWA mengembalikan gagal');
+        if (!sentOk) {
+          if (messageLogId) customerMessageSvc.recordChannel(messageLogId, 'whatsapp', 'failed', 1);
+          throw new Error('sendWA mengembalikan gagal');
+        }
+        if (messageLogId) customerMessageSvc.recordChannel(messageLogId, 'whatsapp', 'sent', 1);
         req.session._msg = { type: 'success', text: `Test pengumuman berhasil dikirim ke ${customer.name || customer.phone}.` };
         return res.redirect('/admin/whatsapp/broadcast');
       }
@@ -482,6 +548,7 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
               });
               if (!sentOk) throw new Error('sendWA mengembalikan gagal');
               global.broadcastStatus.sent += 1;
+              if (messageLogId) customerMessageSvc.recordChannel(messageLogId, 'whatsapp', 'sent', 1);
               messagesInCurrentHour += 1;
               global.broadcastStatus.messagesPerHour = messagesInCurrentHour;
               batchCount += 1;
@@ -500,12 +567,14 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
               if (isPermanentError(errorMsg)) {
                 logger.warn(`[Broadcast] SKIP: Error permanent untuk ${customer.phone} - ${errorMsg}`);
                 global.broadcastStatus.failed += 1;
+                if (messageLogId) customerMessageSvc.recordChannel(messageLogId, 'whatsapp', 'failed', 1);
                 break;
               }
               logger.error(`[Broadcast] Gagal kirim ke ${customer.phone} (attempt ${attemptCount}/${maxAttempts}): ${errorMsg}`);
               if (attemptCount >= maxAttempts) {
                 logger.warn(`[Broadcast] Max attempts tercapai untuk ${customer.phone}`);
                 global.broadcastStatus.failed += 1;
+                if (messageLogId) customerMessageSvc.recordChannel(messageLogId, 'whatsapp', 'failed', 1);
               } else {
                 const backoffDelay = getBackoffDelay(attemptCount);
                 logger.info(`[Broadcast] Retry ke ${customer.phone} dalam ${Math.floor(backoffDelay / 1000)} detik...`);
@@ -514,6 +583,9 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
             }
           }
         }
+
+        const unfinished = Math.max(0, uniqueCustomers.length - Number(global.broadcastStatus.sent || 0) - Number(global.broadcastStatus.failed || 0));
+        if (unfinished > 0 && messageLogId) customerMessageSvc.recordChannel(messageLogId, 'whatsapp', 'failed', unfinished);
 
         global.broadcastStatus.active = false;
         logger.info(`[Broadcast] Selesai. Terkirim: ${global.broadcastStatus.sent}, Gagal: ${global.broadcastStatus.failed}`);
@@ -531,7 +603,14 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
     try {
       const enabled = req.body && req.body.enabled ? true : false;
       const delay = req.body && req.body.delay ? parseInt(req.body.delay, 10) : null;
-      const next = { whatsapp_auto_billing_enabled: enabled };
+      const requestedDays = Array.isArray(req.body?.reminder_days)
+        ? req.body.reminder_days
+        : (req.body?.reminder_days ? [req.body.reminder_days] : []);
+      const reminderDays = [...new Set(requestedDays.map(Number).filter((day) => [7, 3, 2, 1].includes(day)))].sort((a, b) => b - a);
+      const next = {
+        whatsapp_auto_billing_enabled: enabled,
+        whatsapp_auto_billing_days: reminderDays.length ? reminderDays : [3]
+      };
       if (delay != null && Number.isFinite(delay) && delay >= 1 && delay <= 60) {
         next.whatsapp_broadcast_delay = delay;
       }
@@ -540,7 +619,7 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
         next.whatsapp_auto_billing_message = msg;
       }
       saveSettings(next);
-      req.session._msg = { type: 'success', text: `Pengingat tagihan otomatis ${enabled ? 'diaktifkan' : 'dimatikan'}.` };
+      req.session._msg = { type: 'success', text: `Pengingat tagihan otomatis ${enabled ? `diaktifkan pada ${next.whatsapp_auto_billing_days.map((day) => `H-${day}`).join(', ')}` : 'dimatikan'}.` };
     } catch (e) {
       req.session._msg = { type: 'error', text: 'Gagal menyimpan pengaturan: ' + e.message };
     }
@@ -588,7 +667,7 @@ module.exports = function registerWhatsappRoutes(router, deps = {}) {
       if (!adminPhone) throw new Error('Nomor tujuan test WhatsApp belum tersedia. Isi kolom Nomor Test WA atau nomor admin/telepon usaha yang berbeda dari nomor bot.');
       const messageText =
         `TEST NOTIFIKASI WHATSAPP\n\n` +
-        `WhatsApp bot untuk ${getSetting('company_header', 'Portal PT Media Solusi Sukses')} sudah berfungsi.\n` +
+        `WhatsApp bot untuk ${getSetting('company_header', 'Portal SICKAS')} sudah berfungsi.\n` +
         `Waktu: ${new Date().toLocaleString('id-ID')}`;
       const ok = await whatsappGateway.sendText(adminPhone, messageText);
       if (!ok) throw new Error('Gagal mengirim pesan test.');

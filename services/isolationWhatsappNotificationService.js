@@ -67,6 +67,7 @@ function buildIsolationMessage(customer, invoices = [], options = {}) {
   const dueDate = primaryInvoice ? formatInvoiceDueDate(primaryInvoice, customer) : '-';
   const payload = {
     nama: customer?.name || customer?.customer_name || 'Pelanggan',
+    id_pelanggan: require('./publicLinkService').customerMessageCode(customer),
     pelanggan: customer?.name || customer?.customer_name || 'Pelanggan',
     paket: String(customer?.package_name || primaryInvoice?.package_name || '-').trim() || '-',
     tagihan: formatRupiahValue(totalTagihan),

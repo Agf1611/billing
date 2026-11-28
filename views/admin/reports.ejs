@@ -3,10 +3,13 @@
   const tt = (key, fallback) => (typeof t === 'function' ? t(key, fallback) : fallback);
   const pageSession = (typeof session !== 'undefined' && session) ? session : {};
   const pageMonthlyData = Array.isArray(monthlyData) ? monthlyData : [];
+  const pageCashMonthlyData = Array.isArray(cashMonthlyData) ? cashMonthlyData : [];
   const pageChartData = Array.isArray(chartData) ? chartData : [];
   const pageRecentPayments = Array.isArray(recentPayments) ? recentPayments : [];
   const pageTopUnpaid = Array.isArray(topUnpaid) ? topUnpaid : [];
   const pageCollectionOverview = collectionOverview || {};
+  const pageFinancial = financialRealization || {};
+  const pageReconciliation = paymentReconciliation || {};
   const pageFilterYear = Number(filterYear || new Date().getFullYear());
   const pageFilterMonth = Number(filterMonth || 0);
   const pageMonthNames = (pageLang === 'en')
@@ -19,7 +22,7 @@
   pageChartData.forEach((entry) => {
     const monthIndex = Number(entry?.month || 0) - 1;
     if (monthIndex >= 0 && monthIndex < pageTrendValues.length) {
-      pageTrendValues[monthIndex] = Number(entry?.revenue || 0);
+      pageTrendValues[monthIndex] = Number(entry?.operating_income_amount || 0);
     }
   });
   const pageTrendIndex = pageFilterMonth > 0
@@ -34,6 +37,12 @@
   const pageSelectedMonthSummary = pageFilterMonth > 0
     ? (pageMonthlyData.find((item) => Number(item?.month || 0) === pageFilterMonth) || null)
     : null;
+  const pageCashRows = pageCashMonthlyData.filter((item) =>
+    Number(item?.customer_payment_amount || 0) !== 0
+    || Number(item?.other_income_amount || 0) !== 0
+    || Number(item?.expense_amount || 0) !== 0
+    || Number(item?.agent_deposit_amount || 0) !== 0
+  );
 %>
 <!DOCTYPE html>
 <html lang="<%= pageLang %>">
@@ -88,6 +97,7 @@
     .report-filter-form .btn span{
       line-height:1;
     }
+    .report-export-short{display:none}
     .report-kpi-label{
       display:flex;align-items:center;justify-content:space-between;gap:10px;
       padding:2px 2px 0;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)
@@ -98,6 +108,22 @@
       background:var(--surface-soft);border:1px solid var(--border);font-size:11px;font-weight:800;color:var(--text)
     }
     .report-kpi-chip i{color:var(--primary)}
+    .report-accounting-note{
+      display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid rgba(59,130,246,.28);
+      border-radius:16px;background:rgba(59,130,246,.08);color:var(--text);font-size:12px;line-height:1.45
+    }
+    .report-accounting-note i{color:var(--primary);font-size:16px;flex:0 0 auto;margin-top:1px}
+    .report-accounting-note strong{font-weight:800}
+    .report-flow{
+      display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;border:1px solid var(--border);
+      border-radius:18px;overflow:hidden;background:var(--border)
+    }
+    .report-flow-item{display:grid;gap:4px;padding:11px 13px;background:var(--surface);min-width:0}
+    .report-flow-label{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:800}
+    .report-flow-value{font-size:14px;color:var(--text);font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+    .report-flow-sub{font-size:10px;color:var(--muted);line-height:1.35}
+    .report-audit-ok{color:var(--success)}
+    .report-audit-warn{color:var(--danger)}
     .report-kpi-compact .sc{
       padding:12px 14px 11px;
       border-radius:18px;
@@ -255,6 +281,7 @@
     }
     @media (max-width: 900px) {
       .report-panels { grid-template-columns:1fr; }
+      .report-flow{grid-template-columns:repeat(3,minmax(0,1fr))}
     }
     @media (max-width: 768px) {
       .reports-shell{gap:12px}
@@ -279,6 +306,7 @@
       .tbl-wrap { display:none; }
       .mobile-report-list { display:block; padding:0 16px 16px; }
       .payments-mobile-list{display:block;padding:0 14px 14px}
+      .report-accounting-note{font-size:11px}
       .report-panels > .card:first-child .card-bd{display:block}
       .trend-shell{display:grid;min-height:0}
       .trend-canvas-wrap{
@@ -305,9 +333,17 @@
       .report-filter-form .fs{width:100%}
       .report-filter-form .btn:nth-last-child(2),
       .report-filter-form .btn:last-child{grid-column:span 1}
+      .report-export-long{display:none}
+      .report-export-short{display:inline}
       .report-kpi-compact .sc{padding:13px 14px 11px}
       .report-kpi-compact .sc-val{font-size:16px}
       .report-kpi-compact .sc-label{font-size:9px}
+      .report-flow{grid-template-columns:1fr 1fr}
+      .report-flow-item:last-child{grid-column:1/-1}
+    }
+    @media (max-width: 360px) {
+      .report-page-icon{display:none}
+      .topbar .tb-title{gap:6px !important}
     }
   </style>
 </head>
@@ -315,7 +351,7 @@
 <%- include('partials/sidebar', { activePage: 'reports', company }) %>
 <div class="mw">
   <div class="topbar">
-    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-bar-chart-line"></i> <%= tt('admin.nav.finance_report', 'Laporan Keuangan') %></div>
+    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-bar-chart-line report-page-icon"></i><span><%= tt('admin.nav.finance_report', 'Laporan Keuangan') %></span></div>
     <div class="tb-right">
       <button type="button" class="btn btn-g btn-sm tb-theme-btn" data-theme-toggle aria-label="Ganti tema admin">
         <i class="bi bi-sun"></i>
@@ -348,92 +384,195 @@
         </select>
         <button class="btn btn-p btn-sm" type="submit"><i class="bi bi-funnel"></i><span>Tampilkan</span></button>
         <a class="btn btn-g btn-sm" href="/admin/reports/export-paid?month=<%= pageFilterMonth %>&year=<%= pageFilterYear %>">
-          <i class="bi bi-file-earmark-excel"></i><span>Export Lunas</span>
+          <i class="bi bi-file-earmark-excel"></i><span class="report-export-long">Export Lunas</span><span class="report-export-short">Export</span>
         </a>
       </form>
     </div>
 
-    <!-- Big Stats -->
+    <div class="report-accounting-note">
+      <i class="bi bi-info-circle-fill"></i>
+      <div><strong>Dasar laporan:</strong> pendapatan pelanggan masuk pada tanggal pembayaran diterima, bukan pada bulan tagihan. Deposit agent ditampilkan sebagai pergerakan kas dan tidak dihitung sebagai pendapatan usaha.</div>
+    </div>
+
     <div class="report-kpi-label">
-      <strong>Ringkasan Inti</strong>
+      <strong>Realisasi Keuangan</strong>
       <span class="report-kpi-chip"><i class="bi bi-calendar3"></i> <%= pagePeriodLabel %></span>
     </div>
     <div class="stat-grid report-stats report-kpi-core report-kpi-compact">
       <div class="sc s"><i class="bi bi-cash-stack sc-icon"></i>
-        <div class="sc-label"><%= pageFilterMonth > 0 ? 'Pendapatan Lunas' : `${tt('admin.reports.total_revenue_year', 'Total Pendapatan')} ${pageFilterYear}` %></div>
-        <div class="sc-val">Rp <%= totalRevenue.toLocaleString('id-ID') %></div>
-        <% if (pageFilterMonth > 0) { %>
-          <div class="sc-sub"><%= Number(pageCollectionOverview.ontimePaidCount || 0) %> tepat waktu • <%= Number(pageCollectionOverview.latePaidCount || 0) %> telat</div>
-        <% } else { %>
-          <div class="sc-sub">Akumulasi invoice lunas pada tahun ini</div>
-        <% } %>
+        <div class="sc-label">Pembayaran Pelanggan Diterima</div>
+        <div class="sc-val">Rp <%= Number(pageFinancial.customer_payment_amount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageFinancial.customer_payment_count || 0).toLocaleString('id-ID') %> invoice dibayar pada periode ini</div>
       </div>
-      <div class="sc p"><i class="bi bi-receipt sc-icon"></i>
-        <div class="sc-label"><%= pageFilterMonth > 0 ? 'Sudah Bayar' : tt('admin.reports.this_month', 'Bulan Ini') %></div>
-        <div class="sc-val"><%= pageFilterMonth > 0 ? Number(pageCollectionOverview.paidCount || 0).toLocaleString('id-ID') : `Rp ${thisMonth.toLocaleString('id-ID')}` %></div>
-        <% if (pageFilterMonth > 0) { %>
-          <div class="sc-sub">Rp <%= Number(pageCollectionOverview.paidAmount || 0).toLocaleString('id-ID') %></div>
-        <% } else { %>
-          <div class="sc-sub">Pendapatan bulan berjalan</div>
-        <% } %>
+      <div class="sc p"><i class="bi bi-piggy-bank sc-icon"></i>
+        <div class="sc-label">Pendapatan Operasional Lain</div>
+        <div class="sc-val">Rp <%= Number(pageFinancial.other_income_amount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageFinancial.other_income_count || 0).toLocaleString('id-ID') %> transaksi, tidak termasuk deposit agent</div>
       </div>
-      <div class="sc d"><i class="bi bi-hourglass sc-icon"></i>
-        <div class="sc-label"><%= tt('admin.reports.pending_receivable', 'Piutang Belum Bayar') %></div>
-        <div class="sc-val">Rp <%= pendingAmount.toLocaleString('id-ID') %></div>
-        <div class="sc-sub"><%= Number(pageCollectionOverview.unpaidCount || 0).toLocaleString('id-ID') %> invoice belum lunas</div>
+      <div class="sc d"><i class="bi bi-wallet2 sc-icon"></i>
+        <div class="sc-label">Pengeluaran Dibayar</div>
+        <div class="sc-val">Rp <%= Number(pageFinancial.expense_amount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageFinancial.expense_count || 0).toLocaleString('id-ID') %> transaksi pengeluaran tercatat</div>
       </div>
-      <div class="sc w"><i class="bi bi-people sc-icon"></i>
-        <div class="sc-label"><%= tt('admin.reports.active_customers_total', 'Total Pelanggan Aktif') %></div>
-        <div class="sc-val"><%= activeCustomers %></div>
-        <div class="sc-sub">Pelanggan aktif saat ini</div>
+      <div class="sc <%= Number(pageFinancial.cash_net_amount || 0) >= 0 ? 's' : 'd' %>"><i class="bi bi-graph-up-arrow sc-icon"></i>
+        <div class="sc-label">Arus Kas Bersih</div>
+        <div class="sc-val">Rp <%= Number(pageFinancial.cash_net_amount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub">Kas masuk Rp <%= Number(pageFinancial.cash_in_amount || 0).toLocaleString('id-ID') %> dikurangi pengeluaran</div>
       </div>
     </div>
 
     <div class="report-kpi-label">
-      <strong>Ringkasan Tambahan</strong>
-      <span><%= pageFilterMonth > 0 ? 'Operasional periode terpilih' : 'Operasional tahunan' %></span>
+      <strong>Asal Pembayaran Pelanggan</strong>
+      <span>Berdasarkan tanggal uang diterima</span>
     </div>
     <div class="stat-grid report-stats report-kpi-extra report-kpi-compact">
-      <div class="sc bp"><i class="bi bi-receipt-cutoff sc-icon"></i>
-        <div class="sc-label"><%= pageFilterMonth > 0 ? 'Pendapatan Via Agent' : `${tt('admin.reports.revenue_via_agent_year', 'Pendapatan Via Agent')} ${pageFilterYear}` %></div>
-        <div class="sc-val">Rp <%= (revenueYearAgent || 0).toLocaleString('id-ID') %></div>
-        <div class="sc-sub"><%= pageFilterMonth > 0 ? 'Masuk lewat pembayaran agent' : `${tt('admin.reports.this_month_prefix', 'Bulan ini:')} Rp ${(revenueThisMonthAgent || 0).toLocaleString('id-ID')}` %></div>
-      </div>
-      <div class="sc bm"><i class="bi bi-person-badge sc-icon"></i>
-        <div class="sc-label"><%= pageFilterMonth > 0 ? 'Deposit Agent Masuk' : `${tt('admin.reports.agent_deposit_year', 'Deposit Agent Masuk')} ${pageFilterYear}` %></div>
-        <div class="sc-val">Rp <%= (agentDepositYear || 0).toLocaleString('id-ID') %></div>
-        <div class="sc-sub"><%= pageFilterMonth > 0 ? 'Topup agent pada periode ini' : `${tt('admin.reports.this_month_prefix', 'Bulan ini:')} Rp ${(agentDepositThisMonth || 0).toLocaleString('id-ID')}` %></div>
-      </div>
-      <div class="sc s"><i class="bi bi-wallet2 sc-icon"></i>
-        <div class="sc-label"><%= pageFilterMonth > 0 ? 'Kas Masuk Periode Ini' : `${tt('admin.reports.cash_in_year', 'Kas Masuk (Tanpa Double)')} ${pageFilterYear}` %></div>
-        <div class="sc-val">Rp <%= (cashInYear || 0).toLocaleString('id-ID') %></div>
-        <div class="sc-sub"><%= pageFilterMonth > 0 ? 'Pembayaran langsung + topup agent' : `${tt('admin.reports.this_month_prefix', 'Bulan ini:')} Rp ${(cashInThisMonth || 0).toLocaleString('id-ID')}` %></div>
-      </div>
-      <div class="sc bm"><i class="bi bi-journal-check sc-icon"></i>
-        <div class="sc-label"><%= pageFilterMonth > 0 ? 'Total Tagihan Periode' : `Total Tagihan ${pageFilterYear}` %></div>
-        <div class="sc-val"><%= Number(pageCollectionOverview.totalInvoices || 0) %></div>
-        <div class="sc-sub">Rp <%= Number(pageCollectionOverview.totalAmount || 0).toLocaleString('id-ID') %></div>
-      </div>
-      <div class="sc s"><i class="bi bi-check2-circle sc-icon"></i>
-        <div class="sc-label">Lunas Tepat Waktu</div>
-        <div class="sc-val"><%= Number(pageCollectionOverview.ontimePaidCount || 0) %></div>
-        <div class="sc-sub">Rp <%= Number(pageCollectionOverview.ontimePaidAmount || 0).toLocaleString('id-ID') %></div>
+      <div class="sc bp"><i class="bi bi-calendar-check sc-icon"></i>
+        <div class="sc-label">Tagihan Bulan Berjalan Dibayar</div>
+        <div class="sc-val">Rp <%= Number(pageFinancial.current_period_amount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageFinancial.current_period_count || 0) %> pembayaran untuk bulan yang sama</div>
       </div>
       <div class="sc w"><i class="bi bi-clock-history sc-icon"></i>
-        <div class="sc-label">Lunas Telat</div>
-        <div class="sc-val"><%= Number(pageCollectionOverview.latePaidCount || 0) %></div>
-        <div class="sc-sub">Rp <%= Number(pageCollectionOverview.latePaidAmount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-label">Tunggakan Berhasil Ditagih</div>
+        <div class="sc-val">Rp <%= Number(pageFinancial.arrears_amount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageFinancial.arrears_count || 0) %> invoice lama dibayar pada periode ini</div>
       </div>
-      <div class="sc d"><i class="bi bi-x-circle sc-icon"></i>
-        <div class="sc-label">Belum Bayar</div>
-        <div class="sc-val"><%= Number(pageCollectionOverview.unpaidCount || 0) %></div>
-        <div class="sc-sub">Rp <%= Number(pageCollectionOverview.unpaidAmount || 0).toLocaleString('id-ID') %></div>
+      <div class="sc bm"><i class="bi bi-calendar-plus sc-icon"></i>
+        <div class="sc-label">Pembayaran Lebih Awal</div>
+        <div class="sc-val">Rp <%= Number(pageFinancial.advance_amount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageFinancial.advance_count || 0) %> invoice periode mendatang</div>
+      </div>
+      <div class="sc bm"><i class="bi bi-person-badge sc-icon"></i>
+        <div class="sc-label">Deposit Agent Masuk</div>
+        <div class="sc-val">Rp <%= Number(pageFinancial.agent_deposit_amount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageFinancial.agent_deposit_count || 0) %> topup, bukan pendapatan usaha</div>
       </div>
     </div>
 
-    <!-- Monthly Breakdown Table -->
+    <div class="report-flow" aria-label="Rekonsiliasi kas periode terpilih">
+      <div class="report-flow-item">
+        <span class="report-flow-label">Pembayaran Langsung</span>
+        <span class="report-flow-value">Rp <%= Number(pageFinancial.direct_payment_amount || 0).toLocaleString('id-ID') %></span>
+        <span class="report-flow-sub"><%= Number(pageFinancial.direct_payment_count || 0) %> invoice, tidak termasuk saldo agent</span>
+      </div>
+      <div class="report-flow-item">
+        <span class="report-flow-label">Tambah Deposit Agent</span>
+        <span class="report-flow-value">Rp <%= Number(pageFinancial.agent_deposit_amount || 0).toLocaleString('id-ID') %></span>
+        <span class="report-flow-sub">Kas diterima sebelum saldo dipakai</span>
+      </div>
+      <div class="report-flow-item">
+        <span class="report-flow-label">Tambah Pendapatan Lain</span>
+        <span class="report-flow-value">Rp <%= Number(pageFinancial.other_income_amount || 0).toLocaleString('id-ID') %></span>
+        <span class="report-flow-sub">Pemasukan manual non-invoice</span>
+      </div>
+      <div class="report-flow-item">
+        <span class="report-flow-label">Kas Masuk Fisik</span>
+        <span class="report-flow-value">Rp <%= Number(pageFinancial.cash_in_amount || 0).toLocaleString('id-ID') %></span>
+        <span class="report-flow-sub">Tidak menghitung pembayaran agent dua kali</span>
+      </div>
+      <div class="report-flow-item">
+        <span class="report-flow-label">Rekonsiliasi Jurnal</span>
+        <span class="report-flow-value <%= pageReconciliation.ok ? 'report-audit-ok' : 'report-audit-warn' %>"><%= pageReconciliation.ok ? 'Sesuai' : `${Number(pageReconciliation.issueCount || 0)} masalah` %></span>
+        <span class="report-flow-sub"><%= Number(pageReconciliation.paidCount || 0) %> invoice lunas diperiksa</span>
+      </div>
+    </div>
+
+    <div class="report-kpi-label">
+      <strong>Kinerja Penagihan</strong>
+      <span>Berdasarkan periode invoice, bukan tanggal kas masuk</span>
+    </div>
+    <div class="stat-grid report-stats report-kpi-core report-kpi-compact">
+      <div class="sc bm"><i class="bi bi-journal-check sc-icon"></i>
+        <div class="sc-label">Tagihan Diterbitkan</div>
+        <div class="sc-val">Rp <%= Number(pageCollectionOverview.totalAmount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageCollectionOverview.totalInvoices || 0) %> invoice pada periode tagihan</div>
+      </div>
+      <div class="sc s"><i class="bi bi-check2-circle sc-icon"></i>
+        <div class="sc-label">Tagihan Sudah Lunas</div>
+        <div class="sc-val">Rp <%= Number(pageCollectionOverview.paidAmount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageCollectionOverview.paidCount || 0) %> invoice, termasuk yang dibayar terlambat</div>
+      </div>
+      <div class="sc d"><i class="bi bi-hourglass sc-icon"></i>
+        <div class="sc-label">Piutang Belum Dibayar</div>
+        <div class="sc-val">Rp <%= Number(pageCollectionOverview.unpaidAmount || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub"><%= Number(pageCollectionOverview.unpaidCount || 0) %> invoice masih terbuka</div>
+      </div>
+      <div class="sc w"><i class="bi bi-people sc-icon"></i>
+        <div class="sc-label">Pelanggan Aktif</div>
+        <div class="sc-val"><%= Number(activeCustomers || 0).toLocaleString('id-ID') %></div>
+        <div class="sc-sub">Status pelanggan aktif saat ini</div>
+      </div>
+    </div>
+
     <div class="card">
-      <div class="card-hd"><h6><i class="bi bi-table"></i> <%= tt('admin.reports.monthly_breakdown', 'Rincian Per Bulan') %> <%= pageFilterYear %></h6></div>
+      <div class="card-hd">
+        <h6><i class="bi bi-calendar2-check"></i> Realisasi Pembayaran per Bulan <%= pageFilterYear %></h6>
+        <span class="text-muted" style="font-size:11px">Mengikuti tanggal pembayaran</span>
+      </div>
+      <div class="tbl-wrap">
+        <table class="dtbl">
+          <thead>
+            <tr>
+              <th>Bulan Diterima</th>
+              <th class="num">Pembayaran Pelanggan</th>
+              <th class="num">Tunggakan Tertagih</th>
+              <th class="num">Pendapatan Lain</th>
+              <th class="num">Pengeluaran</th>
+              <th class="num">Arus Kas Bersih</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% if (pageCashRows.length === 0) { %>
+              <tr><td colspan="6" class="text-center text-muted" style="padding:24px">Belum ada realisasi pembayaran pada tahun <%= pageFilterYear %>.</td></tr>
+            <% } %>
+            <% pageCashRows.forEach((row) => { %>
+              <tr>
+                <td class="fw6"><%= pageMonthNames[Number(row.month || 0)] || '-' %></td>
+                <td class="num">
+                  <div class="fw6" style="color:var(--success)">Rp <%= Number(row.customer_payment_amount || 0).toLocaleString('id-ID') %></div>
+                  <div style="font-size:11px;color:var(--muted)"><%= Number(row.customer_payment_count || 0) %> invoice</div>
+                </td>
+                <td class="num">
+                  <div>Rp <%= Number(row.arrears_amount || 0).toLocaleString('id-ID') %></div>
+                  <div style="font-size:11px;color:var(--muted)"><%= Number(row.arrears_count || 0) %> invoice lama</div>
+                </td>
+                <td class="num">Rp <%= Number(row.other_income_amount || 0).toLocaleString('id-ID') %></td>
+                <td class="num" style="color:var(--danger)">Rp <%= Number(row.expense_amount || 0).toLocaleString('id-ID') %></td>
+                <td class="num fw6" style="color:<%= Number(row.cash_net_amount || 0) >= 0 ? 'var(--success)' : 'var(--danger)' %>">Rp <%= Number(row.cash_net_amount || 0).toLocaleString('id-ID') %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+      <div class="mobile-report-list">
+        <% if (pageCashRows.length === 0) { %>
+          <div class="mobile-report-card"><div class="mobile-report-name">Belum ada realisasi pembayaran pada tahun <%= pageFilterYear %>.</div></div>
+        <% } %>
+        <% pageCashRows.forEach((row) => { %>
+          <div class="mobile-report-card">
+            <div class="mobile-report-title">
+              <div>
+                <div class="mobile-report-name"><%= pageMonthNames[Number(row.month || 0)] || '-' %></div>
+                <div class="mobile-report-sub"><%= Number(row.customer_payment_count || 0) %> pembayaran diterima</div>
+              </div>
+              <div class="mobile-report-amount">Rp <%= Number(row.customer_payment_amount || 0).toLocaleString('id-ID') %></div>
+            </div>
+            <div class="mobile-report-grid">
+              <div class="mobile-report-cell"><div class="mobile-report-label">Tunggakan Tertagih</div><div class="mobile-report-value">Rp <%= Number(row.arrears_amount || 0).toLocaleString('id-ID') %></div></div>
+              <div class="mobile-report-cell"><div class="mobile-report-label">Pendapatan Lain</div><div class="mobile-report-value">Rp <%= Number(row.other_income_amount || 0).toLocaleString('id-ID') %></div></div>
+              <div class="mobile-report-cell"><div class="mobile-report-label">Pengeluaran</div><div class="mobile-report-value" style="color:var(--danger)">Rp <%= Number(row.expense_amount || 0).toLocaleString('id-ID') %></div></div>
+              <div class="mobile-report-cell"><div class="mobile-report-label">Arus Kas Bersih</div><div class="mobile-report-value" style="color:<%= Number(row.cash_net_amount || 0) >= 0 ? 'var(--success)' : 'var(--danger)' %>">Rp <%= Number(row.cash_net_amount || 0).toLocaleString('id-ID') %></div></div>
+            </div>
+          </div>
+        <% }) %>
+      </div>
+    </div>
+
+    <!-- Monthly Billing Performance Table -->
+    <div class="card">
+      <div class="card-hd">
+        <h6><i class="bi bi-table"></i> Kinerja Tagihan per Periode <%= pageFilterYear %></h6>
+        <span class="text-muted" style="font-size:11px">Mengikuti bulan invoice</span>
+      </div>
       <div class="tbl-wrap">
         <table class="dtbl">
           <thead>
@@ -444,7 +583,7 @@
               <th class="num">Lunas Tepat</th>
               <th class="num">Lunas Telat</th>
               <th class="num"><%= tt('admin.reports.table.unpaid', 'Belum Bayar') %></th>
-              <th class="num"><%= tt('admin.reports.table.revenue', 'Pendapatan') %></th>
+              <th class="num">Nilai Lunas</th>
               <th><%= tt('admin.reports.table.pct', 'Persentase') %></th>
             </tr>
           </thead>
@@ -542,7 +681,7 @@
 
       <!-- Trend Chart -->
       <div class="card">
-        <div class="card-hd"><h6><i class="bi bi-activity"></i> Tren Pendapatan</h6></div>
+        <div class="card-hd"><h6><i class="bi bi-activity"></i> Tren Pendapatan Diterima</h6></div>
         <div class="card-bd">
           <div class="trend-shell">
             <div class="trend-summary">
@@ -562,7 +701,7 @@
               <canvas id="revenueChart" height="118"></canvas>
             </div>
             <div class="trend-foot">
-              <div class="trend-note">Grafik ringkas pergerakan omzet bulanan.</div>
+              <div class="trend-note">Pembayaran pelanggan dan pendapatan operasional lain menurut tanggal diterima.</div>
               <div class="trend-chip <%= pageTrendUp ? 'up' : 'down' %>">
                 <i class="bi <%= pageTrendUp ? 'bi-graph-up-arrow' : 'bi-graph-down-arrow' %>"></i>
                 <span><%= pageTrendUp ? 'Naik' : 'Turun' %> Rp <%= Math.abs(pageTrendDiff).toLocaleString('id-ID') %></span>
@@ -685,7 +824,7 @@ const labels = monthLabels;
 const values = Array(12).fill(0);
 revenueData.forEach(d=>{
   const monthIndex = Number(d?.month || 0) - 1;
-  if (monthIndex >= 0 && monthIndex < values.length) values[monthIndex] = Number(d?.revenue || 0);
+  if (monthIndex >= 0 && monthIndex < values.length) values[monthIndex] = Number(d?.operating_income_amount || 0);
 });
 const mutedColor = cssVars.getPropertyValue('--muted').trim() || '#7d8590';
 const primaryColor = cssVars.getPropertyValue('--primary').trim() || '#073dcc';
@@ -755,7 +894,7 @@ new Chart(document.getElementById('revenueChart'), {
   data: {
     labels,
     datasets: [{
-      label: "Tren Pendapatan",
+      label: "Pendapatan Diterima",
       data: values,
       backgroundColor: 'rgba(99,102,241,0.08)',
       borderColor: primaryColor,

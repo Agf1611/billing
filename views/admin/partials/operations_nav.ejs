@@ -1,0 +1,7 @@
+<nav class="op-nav" aria-label="Operasional pelanggan">
+  <a href="/admin/tickets" <%- operationPage === 'tickets' ? 'aria-current="page"' : '' %>><i class="bi bi-headset" aria-hidden="true"></i> Gangguan</a>
+  <% if (typeof session !== 'undefined' && session.isAdmin) { %>
+  <a href="/admin/technician-tasks" <%- operationPage === 'tasks' ? 'aria-current="page"' : '' %>><i class="bi bi-clipboard-check" aria-hidden="true"></i> Tugas teknisi</a>
+  <a href="/admin/customer-requests" <%- operationPage === 'requests' ? 'aria-current="page"' : '' %>><i class="bi bi-person-check" aria-hidden="true"></i> Persetujuan</a>
+  <% } %>
+</nav>

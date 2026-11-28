@@ -35,27 +35,51 @@
   }
   const requestedPrintStyle = typeof printStyle !== 'undefined' ? printStyle : 'a4';
   const activeStyle = String(requestedPrintStyle || 'a4').toLowerCase() === 'receipt' ? 'receipt' : 'a4';
-  const companyLogo = settings?.company_logo_url || '/img/mss-logo.png';
-  const companyName = company || settings?.company_header || 'PT Media Solusi Sukses';
-  const companyLegalName = settings?.company_legal_name || '';
-  const companyAddress = settings?.company_address || 'Alamat usaha belum diatur';
-  const companyPhone = (settings?.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0)
-    ? formatPhoneLocal(settings.whatsapp_admin_numbers[0])
-    : formatPhoneLocal(settings?.company_phone || '');
-  const companyEmail = settings?.company_email || '';
+  const documentBranding = (typeof branding !== 'undefined' && branding) ? branding : {
+    operator: {
+      brandName: settings?.company_header || 'SICKAS',
+      legalName: settings?.company_legal_name || '',
+      logoUrl: settings?.company_logo_url || '/img/sickas-logo.png',
+      address: settings?.company_address || '',
+      phone: settings?.company_phone || '',
+      email: settings?.company_email || ''
+    },
+    provider: {
+      enabled: [true, 1, '1', 'true', 'on'].includes(settings?.isp_brand_enabled) && Boolean(String(settings?.isp_legal_name || '').trim()),
+      brandName: settings?.isp_brand_name || settings?.isp_legal_name || '',
+      legalName: settings?.isp_legal_name || '',
+      logoUrl: settings?.isp_logo_url || '',
+      address: settings?.isp_address || '',
+      phone: settings?.isp_phone || '',
+      email: settings?.isp_email || '',
+      documentNote: settings?.isp_document_note || ''
+    }
+  };
+  const operatorBrand = documentBranding.operator || {
+    brandName: settings?.company_header || 'SICKAS',
+    legalName: settings?.company_legal_name || '',
+    logoUrl: settings?.company_logo_url || '/img/sickas-logo.png',
+    address: settings?.company_address || '',
+    phone: settings?.company_phone || '',
+    email: settings?.company_email || ''
+  };
+  const providerBrand = documentBranding.provider || {};
+  const documentIssuer = providerBrand.enabled ? providerBrand : operatorBrand;
+  const companyLogo = documentIssuer.logoUrl || '/img/sickas-logo.png';
+  const companyName = documentIssuer.brandName || documentIssuer.legalName || 'SICKAS';
+  const companyLegalName = documentIssuer.legalName || '';
+  const companyAddress = documentIssuer.address || 'Alamat usaha belum diatur';
+  const companyPhone = formatPhoneLocal(documentIssuer.phone || '');
+  const companyEmail = documentIssuer.email || '';
   const companyManager = settings?.company_manager || 'Admin Pusat';
   const signerTitle = settings?.invoice_signer_title || 'Finance';
   const signatureUrl = settings?.invoice_signature_url || '';
   const stampUrl = settings?.invoice_stamp_url || '';
-  const supportByEnabled = settings?.support_by_enabled === true || settings?.support_by_enabled === 'true' || settings?.support_by_enabled === 1 || settings?.support_by_enabled === '1';
-  const supportLogo = settings?.support_isp_logo_url || '';
-  const partnerBrandEnabled = settings?.partner_brand_enabled === true || settings?.partner_brand_enabled === 'true' || settings?.partner_brand_enabled === 1 || settings?.partner_brand_enabled === '1';
-  const partnerBrandName = String(settings?.partner_brand_name || '').trim();
-  const partnerLegalName = String(settings?.partner_legal_name || '').trim();
-  const partnerLogo = String(settings?.partner_logo_url || '').trim();
-  const showPartnerBrand = partnerBrandEnabled && (partnerBrandName || partnerLogo);
-  const partnerPrintLabel = partnerBrandName ? `Mitra Resmi MSS: ${partnerBrandName}` : 'Mitra Resmi MSS';
-  const partnerPrintCaption = partnerBrandName || 'Mitra Resmi';
+  const operatorName = String(operatorBrand.brandName || 'SICKAS').trim();
+  const operatorLegalName = String(operatorBrand.legalName || '').trim();
+  const operatorLogo = String(operatorBrand.logoUrl || '/img/sickas-logo.png').trim();
+  const showOperatorBrand = Boolean(providerBrand.enabled && operatorName);
+  const operatorPrintLabel = `Dikelola melalui layanan ${operatorName}`;
   const manualPaymentBank = settings?.manual_payment_bank || '-';
   const manualPaymentAccountNumber = settings?.manual_payment_account_number || '-';
   const manualPaymentAccountName = settings?.manual_payment_account_name || '-';
@@ -68,11 +92,12 @@
     : ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des'];
   const now = new Date();
   const invoiceDate = invoice?.created_at ? new Date(invoice.created_at) : now;
-  const paidDate = invoice?.paid_at ? new Date(invoice.paid_at) : null;
+  const paidDate = invoice?.paid_at ? parseBillingTimestamp(invoice.paid_at) : null;
   const dueDay = Math.min(Number(invoice?.due_day_snapshot || customer?.isolate_day || 28), new Date(Number(invoice?.period_year || now.getFullYear()), Number(invoice?.period_month || (now.getMonth() + 1)), 0).getDate());
   const dueDate = new Date(Number(invoice?.period_year || now.getFullYear()), Number(invoice?.period_month || (now.getMonth() + 1)) - 1, dueDay);
   const invoiceCode = `INV-${invoice.id}-${invoice.period_month}-${invoice.period_year}`;
   const printTarget = printBasePath || '';
+  const isCustomerPrint = /^\/customer\//i.test(String(printTarget || ''));
   function printStyleUrl(styleName) {
     const base = String(printTarget || '').trim();
     if (!base) return '#';
@@ -104,7 +129,7 @@
   const customerPhoneDisplay = formatPhoneLocal(customer?.phone || '');
   const customerAddress = String(customer?.address || customer?.install_address || '').trim() || '-';
   const invoicePeriodLabel = `${shortMns[Number(invoice.period_month) - 1] || invoice.period_month} ${invoice.period_year}`;
-  const receiptDateLabel = (paidDate || invoiceDate).toLocaleDateString('id-ID');
+  const receiptDateLabel = isPaid ? formatBillingDateTime(invoice.paid_at) : invoiceDate.toLocaleDateString('id-ID');
   const dueDateLabel = dueDate.toLocaleDateString('id-ID');
   const invoiceServiceLabel = `${packageName} - Periode ${invoicePeriodLabel}`;
   const invoiceAmount = Number(invoice?.amount || 0);
@@ -120,15 +145,15 @@
   const invoiceAmountWords = terbilang(invoiceAmount);
   const invoiceUniqueAmount = Number(invoice?.qris_amount_unique || 0) || 0;
   const invoiceUniqueCode = Number(invoice?.qris_unique_code || 0) || 0;
-  const supportBrandName = settings?.upstream_provider_name || companyLegalName || companyName;
-  const receiptSupportBrandName = String(settings?.upstream_provider_name || companyLegalName || companyName || '').trim();
-  const showSupportFooter = supportByEnabled && String(supportBrandName || '').trim().length > 0;
+  const providerDocumentNote = String(providerBrand.documentNote || '').trim();
+  const receiptSupportBrandName = showOperatorBrand ? operatorPrintLabel : '';
   const supportLines = [companyAddress, companyPhone !== '-' ? `Telp/WA: ${companyPhone}` : '', companyEmail ? `Email: ${companyEmail}` : ''].filter(Boolean);
 %>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><%= activeStyle === 'receipt' ? (isPaid ? 'Struk Pembayaran' : 'Struk Tagihan') : documentLabel %> #<%= invoice.id %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <style>
     :root{
       --ink:#0f172a;
@@ -153,23 +178,36 @@
       top:0;
       z-index:20;
       display:flex;
-      justify-content:flex-end;
-      gap:10px;
+      align-items:center;
+      gap:8px;
       margin:0 auto 14px;
       max-width:960px;
+      padding:8px;
+      border:1px solid var(--line);
+      border-radius:8px;
+      background:rgba(255,255,255,.94);
+      box-shadow:0 10px 28px rgba(15,23,42,.08);
+      backdrop-filter:blur(14px);
+      overflow-x:auto;
+      scrollbar-width:none;
     }
+    .top-actions::-webkit-scrollbar{ display:none; }
+    .top-actions .toolbar-spacer{ flex:1; }
     .top-actions a,
     .top-actions button{
       border:0;
-      border-radius:999px;
-      padding:12px 18px;
+      min-height:42px;
+      border-radius:8px;
+      padding:0 14px;
       font:600 13px/1 "Segoe UI", Arial, sans-serif;
       cursor:pointer;
       text-decoration:none;
       color:#fff;
       background:var(--accent);
       box-shadow:0 10px 24px rgba(37, 99, 235, 0.24);
+      white-space:nowrap;
     }
+    .top-actions :is(a,button) i{ margin-right:6px; }
     .top-actions a.alt,
     .top-actions button.alt{
       background:#fff;
@@ -874,22 +912,26 @@
 </head>
 <body>
   <div class="top-actions">
+    <% if (isCustomerPrint) { %>
+      <a class="alt" href="/customer/dashboard#billing"><i class="bi bi-arrow-left"></i>Tagihan</a>
+    <% } %>
+    <span class="toolbar-spacer"></span>
     <% if (printTarget) { %>
-      <a class="<%= activeStyle === 'a4' ? '' : 'alt' %>" href="<%= printStyleUrl('a4') %>">Mode A4</a>
-      <a class="<%= activeStyle === 'receipt' ? '' : 'alt' %>" href="<%= printStyleUrl('receipt') %>">Mode Struk</a>
+      <a class="<%= activeStyle === 'a4' ? '' : 'alt' %>" href="<%= printStyleUrl('a4') %>"><i class="bi bi-file-earmark-text"></i>A4</a>
+      <a class="<%= activeStyle === 'receipt' ? '' : 'alt' %>" href="<%= printStyleUrl('receipt') %>"><i class="bi bi-receipt"></i>Struk</a>
     <% } %>
     <% if (activeStyle === 'receipt') { %>
-      <button type="button" id="saveReceiptBtn">Simpan Gambar</button>
-      <button type="button" id="shareReceiptBtn">Bagikan Gambar</button>
+      <button type="button" id="saveReceiptBtn"><i class="bi bi-download"></i>Simpan</button>
+      <button type="button" id="shareReceiptBtn"><i class="bi bi-share"></i>Bagikan</button>
     <% } %>
-    <button type="button" class="alt" onclick="window.print()">Print</button>
+    <button type="button" class="alt" onclick="window.print()"><i class="bi bi-printer"></i>Print</button>
   </div>
 
   <% if (activeStyle === 'receipt') { %>
     <div class="receipt-page" id="receiptCapture">
       <img class="receipt-logo" src="<%= companyLogo %>" alt="Logo" onerror="this.style.display='none'">
       <div class="receipt-center">
-        <div class="receipt-title"><%= companyName %></div>
+        <div class="receipt-title"><%= companyLegalName || companyName %></div>
         <div class="receipt-sub">Telp/WA: <%= companyPhone %></div>
         <% if (companyAddress) { %>
           <div class="receipt-sub"><%= companyAddress %></div>
@@ -931,11 +973,7 @@
       <div class="receipt-section-title">Rincian</div>
       <div class="receipt-box">
         <div class="receipt-row"><span>Layanan</span><strong><%= packageName %></strong></div>
-        <div class="receipt-row"><span>Subtotal</span><strong>Rp <%= invoiceBaseAmount.toLocaleString('id-ID') %></strong></div>
-        <% if (packageIncludePpn) { %>
-          <div class="receipt-row"><span>PPN <%= packagePpnPercent.toLocaleString('id-ID') %>%</span><strong>Rp <%= invoicePpnAmount.toLocaleString('id-ID') %></strong></div>
-        <% } %>
-        <div class="receipt-row"><span>Biaya Lainnya</span><strong>Rp 0</strong></div>
+        <%- include('../partials/invoice_amount_detail', {breakdownInvoice:invoice,breakdownCustomer:customer,breakdownOpen:true}) %>
       </div>
 
       <div class="receipt-total"><%= isPaid ? 'TOTAL DIBAYAR' : 'TOTAL TAGIHAN' %>: Rp <%= invoiceAmount.toLocaleString('id-ID') %></div>
@@ -955,11 +993,8 @@
       <% } %>
 
       <div class="receipt-foot">Simpan struk ini sebagai bukti pembayaran.</div>
-      <% if (showPartnerBrand) { %>
-        <div class="receipt-support"><%= partnerPrintLabel %></div>
-      <% } %>
       <% if (receiptSupportBrandName) { %>
-        <div class="receipt-support">Support by <%= receiptSupportBrandName %></div>
+        <div class="receipt-support"><%= receiptSupportBrandName %></div>
       <% } %>
     </div>
   <% } else { %>
@@ -968,7 +1003,7 @@
         <div class="brand-stack">
           <div class="brand-box">
             <div class="brand-logo-card">
-              <img src="<%= companyLogo %>" alt="Logo <%= companyLegalName || companyName %>" onerror="this.onerror=null;this.src='/img/mss-logo.png'">
+              <img src="<%= companyLogo %>" alt="Logo <%= companyLegalName || companyName %>" onerror="this.onerror=null;this.src='/img/sickas-logo.png'">
             </div>
             <div class="brand-copy">
               <h1><%= companyLegalName || companyName %></h1>
@@ -980,20 +1015,20 @@
               <% }) %>
             </div>
           </div>
-          <% if (showPartnerBrand) { %>
+          <% if (showOperatorBrand) { %>
             <div class="partner-print-card">
               <div class="partner-print-logo">
-                <% if (partnerLogo) { %>
-                  <img src="<%= partnerLogo %>" alt="Logo <%= partnerBrandName || 'Mitra Resmi MSS' %>" onerror="this.style.display='none'">
+                <% if (operatorLogo) { %>
+                  <img src="<%= operatorLogo %>" alt="Logo <%= operatorName %>" onerror="this.style.display='none'">
                 <% } else { %>
-                  <strong style="font:900 18px/1 'Segoe UI',Arial,sans-serif;color:#073dcc;"><%= (partnerPrintCaption || 'MR').slice(0,2).toUpperCase() %></strong>
+                  <strong style="font:900 18px/1 'Segoe UI',Arial,sans-serif;color:#0b4bd4;"><%= operatorName.slice(0,2).toUpperCase() %></strong>
                 <% } %>
               </div>
               <div>
-                <div class="partner-print-kicker">Mitra Resmi MSS</div>
-                <strong class="partner-print-name"><%= partnerPrintCaption %></strong>
-                <% if (partnerLegalName) { %><small class="partner-print-legal"><%= partnerLegalName %></small><% } %>
-                <span class="partner-print-note">Terdaftar sebagai mitra layanan <%= companyLegalName || companyName %></span>
+                <div class="partner-print-kicker">Pengelola layanan</div>
+                <strong class="partner-print-name"><%= operatorName %></strong>
+                <% if (operatorLegalName) { %><small class="partner-print-legal"><%= operatorLegalName %></small><% } %>
+                <span class="partner-print-note">Sistem layanan pelanggan dan pembayaran</span>
               </div>
             </div>
           <% } %>
@@ -1010,7 +1045,7 @@
             </div>
             <div class="meta-item">
               <small><%= isPaid ? 'Tanggal Bayar' : 'Tanggal Tagih' %></small>
-              <strong><%= (paidDate || invoiceDate).toLocaleDateString('id-ID') %></strong>
+              <strong><%= receiptDateLabel %></strong>
             </div>
             <div class="meta-item">
               <small>Periode</small>
@@ -1091,7 +1126,8 @@
             </tbody>
           </table>
 
-          <div class="totals-card">
+          <%- include('../partials/invoice_amount_detail', {breakdownInvoice:invoice,breakdownCustomer:customer,breakdownOpen:true}) %>
+          <div class="totals-card" hidden>
             <div class="totals-row">
               <span>Subtotal</span>
               <strong>Rp <%= invoiceBaseAmount.toLocaleString('id-ID') %></strong>
@@ -1191,10 +1227,9 @@
 
       <div class="sheet-foot">
         <div class="sheet-foot-main"><%= footerDocText %></div>
-        <% if (showSupportFooter) { %>
+        <% if (providerDocumentNote) { %>
           <div class="support-footer">
-            <% if (supportLogo) { %><img src="<%= supportLogo %>" alt="Logo Support" onerror="this.style.display='none'"><% } %>
-            <span>Support by <%= supportBrandName %></span>
+            <span><%= providerDocumentNote %></span>
           </div>
         <% } %>
       </div>
@@ -1206,11 +1241,11 @@
       const activeStyle = <%- JSON.stringify(activeStyle) %>;
       const receiptData = {
         logo: <%- JSON.stringify(companyLogo) %>,
-        company: <%- JSON.stringify(companyName) %>,
+        company: <%- JSON.stringify(companyLegalName || companyName) %>,
         address: <%- JSON.stringify(companyAddress) %>,
         phone: <%- JSON.stringify(companyPhone) %>,
         support: <%- JSON.stringify(receiptSupportBrandName) %>,
-        partner: <%- JSON.stringify(showPartnerBrand ? partnerPrintLabel : '') %>,
+        partner: <%- JSON.stringify(showOperatorBrand ? operatorPrintLabel : '') %>,
         title: <%- JSON.stringify(isPaid ? 'STRUK PEMBAYARAN' : 'STRUK TAGIHAN') %>,
         invoice: <%- JSON.stringify(invoiceCode) %>,
         dateLabel: <%- JSON.stringify(isPaid ? 'Tanggal Bayar' : 'Tanggal Tagih') %>,
@@ -1222,6 +1257,8 @@
         customerAddress: <%- JSON.stringify(customerAddress) %>,
         packageName: <%- JSON.stringify(packageName) %>,
         period: <%- JSON.stringify(invoicePeriodLabel) %>,
+        amountRows: <%- JSON.stringify(invoiceBreakdown(invoice,customer).rows.filter(row=>!row.total).map(row=>[row.label,(row.amount<0?'− ':'')+'Rp '+Math.abs(row.amount).toLocaleString('id-ID')])) %>,
+        taxIncluded: <%- JSON.stringify(invoiceBreakdown(invoice,customer).tax ? ['Termasuk PPN', 'Rp '+invoiceBreakdown(invoice,customer).tax.toLocaleString('id-ID')] : null) %>,
         subtotal: <%- JSON.stringify('Rp ' + invoiceBaseAmount.toLocaleString('id-ID')) %>,
         ppn: <%- JSON.stringify(packageIncludePpn ? 'Rp ' + invoicePpnAmount.toLocaleString('id-ID') : '') %>,
         ppnLabel: <%- JSON.stringify(packageIncludePpn ? 'PPN ' + packagePpnPercent.toLocaleString('id-ID') + '%' : '') %>,
@@ -1345,11 +1382,8 @@
         if (receiptData.due) customerRows.push(['Jatuh Tempo', receiptData.due]);
         y = drawRows('DATA PELANGGAN', customerRows, y);
 
-        const detailRows = [
-          ['Subtotal', receiptData.subtotal],
-          ['Biaya Lainnya', 'Rp 0']
-        ];
-        if (receiptData.ppn) detailRows.splice(1, 0, [receiptData.ppnLabel, receiptData.ppn]);
+        const detailRows = receiptData.amountRows.slice();
+        if (receiptData.taxIncluded) detailRows.push(receiptData.taxIncluded);
         y = drawRows('RINCIAN', detailRows, y);
 
         ctx.strokeStyle = '#000000';

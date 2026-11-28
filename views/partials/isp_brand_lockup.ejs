@@ -1,0 +1,37 @@
+<%
+  const lockupBranding = (typeof branding !== 'undefined' && branding) ? branding : {};
+  const lockupProvider = lockupBranding.provider || {};
+  const lockupEnabled = Boolean(lockupProvider.enabled && (lockupProvider.displayName || lockupProvider.brandName));
+  const lockupVariant = typeof variant !== 'undefined' ? String(variant) : 'default';
+  const lockupLabel = typeof label !== 'undefined' && label
+    ? String(label)
+    : 'Penyelenggara layanan internet';
+%>
+<% if (lockupEnabled) { %>
+  <style>
+    .isp-brand-lockup{display:inline-flex;align-items:center;gap:9px;max-width:100%;margin-top:10px;padding:7px 10px;border:1px solid rgba(11,75,212,.18);border-radius:8px;background:rgba(255,255,255,.88);color:#13213a;box-shadow:none;text-align:left}
+    .isp-brand-lockup__logo{display:inline-flex;align-items:center;justify-content:center;width:42px;min-width:42px;height:28px;padding:3px;border:1px solid rgba(15,23,42,.09);border-radius:6px;background:#fff;overflow:hidden}
+    .isp-brand-lockup__logo img{display:block;width:100%;height:100%;object-fit:contain}
+    .isp-brand-lockup__copy{display:flex;min-width:0;flex-direction:column;line-height:1.18}
+    .isp-brand-lockup__copy small{display:block;margin:0;padding:0;border:0;background:none;color:#64748b;font-size:8px;font-weight:800;text-transform:uppercase;letter-spacing:0}
+    .isp-brand-lockup__copy strong{display:block;max-width:230px;margin:0;padding:0;overflow:hidden;border:0;background:none;color:#0b4bd4;font-size:11px;font-weight:800;letter-spacing:0;line-height:1.25;text-overflow:ellipsis;text-transform:none;white-space:nowrap}
+    .isp-brand-lockup__copy span{display:block;margin:0;padding:0;border:0;background:none;color:#64748b;font-size:9px;font-weight:700;letter-spacing:0;text-transform:none}
+    [data-theme="dark"] .isp-brand-lockup{border-color:rgba(111,152,255,.28);background:#15243b;color:#eef4ff}
+    [data-theme="dark"] .isp-brand-lockup__copy small,[data-theme="dark"] .isp-brand-lockup__copy span{color:#a6b4c9}
+    [data-theme="dark"] .isp-brand-lockup__copy strong{color:#8eb0ff}
+  </style>
+  <div class="isp-brand-lockup isp-brand-lockup--<%= lockupVariant %>" aria-label="<%= lockupLabel %> <%= lockupProvider.displayName %>">
+    <% if (lockupProvider.logoUrl) { %>
+      <span class="isp-brand-lockup__logo">
+        <img src="<%= lockupProvider.logoUrl %>" alt="Logo <%= lockupProvider.brandName || lockupProvider.displayName %>" onerror="this.parentElement.style.display='none'">
+      </span>
+    <% } %>
+    <span class="isp-brand-lockup__copy">
+      <small><%= lockupLabel %></small>
+      <strong><%= lockupProvider.displayName %></strong>
+      <% if (lockupProvider.brandName && lockupProvider.brandName !== lockupProvider.displayName) { %>
+        <span><%= lockupProvider.brandName %></span>
+      <% } %>
+    </span>
+  </div>
+<% } %>

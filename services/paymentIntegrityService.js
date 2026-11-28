@@ -102,11 +102,62 @@ function getEvent(eventId) {
   return db.prepare('SELECT * FROM payment_webhook_events WHERE id=?').get(Number(eventId || 0));
 }
 
+function hasGatewayAttemptClaim({ gateway = '', orderId = '', reference = '' } = {}) {
+  const provider = String(gateway || '').trim().toLowerCase();
+  const order = String(orderId || '').trim();
+  const ref = String(reference || '').trim();
+  if (!provider || (!order && !ref)) return false;
+  return Boolean(db.prepare(`
+    SELECT 1 FROM payment_attempts
+    WHERE lower(gateway)=? AND ((? <> '' AND order_id=?) OR (? <> '' AND reference=?))
+    LIMIT 1
+  `).get(provider, order, order, ref, ref));
+}
+
+function findLegacyGatewayInvoices({ gateway = '', orderId = '', reference = '' } = {}) {
+  const provider = String(gateway || '').trim().toLowerCase();
+  const order = String(orderId || '').trim();
+  const ref = String(reference || '').trim();
+  if (!provider || (!order && !ref)) return { invoices: [], ambiguous: false };
+  const invoices = db.prepare(`
+    SELECT * FROM invoices
+    WHERE lower(trim(payment_gateway))=?
+      AND ${order ? 'payment_order_id=?' : 'payment_reference=?'}
+    ORDER BY id ASC
+  `).all(provider, order || ref);
+  if (!invoices.length) return { invoices: [], ambiguous: false };
+  const customerId = Number(invoices[0].customer_id || 0);
+  const ambiguous = !customerId || invoices.some((invoice) => (
+    Number(invoice.customer_id || 0) !== customerId
+    || (order && ref && String(invoice.payment_reference || '').trim()
+      && String(invoice.payment_reference || '').trim() !== ref)
+  ));
+  return { invoices: ambiguous ? [] : invoices, ambiguous };
+}
+
+function validateLegacyBulkInvoices(storedInvoices = [], metadata = {}) {
+  const ids = [...new Set((Array.isArray(metadata.invoiceIds) ? metadata.invoiceIds : [])
+    .map((id) => Number(id || 0)).filter((id) => Number.isSafeInteger(id) && id > 0))].sort((a, b) => a - b);
+  const storedIds = storedInvoices.map((invoice) => Number(invoice.id || 0)).sort((a, b) => a - b);
+  const customerId = Number(metadata.customerId || 0);
+  const totalAmount = Number(metadata.totalAmount || 0);
+  if (ids.length < 2 || ids.length !== storedIds.length || !customerId
+    || !ids.every((id, index) => id === storedIds[index]) || !Number.isSafeInteger(totalAmount) || totalAmount <= 0) return false;
+  const placeholders = ids.map(() => '?').join(',');
+  const current = db.prepare(`SELECT id, customer_id, amount FROM invoices WHERE id IN (${placeholders})`).all(...ids);
+  return current.length === ids.length
+    && current.every((invoice) => Number(invoice.customer_id) === customerId)
+    && current.reduce((sum, invoice) => sum + Number(invoice.amount || 0), 0) === totalAmount;
+}
+
 module.exports = {
   hashPayload,
   buildGatewayEventKey,
   claimEvent,
   completeEvent,
   failEvent,
-  getEvent
+  getEvent,
+  hasGatewayAttemptClaim,
+  findLegacyGatewayInvoices,
+  validateLegacyBulkInvoices
 };

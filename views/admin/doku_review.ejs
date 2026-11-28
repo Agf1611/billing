@@ -1,0 +1,10 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pemeriksaan DOKU | SICKAS</title>
+<style>:root{color-scheme:light dark}body{font:15px/1.6 system-ui;margin:0}main{max-width:1050px;padding:24px;margin:auto}h1{font-size:24px}h2{font-size:18px;margin-top:32px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:12px;border-bottom:1px solid #8894a566}td{overflow-wrap:anywhere}a{color:#3976ff}</style></head>
+<body><main><a href="/admin/settings#settings-payment">Kembali ke Pengaturan Pembayaran</a><h1>Pemeriksaan DOKU</h1>
+<h2>Pembayaran Perlu Pemeriksaan</h2>
+<% if (!exceptions.length) { %><p>Tidak ada pembayaran yang perlu diperiksa.</p><% } %>
+<% for (const item of exceptions) { %><section><h3>#<%= item.attempt_id %> &middot; <%= item.customer_name %> &middot; Rp <%= Number(item.amount).toLocaleString('id-ID') %></h3><p><%= item.reason %></p><p><%= item.order_id %> &middot; <%= item.created_at %></p></section><% } %>
+<h2>Antrean Callback</h2><% if (!jobs.length) { %><p>Seluruh callback sudah diproses.</p><% } else { %>
+<div class="scroll"><table><thead><tr><th>Transaksi</th><th>Status</th><th>Percobaan</th><th>Jadwal berikutnya</th><th>Catatan</th></tr></thead><tbody>
+<% for (const job of jobs) { %><tr><td>#<%= job.attempt_id %></td><td><%= job.status %></td><td><%= job.attempts %></td><td><%= job.run_at %></td><td><%= job.last_error %></td></tr><% } %>
+</tbody></table></div><% } %></main></body></html>

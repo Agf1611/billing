@@ -1,0 +1,18 @@
+<link rel="stylesheet" href="/css/operational-ai-actions.css">
+<script src="/js/operational-ai-actions.js?v=20261104-2" defer></script>
+<section id="aia-root" class="aia-panel" data-role="<%= aiActionRole %>" hidden>
+  <details><summary>Tindak lanjut</summary>
+    <p class="aia-muted">Periksa draf sebelum menyimpan. Belum ada tindakan sampai Anda konfirmasi.</p>
+    <form id="aia-form" data-tech-no-loading>
+      <label for="aia-kind">Tindakan</label><select id="aia-kind"><% if(aiActionRole==='admin'){ %><option value="create_ticket">Buat tiket</option><option value="create_task">Tugaskan teknisi</option><% } %><option value="task_note">Catatan internal tugas</option><option value="reboot">Reboot modem</option></select>
+      <% if(aiActionRole==='admin'){ %><div id="aia-technician-row" hidden><label for="aia-technician">Teknisi</label><select id="aia-technician"><option value="">Pilih teknisi</option></select></div><% } %>
+      <div id="aia-task-row" hidden><label for="aia-task">Tugas aktif</label><select id="aia-task"></select></div>
+      <div id="aia-subject-row"><label for="aia-subject">Judul pekerjaan</label><input id="aia-subject" maxlength="180"></div>
+      <label for="aia-message">Detail / catatan</label><textarea id="aia-message" maxlength="2000" rows="3" required placeholder="Isi fakta dan langkah berikutnya…"></textarea>
+      <div class="aia-buttons"><button id="aia-copy" type="button">Gunakan saran Gemini</button><button id="aia-preview" type="submit">Tinjau draf</button><% if(aiActionRole==='admin'){ %><button id="aia-recover" type="button">Periksa reboot tertunda</button><% } %></div>
+    </form>
+    <div id="aia-card" hidden><strong id="aia-target"></strong><p id="aia-impact"></p><div id="aia-content"></div><p id="aia-expiry" class="aia-muted"></p><div class="aia-buttons"><button id="aia-confirm" type="button">Konfirmasi & simpan</button><button id="aia-cancel" type="button">Batalkan draf</button><button id="aia-status" type="button">Periksa status</button><button id="aia-new" type="button" hidden>Draf baru</button></div><p id="aia-result"></p></div>
+    <% if(aiActionRole==='admin'){ %><form id="aia-close-form" hidden data-tech-no-loading><label for="aia-close-reason">Alasan menutup pemantauan</label><input id="aia-close-reason" minlength="10" maxlength="500" required placeholder="Contoh: sudah diperiksa langsung oleh teknisi"><p class="aia-muted">Hasil tetap belum terverifikasi. ACS harus dapat dibaca dan tidak memiliki reboot tertunda.</p><div class="aia-buttons"><button type="submit">Tinjau penutupan</button></div></form><% } %>
+    <p id="aia-progress" role="status" aria-live="polite"></p>
+  </details>
+</section>

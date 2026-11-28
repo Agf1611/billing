@@ -1,5 +1,6 @@
 const db = require('../config/database');
 const { logger } = require('../config/logger');
+const customerMessageSvc = require('./customerMessageService');
 
 let workerTimer = null;
 let workerRunning = false;
@@ -21,7 +22,17 @@ function parsePayload(value) {
   }
 }
 
-function enqueueJob({ channel, jobType, recipient = '', payload = {}, dedupeKey = null, priority = 5, maxAttempts = 5 } = {}) {
+function enqueueJob({
+  channel,
+  jobType,
+  recipient = '',
+  payload = {},
+  dedupeKey = null,
+  priority = 5,
+  maxAttempts = 5,
+  messageLogId = null,
+  recipientCount = 1
+} = {}) {
   const normalizedChannel = String(channel || '').trim().toLowerCase();
   const normalizedType = String(jobType || '').trim().toLowerCase();
   if (!['whatsapp', 'push'].includes(normalizedChannel)) throw new Error('Channel notifikasi tidak valid');
@@ -29,10 +40,13 @@ function enqueueJob({ channel, jobType, recipient = '', payload = {}, dedupeKey 
   const safePriority = Math.max(1, Math.min(10, Number(priority || 5) || 5));
   const safeMaxAttempts = Math.max(1, Math.min(10, Number(maxAttempts || 5) || 5));
   const normalizedDedupe = String(dedupeKey || '').trim().slice(0, 240) || null;
+  const safeMessageLogId = Number(messageLogId || payload?.messageLogId || payload?.options?.data?.messageLogId || 0) || null;
+  const safeRecipientCount = Math.max(1, Number(recipientCount || 1) || 1);
   const result = db.prepare(`
     INSERT OR IGNORE INTO notification_jobs (
-      channel, job_type, recipient, payload_json, dedupe_key, priority, max_attempts
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      channel, job_type, recipient, payload_json, dedupe_key, priority, max_attempts,
+      message_log_id, recipient_count
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     normalizedChannel,
     normalizedType,
@@ -40,10 +54,14 @@ function enqueueJob({ channel, jobType, recipient = '', payload = {}, dedupeKey 
     serializePayload(payload),
     normalizedDedupe,
     safePriority,
-    safeMaxAttempts
+    safeMaxAttempts,
+    safeMessageLogId,
+    safeRecipientCount
   );
   if (result.changes === 1) {
-    return db.prepare('SELECT * FROM notification_jobs WHERE id=?').get(result.lastInsertRowid);
+    const row = db.prepare('SELECT * FROM notification_jobs WHERE id=?').get(result.lastInsertRowid);
+    if (safeMessageLogId) customerMessageSvc.recordChannel(safeMessageLogId, normalizedChannel, 'queued', safeRecipientCount);
+    return row;
   }
   return normalizedDedupe
     ? db.prepare('SELECT * FROM notification_jobs WHERE dedupe_key=?').get(normalizedDedupe)
@@ -55,7 +73,8 @@ function enqueueWhatsappText(phone, text, options = {}) {
     channel: 'whatsapp',
     jobType: 'text',
     recipient: String(phone || ''),
-    payload: { phone: String(phone || ''), text: String(text || '') },
+    payload: { phone: String(phone || ''), text: String(text || ''), messageLogId: options.messageLogId || null },
+    recipientCount: 1,
     ...options
   });
 }
@@ -71,14 +90,19 @@ function enqueueWhatsappTemplate(phone, message, templateKey = '', templateOptio
       templateKey: String(templateKey || ''),
       options: {
         baseUrl: String(templateOptions?.baseUrl || ''),
-        imageUrl: String(templateOptions?.imageUrl || '')
-      }
+        imageUrl: String(templateOptions?.imageUrl || ''),
+        reminderGuard: templateOptions?.reminderGuard || null
+      },
+      messageLogId: options.messageLogId || null
     },
+    recipientCount: 1,
     ...options
   });
 }
 
 function enqueuePushExternalIds(externalIds = [], pushOptions = {}, options = {}) {
+  const pushService = require('./pushNotificationService');
+  if (!pushService.isPushAvailable(pushOptions.settings)) return null;
   const ids = [...new Set((Array.isArray(externalIds) ? externalIds : [externalIds])
     .map((value) => String(value || '').trim())
     .filter(Boolean))];
@@ -104,6 +128,8 @@ function enqueuePushExternalIds(externalIds = [], pushOptions = {}, options = {}
         )
       }
     },
+    messageLogId: options.messageLogId || pushOptions?.data?.messageLogId || null,
+    recipientCount: ids.length,
     ...options
   });
 }
@@ -143,6 +169,16 @@ function claimJobs(limit = 5) {
 
 async function executeJob(job) {
   const payload = parsePayload(job.payload_json);
+  if (job.message_log_id) {
+    const announcement=db.prepare('SELECT status,expires_at FROM customer_announcements WHERE message_log_id=?').get(job.message_log_id);
+    if (announcement && (announcement.status!=='published' || announcement.expires_at<=new Date().toISOString().slice(0,19).replace('T',' '))) {
+      return {discarded:true,reason:'Pengumuman ditarik atau masa tayang berakhir'};
+    }
+  }
+  if (job.channel === 'whatsapp' && job.job_type === 'app_invitation') {
+    return require('./customerAppInvitationService').getService().deliver(payload.invitationId,
+      (phone, message) => require('./whatsappGatewayService').sendText(phone, message));
+  }
   if (job.channel === 'whatsapp' && job.job_type === 'text') {
     const gateway = require('./whatsappGatewayService');
     const ok = await gateway.sendText(payload.phone || job.recipient, payload.text || '');
@@ -150,6 +186,11 @@ async function executeJob(job) {
     return;
   }
   if (job.channel === 'whatsapp' && job.job_type === 'template') {
+    const guard = payload.options?.reminderGuard;
+    if (guard && ['billing', 'due_reminder'].includes(payload.templateKey)) {
+      const reason = require('./billingReminderEligibilityService').getSkipReason(guard.customerId, guard.invoiceIds);
+      if (reason) return { discarded: true, reason };
+    }
     const templateMedia = require('./whatsappTemplateMediaService');
     const ok = await templateMedia.sendTemplateMessage(
       payload.phone || job.recipient,
@@ -166,24 +207,46 @@ async function executeJob(job) {
     if (String(payload.options?.audience || '').toLowerCase() === 'admin') {
       push.logAdminNotification(payload.options || {}, result || {});
     }
-    if (!result?.success) throw new Error(result?.reason || result?.error || 'Push gagal dikirim');
+    if (!result?.success && result?.skipped) {
+      return { discarded: true, reason: result?.reason || 'push-skipped' };
+    }
+    if (!result?.success) {
+      const error = new Error(result?.reason || result?.error || 'Push gagal dikirim');
+      error.code = result?.reason || 'PUSH_FAILED';
+      error.retryable = result?.retryable !== false;
+      throw error;
+    }
     return;
   }
   throw new Error(`Handler job tidak tersedia: ${job.channel}/${job.job_type}`);
 }
 
-function markJobSent(jobId) {
+function markJobDiscarded(job, reason = 'Pengiriman dilewati') {
+  const jobId = Number(job?.id || job || 0);
+  db.prepare(`
+    UPDATE notification_jobs
+    SET status='discarded', completed_at=CURRENT_TIMESTAMP, locked_at=NULL,
+        last_error=?, updated_at=CURRENT_TIMESTAMP
+    WHERE id=?
+  `).run(String(reason || 'Pengiriman dilewati').slice(0, 1000), jobId);
+}
+
+function markJobSent(job) {
+  const jobId = Number(job?.id || job || 0);
   db.prepare(`
     UPDATE notification_jobs
     SET status='sent', completed_at=CURRENT_TIMESTAMP, locked_at=NULL, last_error='', updated_at=CURRENT_TIMESTAMP
     WHERE id=?
   `).run(jobId);
+  if (job?.message_log_id) {
+    customerMessageSvc.recordChannel(job.message_log_id, job.channel, 'sent', Number(job.recipient_count || 1));
+  }
 }
 
 function markJobFailed(job, error) {
   const attempts = Number(job.attempts || 0);
   const maxAttempts = Number(job.max_attempts || 5);
-  const terminal = attempts >= maxAttempts;
+  const terminal = error?.retryable === false || attempts >= maxAttempts;
   const retrySeconds = Math.min(3600, 30 * Math.pow(2, Math.max(0, attempts - 1)));
   db.prepare(`
     UPDATE notification_jobs
@@ -198,6 +261,9 @@ function markJobFailed(job, error) {
     `+${retrySeconds} seconds`,
     job.id
   );
+  if (terminal && job.message_log_id) {
+    customerMessageSvc.recordChannel(job.message_log_id, job.channel, 'failed', Number(job.recipient_count || 1));
+  }
 }
 
 function sleep(ms) {
@@ -215,9 +281,16 @@ async function processPendingJobs({ limit = 5, delayMs = 1200 } = {}) {
     for (let index = 0; index < jobs.length; index += 1) {
       const job = jobs[index];
       try {
-        await executeJob(job);
-        markJobSent(job.id);
-        sent += 1;
+        const result = await executeJob(job);
+        if (result?.deferredUntil) {
+          db.prepare("UPDATE notification_jobs SET status='pending',attempts=MAX(0,attempts-1),locked_at=NULL,run_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+            .run(result.deferredUntil, job.id);
+        } else if (result?.discarded) {
+          markJobDiscarded(job, result.reason);
+        } else {
+          markJobSent(job);
+          sent += 1;
+        }
       } catch (error) {
         markJobFailed(job, error);
         failed += 1;
@@ -260,12 +333,27 @@ function getQueueStats() {
 function retryJob(jobId) {
   const id = Number(jobId || 0);
   if (!Number.isFinite(id) || id <= 0) throw new Error('ID job tidak valid');
-  return db.prepare(`
+  const job = db.prepare('SELECT * FROM notification_jobs WHERE id=?').get(id);
+  const result = db.prepare(`
     UPDATE notification_jobs
     SET status='pending', attempts=0, run_at=CURRENT_TIMESTAMP, locked_at=NULL,
         completed_at=NULL, last_error='', updated_at=CURRENT_TIMESTAMP
     WHERE id=? AND status='failed'
   `).run(id);
+  if (result.changes && job?.message_log_id) {
+    customerMessageSvc.recordChannel(job.message_log_id, job.channel, 'failed', -Number(job.recipient_count || 1));
+  }
+  return result;
+}
+
+function dismissFailedJobs() {
+  return db.prepare(`
+    UPDATE notification_jobs
+    SET status='discarded', locked_at=NULL,
+        completed_at=COALESCE(completed_at, CURRENT_TIMESTAMP),
+        updated_at=CURRENT_TIMESTAMP
+    WHERE status='failed'
+  `).run();
 }
 
 module.exports = {
@@ -278,5 +366,6 @@ module.exports = {
   startWorker,
   stopWorker,
   getQueueStats,
-  retryJob
+  retryJob,
+  dismissFailedJobs
 };

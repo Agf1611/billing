@@ -1,0 +1,25 @@
+.wifi-connection-gate{padding:40px 22px;text-align:center;border:1px solid #e4eaf4;border-radius:16px;background:#f7f9fd;color:#17345a;margin:12px 0}
+.wifi-connection-gate[hidden],#wifiConnectedControls[hidden]{display:none!important}
+.wifi-connection-visual{width:72px;height:72px;display:grid;place-items:center;margin:0 auto 18px;background:#eaf0ff;border-radius:22px;position:relative;font-size:30px;color:#164dce}
+.wifi-connection-gate[data-state="loading"] .wifi-connection-visual:after{content:"";position:absolute;inset:-7px;border:2px solid #dce6fc;border-top-color:#164dce;border-radius:27px;animation:wifi-connect-spin 1.2s linear infinite}
+.wifi-connection-gate strong{display:block;font-size:16px;margin-bottom:8px}.wifi-connection-gate p{font-size:12px;line-height:1.7;color:#64748b;max-width:360px;margin:0 auto 20px}.wifi-connection-gate button,.wifi-connection-gate a{font-family:inherit;font-size:12px;font-weight:600;min-height:40px;padding:10px 16px;border-radius:9px;border:1px solid #ccd9f0;background:white;color:#164dce;margin:3px;display:inline-flex;align-items:center;text-decoration:none}.wifi-connection-gate button{background:#164dce;color:white;border-color:#164dce}.wifi-connection-gate button[hidden]{display:none}#wifiConnectedControls{border:0;min-width:0;padding:0;margin:0}@keyframes wifi-connect-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.wifi-connection-visual:after{animation:none!important}}
+
+/* Match the WiFi editor while keeping the connection and tab states intact. */
+#customerRouterScreen .router-status-hero{border-radius:20px;border:1px solid var(--app-line,#dfe7f2);box-shadow:none;background:linear-gradient(115deg,#eef5ff,#fbfcff)}
+#customerRouterScreen .router-status-copy h2{font-size:19px;line-height:1.4;letter-spacing:-.4px}
+#customerRouterScreen .router-status-copy p,#customerRouterScreen .router-status-copy small{font-size:11px;line-height:1.6}
+#customerRouterScreen .router-section-tabs{padding:5px;border-radius:14px;background:var(--app-surface-strong,#fff);border:1px solid var(--app-line,#dfe7f2);gap:4px;box-shadow:none}
+#customerRouterScreen .router-section-tabs button{min-height:46px;border-radius:10px;font-size:11px;font-weight:650;gap:7px}
+#customerRouterScreen .router-panel-heading{margin-bottom:16px}
+#customerRouterScreen .router-panel-heading h3{font-size:17px;letter-spacing:-.3px}
+#customerRouterScreen .router-panel-heading .router-eyebrow{font-size:10px;letter-spacing:.6px}
+#customerRouterScreen .router-summary-grid{gap:10px}
+#customerRouterScreen .router-summary-item{border-radius:14px;box-shadow:none}
+#customerRouterScreen .router-summary-item strong{font-size:12px;overflow-wrap:anywhere}
+#customerRouterScreen .router-icon-button{min-width:44px;min-height:44px;border-radius:13px}
+.wifi-connection-gate{border-radius:20px;padding:32px 20px;background:linear-gradient(135deg,#eff5ff,#fff);box-shadow:none}
+.wifi-connection-visual{width:58px;height:58px;border-radius:19px;font-size:26px}
+.wifi-connection-gate button,.wifi-connection-gate a{min-height:44px;border-radius:11px}
+html[data-theme=dark] #customerRouterScreen .router-status-hero{background:linear-gradient(115deg,#193251,#122238);border-color:#2a4160}
+html[data-theme=dark] .wifi-connection-gate{background:#12243c;color:#e7efff;border-color:#2a4160}
+html[data-theme=dark] .wifi-connection-gate p{color:#afc1da}

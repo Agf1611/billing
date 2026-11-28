@@ -2,11 +2,42 @@
  * Service: Logika Billing & Tagihan
  */
 const db = require('../config/database');
+const registrationSafety = require('./customerRegistrationSafetyService');
 const { logger } = require('../config/logger');
 const auditTrail = require('./auditTrailService');
 const bookkeepingSvc = require('./bookkeepingService');
+const financialAccountSvc = require('./financialAccountService');
 const { getSettingsWithCache } = require('../config/settingsManager');
-const { resolveQrisUniqueCodeRange, hasStaticQrisEnabled } = require('./qrisService');
+const { hasStaticQrisEnabled } = require('./qrisService');
+const { stringifyBrandingSnapshot } = require('./brandingService');
+const paymentAmountSvc = require('./paymentAmountService');
+const salesIncentiveSvc = require('./salesIncentiveService');
+
+function enqueuePaymentServiceWorkflow(invoiceId, options = {}) {
+  try {
+    return require('./serviceOrchestratorService').enqueuePaymentActivation(invoiceId, options);
+  } catch (error) {
+    // Pembayaran sudah commit. Gangguan modul lanjutan tidak boleh membuat kanal
+    // pembayaran menganggap transaksi gagal dan mengirim callback berulang.
+    logger.error(`[Billing] Workflow pascapembayaran invoice ${invoiceId} gagal dibuat: ${error.message}`);
+    try {
+      require('./serviceOrchestratorService').openException({
+        dedupeKey: `payment-workflow-enqueue:${invoiceId}`,
+        sourceType: 'billing',
+        sourceId: String(invoiceId),
+        severity: 'critical',
+        title: 'Pembayaran lunas belum masuk antrean layanan',
+        message: `Invoice #${invoiceId} sudah tercatat lunas, tetapi workflow pascapembayaran gagal dibuat: ${error.message}`,
+        actionUrl: '/admin/service-operations'
+      });
+    } catch (_) {}
+    return null;
+  }
+}
+
+function currentBrandingSnapshot() {
+  return stringifyBrandingSnapshot(getSettingsWithCache());
+}
 
 function daysInMonth(year, month1to12) {
   return new Date(year, month1to12, 0).getDate();
@@ -24,7 +55,7 @@ function parseInstallYMD(installDate) {
 }
 
 function isCustomerInstalledInPeriod(customer, periodMonth, periodYear) {
-  const installed = parseInstallYMD(String(customer?.install_date || ''));
+  const installed = parseInstallYMD(String((customer?.registration_key ? customer.billing_started_at : customer?.install_date) || ''));
   if (!installed) return false;
   return installed.y === Number(periodYear) && installed.m === Number(periodMonth);
 }
@@ -53,6 +84,11 @@ function resolveInvoiceDueDay(customer, periodMonth, periodYear) {
 
 function getInvoiceDueDate(invoice, fallbackDay = 10) {
   if (!invoice) return null;
+  const explicitDueDate = String(invoice.due_date || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(explicitDueDate)) {
+    const parsed = new Date(`${explicitDueDate}T23:59:59.999`);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
   const periodMonth = Number(invoice.period_month || 0);
   const periodYear = Number(invoice.period_year || 0);
   if (!periodMonth || !periodYear) return null;
@@ -72,55 +108,6 @@ function isInvoiceLateForCustomer(invoice, customer, paymentDate = new Date()) {
 
 function isRecoveryBillingStatus(status) {
   return ['suspended', 'inactive', 'isolir', 'isolated', 'nonaktif', 'nonactive'].includes(String(status || '').trim().toLowerCase());
-}
-
-function getPaymentDayInJakarta(paymentDate = new Date()) {
-  const date = paymentDate instanceof Date && !Number.isNaN(paymentDate.getTime()) ? paymentDate : new Date();
-  const day = Number(new Intl.DateTimeFormat('id-ID', {
-    timeZone: 'Asia/Jakarta',
-    day: 'numeric'
-  }).format(date));
-  return Number.isFinite(day) && day >= 1 && day <= 31 ? day : date.getDate();
-}
-
-function syncUnpaidInvoiceDueDaySnapshots(customerId, dueDay) {
-  const cid = Number(customerId || 0);
-  if (!Number.isFinite(cid) || cid <= 0) return 0;
-  const normalizedDueDay = normalizeBillingAnchorDay(dueDay, 10);
-  const invoices = db.prepare(`
-    SELECT id, period_month, period_year
-    FROM invoices
-    WHERE customer_id = ? AND status = 'unpaid'
-  `).all(cid);
-  if (!invoices.length) return 0;
-
-  const update = db.prepare('UPDATE invoices SET due_day_snapshot = ? WHERE id = ?');
-  let changed = 0;
-  for (const invoice of invoices) {
-    changed += update.run(
-      getEffectiveBillingDay(normalizedDueDay, invoice.period_month, invoice.period_year),
-      invoice.id
-    ).changes || 0;
-  }
-  return changed;
-}
-
-function shiftCustomerBillingAnchorToPaymentDay(customerId, paymentDate = new Date()) {
-  const cid = Number(customerId || 0);
-  if (!Number.isFinite(cid) || cid <= 0) return { shifted: false };
-
-  const customer = db.prepare('SELECT id, isolate_day FROM customers WHERE id=?').get(cid);
-  if (!customer) return { shifted: false };
-
-  const previousDay = normalizeBillingAnchorDay(customer.isolate_day, 10);
-  const paymentDay = normalizeBillingAnchorDay(getPaymentDayInJakarta(paymentDate), previousDay);
-  if (paymentDay === previousDay) {
-    return { shifted: false, previousDay, newDay: paymentDay };
-  }
-
-  db.prepare('UPDATE customers SET isolate_day=? WHERE id=?').run(paymentDay, cid);
-  const invoiceDueDatesUpdated = syncUnpaidInvoiceDueDaySnapshots(cid, paymentDay);
-  return { shifted: true, previousDay, newDay: paymentDay, invoiceDueDatesUpdated };
 }
 
 function invoicePeriodKey(year, month) {
@@ -146,6 +133,15 @@ function getPrepaidCoverage(customerId, asOfDate = new Date()) {
   if (!Number.isFinite(cid) || cid <= 0) {
     return { covered: false, customerId: 0, coverageInvoice: null };
   }
+  const customer = db.prepare("SELECT billing_type, customer_type FROM customers WHERE id=?").get(cid);
+  if (!customer || String(customer.customer_type || 'existing') === 'survey' || !['prepaid','package'].includes(String(customer.billing_type || 'prepaid'))) {
+    return { covered: false, customerId: cid, coverageInvoice: null, notPrepaid: true };
+  }
+  if (customer.billing_type === 'package') {
+    const c=db.prepare('SELECT * FROM customers WHERE id=?').get(cid);
+    const s=require('./prepaidPackageService').state(c,asOfDate);
+    return {covered:s.active,customerId:cid,packageState:s,notPrepaid:true};
+  }
   const period = getJakartaBillingPeriod(asOfDate);
   const coverageInvoice = db.prepare(`
     SELECT id, customer_id, period_month, period_year, status, paid_at
@@ -165,20 +161,16 @@ function getPrepaidCoverage(customerId, asOfDate = new Date()) {
   };
 }
 
-function shiftCustomerBillingAnchorAfterLatePayment(customerId, invoiceLike, paymentDate = new Date()) {
-  const cid = Number(customerId || 0);
-  if (!Number.isFinite(cid) || cid <= 0) return { shifted: false };
-
-  const customer = db.prepare('SELECT id, isolate_day FROM customers WHERE id=?').get(cid);
-  if (!customer) return { shifted: false };
-  if (!isInvoiceLateForCustomer(invoiceLike, customer, paymentDate)) {
-    return {
-      shifted: false,
-      previousDay: normalizeBillingAnchorDay(customer.isolate_day, 10)
-    };
+function getPaymentCoverage(customerId, asOfDate = new Date()) {
+  const customer = db.prepare('SELECT id, billing_type, customer_type, status, isolate_day FROM customers WHERE id=?').get(Number(customerId) || 0);
+  if (!customer || customer.billing_type !== 'postpaid') return getPrepaidCoverage(customerId, asOfDate);
+  if (customer.customer_type === 'survey' || customer.status === 'inactive') {
+    return { covered: false, customerId: customer.id, notPrepaid: true };
   }
-
-  return shiftCustomerBillingAnchorToPaymentDay(cid, paymentDate);
+  const invoices = db.prepare("SELECT * FROM invoices WHERE customer_id=? AND lower(trim(status))='unpaid'").all(customer.id);
+  const hasOverdue = invoices.some(invoice => isInvoiceLateForCustomer(invoice, customer, asOfDate));
+  const hasPayment = Boolean(db.prepare("SELECT id FROM invoices WHERE customer_id=? AND lower(trim(status))='paid' LIMIT 1").get(customer.id));
+  return { covered: hasPayment && !hasOverdue, customerId: customer.id, notPrepaid: true };
 }
 
 function countInvoicesForCustomer(customerId) {
@@ -186,7 +178,7 @@ function countInvoicesForCustomer(customerId) {
   return r ? Number(r.c) || 0 : 0;
 }
 
-function assignUniqueQrisForInvoice(invoiceId, { force = false } = {}) {
+function assignUniqueQrisForInvoice(invoiceId, { force = false, excludeCode = 0 } = {}) {
   const invId = Number(invoiceId || 0);
   if (!Number.isFinite(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
 
@@ -200,50 +192,32 @@ function assignUniqueQrisForInvoice(invoiceId, { force = false } = {}) {
     throw new Error('Hanya tagihan belum bayar yang bisa dibuat kode pembayaran otomatis.');
   }
 
-  if (!force && Number(current.qris_amount_unique || 0) > 0 && Number(current.qris_unique_code || 0) > 0) {
-    return getInvoiceById(invId);
-  }
-
   const baseAmount = Number(current.amount || 0);
   if (!Number.isFinite(baseAmount) || baseAmount <= 0) throw new Error('Nominal tagihan tidak valid');
 
-  const currentSettings = getSettingsWithCache();
-  const codeRange = resolveQrisUniqueCodeRange(currentSettings);
-  const minCode = Math.max(1, Number(codeRange.min || 1) || 1);
-  const maxCode = Math.max(minCode, Number(codeRange.max || minCode) || minCode);
-  const exists = db.prepare('SELECT id FROM invoices WHERE status = ? AND qris_amount_unique = ? AND id != ? LIMIT 1');
+  const ownerKey = paymentAmountSvc.invoiceOwnerKey(current.customer_id, [invId]);
+  const currentExactAmount = Number(current.qris_amount_unique || 0);
+  const currentUniqueCode = Number(current.qris_unique_code || 0);
+  if (!force && currentExactAmount > 0 && currentUniqueCode > 0 && paymentAmountSvc.isAmountAvailable(currentExactAmount, {
+    ownerKey,
+    excludeInvoiceId: invId
+  })) {
+    return getInvoiceById(invId);
+  }
+
+  const previousCode = Math.max(0, Number(excludeCode || 0) || 0);
   const update = db.prepare(`
     UPDATE invoices
     SET qris_unique_code = ?, qris_amount_unique = ?, qris_assigned_at = CURRENT_TIMESTAMP
     WHERE id = ?
   `);
 
-  let chosenCode = 0;
-  let chosenAmount = 0;
-
-  for (let i = 0; i < 50; i += 1) {
-    const code = minCode + Math.floor(Math.random() * ((maxCode - minCode) + 1));
-    const amount = baseAmount + code;
-    if (!exists.get('unpaid', amount, invId)) {
-      chosenCode = code;
-      chosenAmount = amount;
-      break;
-    }
-  }
-
-  if (!chosenAmount) {
-    for (let code = minCode; code <= maxCode; code += 1) {
-      const amount = baseAmount + code;
-      if (!exists.get('unpaid', amount, invId)) {
-        chosenCode = code;
-        chosenAmount = amount;
-        break;
-      }
-    }
-  }
-
-  if (!chosenAmount) throw new Error('Gagal membuat nominal pembayaran otomatis untuk tagihan ini.');
-  update.run(chosenCode, chosenAmount, invId);
+  const unique = paymentAmountSvc.allocateUniqueAmount(baseAmount, getSettingsWithCache(), {
+    ownerKey,
+    excludeInvoiceId: invId,
+    excludeCode: previousCode || currentUniqueCode
+  });
+  update.run(unique.uniqueCode, unique.exactAmount, invId);
   return getInvoiceById(invId);
 }
 
@@ -310,7 +284,7 @@ function computeInvoiceAmountAndMeta(customer, pkg, periodMonth, periodYear) {
   let dim = null;
 
   if (prorateEnabled && isFirstEverInvoice && customer.install_date) {
-    const inst = parseInstallYMD(String(customer.install_date));
+    const inst = parseInstallYMD(String((customer.registration_key ? customer.billing_started_at : customer.install_date) || customer.install_date));
     if (inst && inst.y === periodYear && inst.m === periodMonth) {
       dim = daysInMonth(periodYear, periodMonth);
       billableDays = Math.min(dim, Math.max(1, dim - inst.d + 1));
@@ -349,21 +323,23 @@ function resolveCustomerDiscount(customer = {}, baseAmount = 0) {
 }
 
 function generateMonthlyInvoices(month, year) {
-  const customers = db.prepare("SELECT * FROM customers WHERE status = 'active' AND package_id IS NOT NULL").all();
+  const customers = db.prepare("SELECT * FROM customers WHERE status = 'active' AND package_id IS NOT NULL AND COALESCE(customer_type,'existing') != 'survey' AND COALESCE(billing_type,'prepaid') = 'prepaid'").all();
   const existing  = db.prepare('SELECT customer_id FROM invoices WHERE period_month=? AND period_year=?').all(month, year);
   const existingIds = new Set(existing.map(e => e.customer_id));
-  const insert = db.prepare(`INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot) VALUES (?, ?, ?, ?, ?, ?)`);
+  const brandingSnapshot = currentBrandingSnapshot();
+  const insert = db.prepare(`INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot, branding_snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)`);
   const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
   let created = 0;
   const createdInvoiceIds = [];
   const run = db.transaction(() => {
     for (const c of customers) {
+      if (!registrationSafety.canInvoice(c, month, year)) continue;
       if (existingIds.has(c.id)) continue;
       if (isCustomerInstalledInPeriod(c, month, year)) continue;
       const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(c.package_id);
       if (!pkg) continue;
       const { amount, bumpPromo: bump, notesAuto } = computeInvoiceAmountAndMeta(c, pkg, month, year);
-      const result = insert.run(c.id, month, year, amount, notesAuto, resolveInvoiceDueDay(c, month, year));
+      const result = insert.run(c.id, month, year, amount, notesAuto, resolveInvoiceDueDay(c, month, year), brandingSnapshot);
       if (bump) bumpPromo.run(c.id);
       createdInvoiceIds.push(result.lastInsertRowid);
       created++;
@@ -380,6 +356,20 @@ function generateMonthlyInvoices(month, year) {
   };
 }
 
+// Complete every eligible active prepaid account at month start, and prepare
+// the next 7 calendar days so reminders for day 1-3 work across month/year boundaries.
+function ensureBillingCycleInvoices(fromDate = new Date()) {
+  const period = getJakartaBillingPeriod(fromDate);
+  const current = generateMonthlyInvoices(period.month, period.year);
+  const createdInvoiceIds = [...current.createdInvoiceIds];
+  const calendar = new Date(period.year, period.month - 1, period.day, 12);
+  for (let lead = 1; lead <= 7; lead++) {
+    const result = generateInvoicesDueInDays(lead, calendar);
+    createdInvoiceIds.push(...result.createdInvoiceIds);
+  }
+  return { count: createdInvoiceIds.length, createdInvoiceIds, periodMonth: period.month, periodYear: period.year };
+}
+
 function generateInvoicesDueInDays(leadDays = 7, fromDate = new Date()) {
   const safeLeadDays = Math.max(0, parseInt(leadDays, 10) || 0);
   const baseDate = fromDate instanceof Date && !Number.isNaN(fromDate.getTime()) ? fromDate : new Date();
@@ -388,10 +378,11 @@ function generateInvoicesDueInDays(leadDays = 7, fromDate = new Date()) {
   const periodYear = dueDate.getFullYear();
   const targetDueDay = dueDate.getDate();
 
-  const customers = db.prepare("SELECT * FROM customers WHERE status = 'active' AND package_id IS NOT NULL").all();
+  const customers = db.prepare("SELECT * FROM customers WHERE status = 'active' AND package_id IS NOT NULL AND COALESCE(customer_type,'existing') != 'survey' AND COALESCE(billing_type,'prepaid') = 'prepaid'").all();
   const existing = db.prepare('SELECT customer_id FROM invoices WHERE period_month=? AND period_year=?').all(periodMonth, periodYear);
   const existingIds = new Set(existing.map(e => e.customer_id));
-  const insert = db.prepare(`INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot) VALUES (?, ?, ?, ?, ?, ?)`);
+  const brandingSnapshot = currentBrandingSnapshot();
+  const insert = db.prepare(`INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot, branding_snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)`);
   const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
   let created = 0;
   let eligible = 0;
@@ -399,6 +390,7 @@ function generateInvoicesDueInDays(leadDays = 7, fromDate = new Date()) {
 
   const run = db.transaction(() => {
     for (const c of customers) {
+      if (!registrationSafety.canInvoice(c, periodMonth, periodYear)) continue;
       if (existingIds.has(c.id)) continue;
       if (isCustomerInstalledInPeriod(c, periodMonth, periodYear)) continue;
       const customerDueDay = resolveInvoiceDueDay(c, periodMonth, periodYear);
@@ -408,7 +400,7 @@ function generateInvoicesDueInDays(leadDays = 7, fromDate = new Date()) {
       const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(c.package_id);
       if (!pkg) continue;
       const { amount, bumpPromo: bump, notesAuto } = computeInvoiceAmountAndMeta(c, pkg, periodMonth, periodYear);
-      const result = insert.run(c.id, periodMonth, periodYear, amount, notesAuto, customerDueDay);
+      const result = insert.run(c.id, periodMonth, periodYear, amount, notesAuto, customerDueDay, brandingSnapshot);
       if (bump) bumpPromo.run(c.id);
       createdInvoiceIds.push(result.lastInsertRowid);
       created++;
@@ -439,10 +431,11 @@ function generateMissingDueInvoices(fromDate = new Date()) {
   const periodYear = jakartaPeriod.year;
   const dueThroughDay = jakartaPeriod.day;
 
-  const customers = db.prepare("SELECT * FROM customers WHERE status = 'active' AND package_id IS NOT NULL").all();
+  const customers = db.prepare("SELECT * FROM customers WHERE status = 'active' AND package_id IS NOT NULL AND COALESCE(customer_type,'existing') != 'survey' AND COALESCE(billing_type,'prepaid') = 'prepaid'").all();
   const existing = db.prepare('SELECT customer_id FROM invoices WHERE period_month=? AND period_year=?').all(periodMonth, periodYear);
   const existingIds = new Set(existing.map((row) => Number(row.customer_id)));
-  const insert = db.prepare(`INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot) VALUES (?, ?, ?, ?, ?, ?)`);
+  const brandingSnapshot = currentBrandingSnapshot();
+  const insert = db.prepare(`INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot, branding_snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)`);
   const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
   let eligible = 0;
   let created = 0;
@@ -451,6 +444,7 @@ function generateMissingDueInvoices(fromDate = new Date()) {
 
   const run = db.transaction(() => {
     for (const customer of customers) {
+      if (!registrationSafety.canInvoice(customer, periodMonth, periodYear)) continue;
       if (existingIds.has(Number(customer.id))) continue;
       if (isCustomerInstalledInPeriod(customer, periodMonth, periodYear)) continue;
       const customerDueDay = resolveInvoiceDueDay(customer, periodMonth, periodYear);
@@ -471,7 +465,8 @@ function generateMissingDueInvoices(fromDate = new Date()) {
         periodYear,
         amount,
         notesAuto,
-        customerDueDay
+        customerDueDay,
+        brandingSnapshot
       );
       if (bump) bumpPromo.run(customer.id);
       existingIds.add(Number(customer.id));
@@ -498,6 +493,61 @@ function generateMissingDueInvoices(fromDate = new Date()) {
   };
 }
 
+function generatePostpaidInvoices(fromDate = new Date()) {
+  const current = getJakartaBillingPeriod(fromDate);
+  let periodMonth = current.month - 1;
+  let periodYear = current.year;
+  if (periodMonth < 1) {
+    periodMonth = 12;
+    periodYear -= 1;
+  }
+  const periodEnd = `${periodYear}-${String(periodMonth).padStart(2, '0')}-${String(daysInMonth(periodYear, periodMonth)).padStart(2, '0')}`;
+  const customers = db.prepare(`
+    SELECT * FROM customers
+    WHERE status IN ('active', 'suspended')
+      AND package_id IS NOT NULL
+      AND COALESCE(customer_type, 'existing') != 'survey'
+      AND COALESCE(billing_type, 'prepaid') = 'postpaid'
+      AND date(COALESCE(billing_started_at, install_date, '2000-01-01')) <= date(?)
+  `).all(periodEnd);
+  const existing = db.prepare('SELECT customer_id FROM invoices WHERE period_month=? AND period_year=?').all(periodMonth, periodYear);
+  const existingIds = new Set(existing.map((row) => Number(row.customer_id)));
+  const insert = db.prepare(`
+    INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot, billing_type_snapshot, due_date, branding_snapshot_json)
+    VALUES (?, ?, ?, ?, ?, ?, 'postpaid', ?, ?)
+  `);
+  const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used=COALESCE(promo_cycles_used,0)+1 WHERE id=?');
+  const createdInvoiceIds = [];
+  const brandingSnapshot = currentBrandingSnapshot();
+
+  db.transaction(() => {
+    for (const customer of customers) {
+      if (!registrationSafety.canInvoice(customer, periodMonth, periodYear)) continue;
+      if (existingIds.has(Number(customer.id))) continue;
+      if (String(customer.customer_type || '') === 'new' && isCustomerInstalledInPeriod(customer, periodMonth, periodYear)) continue;
+      const pkg = db.prepare('SELECT * FROM packages WHERE id=?').get(customer.package_id);
+      if (!pkg) continue;
+      const calculated = computeInvoiceAmountAndMeta(customer, pkg, periodMonth, periodYear);
+      const dueMonthDate = new Date(periodYear, periodMonth, 1);
+      const dueMonth = dueMonthDate.getMonth() + 1;
+      const dueYear = dueMonthDate.getFullYear();
+      const dueDay = getEffectiveBillingDay(customer.isolate_day, dueMonth, dueYear);
+      const dueDate = `${dueYear}-${String(dueMonth).padStart(2, '0')}-${String(dueDay).padStart(2, '0')}`;
+      const notes = [calculated.notesAuto, 'AUTO: Tagihan pascabayar setelah periode pemakaian'].filter(Boolean).join(' | ');
+      const result = insert.run(customer.id, periodMonth, periodYear, calculated.amount, notes, dueDay, dueDate, brandingSnapshot);
+      if (calculated.bumpPromo) bumpPromo.run(customer.id);
+      createdInvoiceIds.push(Number(result.lastInsertRowid));
+      existingIds.add(Number(customer.id));
+    }
+  })();
+
+  if (createdInvoiceIds.length) {
+    backfillUniqueQrisForUnpaidInvoices(createdInvoiceIds);
+    createdInvoiceIds.forEach((invoiceId) => pushPortalInvoiceNotification(invoiceId));
+  }
+  return { count: createdInvoiceIds.length, createdInvoiceIds, periodMonth, periodYear };
+}
+
 function generateInvoiceForCustomer(customerId, month, year) {
   const cid = Number(customerId);
   const m = Number(month);
@@ -509,7 +559,9 @@ function generateInvoiceForCustomer(customerId, month, year) {
   const customer = db.prepare('SELECT * FROM customers WHERE id=?').get(cid);
   if (!customer) throw new Error('Pelanggan tidak ditemukan');
   if (!customer.package_id) throw new Error('Pelanggan belum memiliki paket');
+  if (!registrationSafety.canInvoice(customer, m, y)) return { created: false, skipped: true, reason: 'service-not-started' };
 
+  if(customer.billing_type==='package')return {...require('./prepaidPackageService').createOrder(cid),customerName:customer.name};
   const exists = db.prepare('SELECT id FROM invoices WHERE customer_id=? AND period_month=? AND period_year=? LIMIT 1').get(cid, m, y);
   if (exists) {
     return { created: false, invoiceId: exists.id, customerName: customer.name };
@@ -519,8 +571,8 @@ function generateInvoiceForCustomer(customerId, month, year) {
   if (!pkg) throw new Error('Paket pelanggan tidak ditemukan');
 
   const { amount, bumpPromo: bump, notesAuto } = computeInvoiceAmountAndMeta(customer, pkg, m, y);
-  const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot) VALUES (?, ?, ?, ?, ?, ?)').run(
-    cid, m, y, amount, notesAuto, resolveInvoiceDueDay(customer, m, y)
+  const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot, branding_snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    cid, m, y, amount, notesAuto, resolveInvoiceDueDay(customer, m, y), currentBrandingSnapshot()
   );
   if (bump) {
     db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?').run(cid);
@@ -532,15 +584,22 @@ function generateInvoiceForCustomer(customerId, month, year) {
   return { created: true, invoiceId: r.lastInsertRowid, customerName: customer.name };
 }
 
-function ensurePortalReactivationInvoice(customerId, atDate = new Date()) {
+function ensurePortalReactivationInvoice(customerId, atDate = new Date(), options = {}) {
   const cid = Number(customerId);
   if (!Number.isFinite(cid) || cid <= 0) return { created: false, skipped: true, reason: 'invalid-customer' };
 
   const customer = db.prepare('SELECT * FROM customers WHERE id=?').get(cid);
   if (!customer) return { created: false, skipped: true, reason: 'customer-not-found' };
+  if (!registrationSafety.canInvoice(customer, atDate.getMonth()+1, atDate.getFullYear(), atDate)) return {created:false, skipped:true, reason:'service-not-started'};
+  if (String(customer.customer_type || 'existing') === 'survey') {
+    return { created: false, skipped: true, reason: 'survey-customer' };
+  }
+  if (String(customer.billing_type || 'prepaid') !== 'prepaid') {
+    return { created: false, skipped: true, reason: 'not-prepaid' };
+  }
 
   const status = String(customer.status || '').trim().toLowerCase();
-  if (!['suspended', 'inactive'].includes(status)) {
+  if (!isRecoveryBillingStatus(status)) {
     return { created: false, skipped: true, reason: 'customer-active' };
   }
   if (!customer.package_id) {
@@ -548,9 +607,12 @@ function ensurePortalReactivationInvoice(customerId, atDate = new Date()) {
   }
 
   const date = atDate instanceof Date && !Number.isNaN(atDate.getTime()) ? atDate : new Date();
-  const periodMonth = date.getMonth() + 1;
-  const periodYear = date.getFullYear();
-  const voided = voidPreviousUnpaidForPrepaidRestart(cid, periodYear, periodMonth, 'Portal', date);
+  const billingPeriod = getJakartaBillingPeriod(date);
+  const periodMonth = billingPeriod.month;
+  const periodYear = billingPeriod.year;
+  const voided = options.voidPrevious === false
+    ? { voided: 0, invoiceIds: [] }
+    : voidPreviousUnpaidForPrepaidRestart(cid, periodYear, periodMonth, options.actorName || 'Portal', date);
 
   const existingCurrent = db.prepare(`
     SELECT id, status
@@ -575,13 +637,14 @@ function ensurePortalReactivationInvoice(customerId, atDate = new Date()) {
 
   const { amount, bumpPromo, notesAuto } = computeInvoiceAmountAndMeta(customer, pkg, periodMonth, periodYear);
   const notes = [notesAuto, 'AUTO: Tagihan aktivasi portal prabayar'].filter(Boolean).join(' | ');
-  const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot) VALUES (?, ?, ?, ?, ?, ?)').run(
+  const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot, branding_snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
     cid,
     periodMonth,
     periodYear,
     amount,
     notes,
-    resolveInvoiceDueDay(customer, periodMonth, periodYear)
+    resolveInvoiceDueDay(customer, periodMonth, periodYear),
+    currentBrandingSnapshot()
   );
   if (bumpPromo) {
     db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?').run(cid);
@@ -600,6 +663,94 @@ function ensurePortalReactivationInvoice(customerId, atDate = new Date()) {
     amount,
     voidedMonths: voided.invoiceIds.length,
     voidedInvoiceIds: voided.invoiceIds
+  };
+}
+
+function resolvePrepaidRecoveryPaymentTarget(customerId, invoiceIds = [], atDate = new Date(), options = {}) {
+  const cid = Number(customerId || 0);
+  if (!Number.isFinite(cid) || cid <= 0) throw new Error('Customer ID tidak valid');
+
+  const ids = [...new Set((Array.isArray(invoiceIds) ? invoiceIds : [invoiceIds])
+    .map((id) => Number(id || 0))
+    .filter((id) => Number.isFinite(id) && id > 0))];
+  const requestedInvoices = ids.map((id) => getInvoiceById(id)).filter(Boolean);
+  if (requestedInvoices.length !== ids.length || requestedInvoices.some((invoice) => Number(invoice.customer_id) !== cid)) {
+    throw new Error('Tagihan tidak sesuai dengan pelanggan.');
+  }
+
+  const customer = db.prepare('SELECT id, status, billing_type, customer_type FROM customers WHERE id=?').get(cid);
+  if(customer?.billing_type==='package') {
+    if(requestedInvoices.some(i=>i.billing_type_snapshot!=='package'))throw Error('Pesanan ini bukan pembelian paket. Muat ulang halaman.');
+    return {applies:false,covered:false,redirected:false,customerId:cid,invoices:requestedInvoices,requestedInvoiceIds:ids};
+  }
+  if (customer && String(customer.billing_type || 'prepaid') === 'postpaid') {
+    const oldest = db.prepare(`
+      SELECT id FROM invoices
+      WHERE customer_id=? AND lower(trim(status))='unpaid'
+      ORDER BY period_year ASC, period_month ASC, id ASC LIMIT 1
+    `).get(cid);
+    const target = oldest ? getInvoiceById(oldest.id) : null;
+    const includesOldest = target && ids.includes(Number(target.id));
+    return {
+      applies: Boolean(target) && !includesOldest,
+      covered: false,
+      redirected: Boolean(target) && !includesOldest,
+      customerId: cid,
+      invoices: target && !includesOldest ? [target] : requestedInvoices,
+      requestedInvoiceIds: ids,
+      targetInvoiceId: target ? Number(target.id) : null,
+      postpaidOldest: true
+    };
+  }
+  if (!customer || !isRecoveryBillingStatus(customer.status)) {
+    return {
+      applies: false,
+      covered: false,
+      redirected: false,
+      customerId: cid,
+      invoices: requestedInvoices,
+      requestedInvoiceIds: ids
+    };
+  }
+
+  const coverage = getPrepaidCoverage(cid, atDate);
+  if (coverage.covered) {
+    return {
+      applies: true,
+      covered: true,
+      redirected: ids.length > 0,
+      customerId: cid,
+      invoices: [],
+      requestedInvoiceIds: ids,
+      coverageInvoice: coverage.coverageInvoice
+    };
+  }
+
+  const ensured = ensurePortalReactivationInvoice(cid, atDate, {
+    voidPrevious: false,
+    actorName: options.actorName || 'Portal Pembayaran'
+  });
+  if (ensured.skipped || !ensured.invoiceId) {
+    throw new Error('Tagihan periode aktif belum dapat disiapkan.');
+  }
+
+  const targetInvoice = getInvoiceById(ensured.invoiceId);
+  if (!targetInvoice || String(targetInvoice.status || '').trim().toLowerCase() !== 'unpaid') {
+    throw new Error('Tagihan periode aktif sudah berubah. Silakan muat ulang.');
+  }
+
+  const redirected = ids.length !== 1 || Number(ids[0]) !== Number(targetInvoice.id);
+  return {
+    applies: true,
+    covered: false,
+    redirected,
+    customerId: cid,
+    invoices: [targetInvoice],
+    requestedInvoiceIds: ids,
+    targetInvoiceId: Number(targetInvoice.id),
+    periodMonth: Number(targetInvoice.period_month),
+    periodYear: Number(targetInvoice.period_year),
+    created: Boolean(ensured.created)
   };
 }
 
@@ -674,7 +825,7 @@ function queueAdminPaidNotification(invoiceId, paidByName, notes, actor = null, 
   }
 }
 
-function payInvoiceForCustomerPeriod(customerId, month, year, paidByName, notes) {
+function payInvoiceForCustomerPeriod(customerId, month, year, paidByName, notes, payment = {}) {
   const cid = Number(customerId);
   const m = Number(month);
   const y = Number(year);
@@ -685,13 +836,16 @@ function payInvoiceForCustomerPeriod(customerId, month, year, paidByName, notes)
   const customer = db.prepare('SELECT id, name FROM customers WHERE id=?').get(cid);
   if (!customer) throw new Error('Pelanggan tidak ditemukan');
 
+  if(db.prepare('SELECT billing_type FROM customers WHERE id=?').get(cid)?.billing_type==='package')throw Error('Gunakan pesanan isi paket, bukan pilihan pembayaran bulan kalender.');
   const inv = db.prepare('SELECT id, status FROM invoices WHERE customer_id=? AND period_month=? AND period_year=? LIMIT 1').get(cid, m, y);
   if (inv && inv.status === 'paid') {
     return { created: false, paid: false, alreadyPaid: true, invoiceId: inv.id, customerName: customer.name };
   }
 
+  const actor = payment.actor || null;
+  const destination = financialAccountSvc.resolvePaymentDestination({ ...payment, actor, paid_by_name: paidByName });
   const ensure = generateInvoiceForCustomer(cid, m, y);
-  markAsPaid(ensure.invoiceId, paidByName, notes);
+  markAsPaid(ensure.invoiceId, paidByName, notes, actor, destination);
   return { created: ensure.created, paid: true, alreadyPaid: false, invoiceId: ensure.invoiceId, customerName: ensure.customerName };
 }
 
@@ -740,6 +894,7 @@ function voidPreviousUnpaidForPrepaidRestart(customerId, year, month, paidByName
 
 function reconcilePrepaidCoverage(customerId, asOfDate = new Date(), actorName = 'Sistem') {
   const coverage = getPrepaidCoverage(customerId, asOfDate);
+  if (coverage.notPrepaid) return { ...coverage, voided: 0, voidedInvoiceIds: [] };
   if (!coverage.covered || !coverage.coverageInvoice) {
     return { ...coverage, voided: 0, voidedInvoiceIds: [] };
   }
@@ -758,7 +913,7 @@ function reconcilePrepaidCoverage(customerId, asOfDate = new Date(), actorName =
   };
 }
 
-function payInvoicesForCustomerMonths(customerId, year, months, paidByName, notes) {
+function payInvoicesForCustomerMonths(customerId, year, months, paidByName, notes, payment = {}) {
   const cid = Number(customerId);
   const y = Number(year);
   if (!Number.isFinite(cid) || cid <= 0) throw new Error('Customer ID tidak valid');
@@ -776,9 +931,20 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
   if (!pkg) throw new Error('Paket pelanggan tidak ditemukan');
 
   const selectInv = db.prepare('SELECT id, status, amount, due_day_snapshot, period_month, period_year FROM invoices WHERE customer_id=? AND period_month=? AND period_year=? LIMIT 1');
-  const insertInv = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot) VALUES (?, ?, ?, ?, ?, ?)');
+  const brandingSnapshot = currentBrandingSnapshot();
+  const insertInv = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot, branding_snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const bumpPromo = db.prepare('UPDATE customers SET promo_cycles_used = COALESCE(promo_cycles_used,0) + 1 WHERE id=?');
-  const payInv = db.prepare(`UPDATE invoices SET status='paid', paid_at=CURRENT_TIMESTAMP, paid_by_name=?, notes=? WHERE id=?`);
+  const actor = payment.actor || null;
+  const destination = financialAccountSvc.resolvePaymentDestination({ ...payment, actor, paid_by_name: paidByName });
+  const financialAccountId = destination.financial_account_id;
+  const paymentChannel = destination.payment_channel;
+  const paymentProvider = destination.payment_provider;
+  const payInv = db.prepare(`
+    UPDATE invoices
+    SET status='paid', paid_at=CURRENT_TIMESTAMP, paid_by_name=?, notes=?,
+        financial_account_id=?, payment_channel=?, payment_provider=?
+    WHERE id=?
+  `);
 
   const summary = {
     customerName: customer.name,
@@ -793,7 +959,8 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
     totalMonths: 0
   };
   const paymentDate = new Date();
-  const shouldShiftRecoveryAnchor = isRecoveryBillingStatus(customer.status);
+  if(customer.billing_type==='package')throw Error('Untuk isi paket, gunakan Buat pesanan paket lalu bayar pesanan tersebut, bukan pembayaran bulan kalender.');
+  const isPrepaidCustomer = String(customer.billing_type || 'prepaid') === 'prepaid';
   const paidInvoiceIds = [];
   let earliestPaidPeriod = null;
   const run = db.transaction(() => {
@@ -807,13 +974,14 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
       let amount = inv ? Number(inv.amount) : 0;
       if (!invoiceId) {
         const { amount: computed, bumpPromo: bump, notesAuto } = computeInvoiceAmountAndMeta(customer, pkg, m, y);
-        const r = insertInv.run(cid, m, y, computed, notesAuto, resolveInvoiceDueDay(customer, m, y));
+        const r = insertInv.run(cid, m, y, computed, notesAuto, resolveInvoiceDueDay(customer, m, y), brandingSnapshot);
         invoiceId = r.lastInsertRowid;
         summary.createdMonths.push(m);
         amount = computed;
         if (bump) bumpPromo.run(cid);
       }
-      payInv.run(paidByName || 'Admin', notes || '', invoiceId);
+      payInv.run(paidByName || 'Admin', notes || '', financialAccountId, paymentChannel, paymentProvider, invoiceId);
+      bookkeepingSvc.upsertInvoiceIncomeEntry(invoiceId, paidByName || 'Admin', paymentDate.toISOString(), actor, destination);
       paidInvoiceIds.push(invoiceId);
       summary.paidMonths.push(m);
       summary.totalAmount += (Number.isFinite(amount) ? amount : 0);
@@ -824,7 +992,7 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
   });
   run();
 
-  if (earliestPaidPeriod != null && summary.totalMonths > 0) {
+  if (isPrepaidCustomer && earliestPaidPeriod != null && summary.totalMonths > 0) {
     const firstPaidMonth = earliestPaidPeriod % 100;
     const firstPaidYear = Math.floor(earliestPaidPeriod / 100);
     const voided = voidPreviousUnpaidForPrepaidRestart(cid, firstPaidYear, firstPaidMonth, paidByName, paymentDate);
@@ -832,16 +1000,15 @@ function payInvoicesForCustomerMonths(customerId, year, months, paidByName, note
     summary.voidedInvoiceIds = voided.invoiceIds;
   }
 
-  if (shouldShiftRecoveryAnchor && summary.totalMonths > 0) {
-    const anchorShift = shiftCustomerBillingAnchorToPaymentDay(cid, paymentDate);
-    if (anchorShift.shifted) {
-      summary.billingAnchorShifted = anchorShift;
-    }
-  }
-
   for (const invoiceId of paidInvoiceIds) {
-    bookkeepingSvc.upsertInvoiceIncomeEntry(invoiceId, paidByName || 'Admin', paymentDate.toISOString());
-    queueAdminPaidNotification(invoiceId, paidByName || 'Admin', notes || '', null, paymentDate);
+    salesIncentiveSvc.earnForPaidInvoice(invoiceId);
+    queueAdminPaidNotification(invoiceId, paidByName || 'Admin', notes || '', actor, paymentDate);
+    enqueuePaymentServiceWorkflow(invoiceId, {
+      paidBy: paidByName || 'Admin',
+      paymentChannel,
+      paymentProvider,
+      triggerType: 'bulk_payment'
+    });
   }
 
   summary.paidInvoices = paidInvoiceIds
@@ -915,37 +1082,61 @@ function isManualTransferInvoice(paidBy = '', notes = '') {
   return /\b(transfer manual|transfer bank|via transfer|rekening bank|bank bri|bank bca|bank bni|bank mandiri)\b/.test(`${actor} ${memo}`);
 }
 
-function normalizeInvoicePaymentChannel(invoice = {}) {
-  const status = String(invoice.status || '').trim().toLowerCase();
-  const paidBy = String(invoice.paid_by_name || '').trim();
-  const lowerPaidBy = paidBy.toLowerCase();
-  const gateway = String(invoice.payment_gateway || '').trim();
-  const notes = String(invoice.notes || '').trim().toLowerCase();
+function getInvoicePaymentReceiver(invoice = {}) {
+  const paidBy=String(invoice.paid_by_name||'').trim().toLowerCase();
+  if(invoice.has_agent_payment || /^(agent|agen)\b/.test(paidBy))return 'agent';
+  const actor=String(invoice.payment_actor_type||'').trim().toLowerCase();
+  const prefix=/^(admin|kasir|kolektor|teknisi|sales|agent|agen)(?:\b|:)/.exec(paidBy)?.[1];
+  if(prefix)return {admin:'admin',kasir:'cashier',kolektor:'collector',teknisi:'technician',sales:'sales',agent:'agent',agen:'agent'}[prefix];
+  if(['admin','cashier','collector','technician','sales','agent'].includes(actor))return actor;
+  if(actor==='system' || /^(tripay|doku|midtrans|xendit|duitku|qris|brimo|online)(?:\b|:)/.test(paidBy))return 'system';
+  return 'other';
+}
 
-  if (status !== 'paid') return { channel: 'unpaid', label: 'Belum Bayar' };
-  if (lowerPaidBy.startsWith('agent ')) return { channel: 'agent', label: 'Agent' };
-  if (gateway || ONLINE_INVOICE_ACTORS.has(lowerPaidBy) || notes.includes('webhook')) {
-    return { channel: 'online', label: gateway || paidBy || 'Online / Payment Gateway' };
+function normalizeInvoicePaymentChannel(invoice = {}) {
+  if(String(invoice.status||'').trim().toLowerCase()!=='paid')return {channel:'unpaid',label:'Belum dibayar'};
+  const raw=String(invoice.payment_channel||'').trim().toLowerCase();
+  const actor=String(invoice.paid_by_name||'').trim().toLowerCase();
+  const account=String(invoice.financial_account_code||'').trim();
+  let source=require('./paymentChannelPolicy').classifyInvoice(invoice);
+  if(invoice.has_agent_payment || /^(agent|agen)\b/.test(actor))source='partner';
+  // Structured method and account records take priority over a recipient's name or a previously generated payment link.
+  const structured=['cash','bank_transfer','payment_gateway','bank','transfer'].includes(raw)||Boolean(account);
+  if(!structured && source!=='partner') {
+    if(invoice.payment_gateway && /webhook|otomatis via/i.test(invoice.notes||''))source='payment_gateway';
+    else if(isManualTransferInvoice(invoice.paid_by_name,invoice.notes))source='bank_transfer';
   }
-  if (isManualTransferInvoice(paidBy, notes)) {
-    return { channel: 'transfer', label: paidBy || 'Transfer / Bank' };
-  }
-  if (lowerPaidBy.startsWith('admin')) return { channel: 'admin', label: paidBy || 'Admin' };
-  if (lowerPaidBy.startsWith('kasir')) return { channel: 'cashier', label: paidBy || 'Kasir' };
-  if (lowerPaidBy.startsWith('kolektor')) return { channel: 'collector', label: paidBy || 'Kolektor' };
-  if (lowerPaidBy.startsWith('teknisi')) return { channel: 'technician', label: paidBy || 'Teknisi' };
-  return { channel: 'cash', label: paidBy || 'Cash / Manual' };
+  const channel={cash:'cash',bank_transfer:'transfer',payment_gateway:'online',partner:'agent'}[source]||'cash';
+  const provider=String(invoice.payment_provider||invoice.payment_gateway||'').trim();
+  const label={cash:'Tunai',transfer:'Transfer / QRIS statis',online:'Online / payment gateway',agent:'Saldo agen'}[channel];
+  return {channel,label:channel==='online' && provider ? label+' · '+provider.toUpperCase() : label};
+}
+
+function invoiceMatchesPaymentReceiver(invoice = {}, receivedBy = 'all') {
+  const wanted=String(receivedBy||'all').trim().toLowerCase();
+  if(wanted==='all')return true;
+  if(String(invoice.status||'').trim().toLowerCase()!=='paid')return false;
+  const receiver=getInvoicePaymentReceiver(invoice);
+  return wanted==='staff' ? ['admin','cashier','collector','technician','sales'].includes(receiver) : receiver===wanted;
 }
 
 function invoiceMatchesPaymentChannel(invoice = {}, payChannel = 'all') {
-  const channel = String(payChannel || 'all').trim().toLowerCase();
-  if (!channel || channel === 'all') return true;
-  const normalized = normalizeInvoicePaymentChannel(invoice).channel;
-  if (channel === 'online') return normalized === 'online';
-  if (channel === 'transfer') return normalized === 'transfer';
-  if (channel === 'cash') return ['cash', 'admin', 'cashier', 'collector', 'technician'].includes(normalized);
-  if (channel === 'staff') return ['admin', 'cashier', 'collector', 'technician'].includes(normalized);
-  return normalized === channel;
+  const wanted=String(payChannel||'all').trim().toLowerCase();
+  if(wanted==='all')return true;
+  if(['staff','admin','cashier','collector','technician','sales','system','other'].includes(wanted))return invoiceMatchesPaymentReceiver(invoice,wanted);
+  return normalizeInvoicePaymentChannel(invoice).channel===({bank_transfer:'transfer',payment_gateway:'online',partner:'agent',agent_balance:'agent'}[wanted]||wanted);
+}
+
+function getInvoicePaymentBreakdown(invoices = []) {
+  const result=Object.fromEntries(['cash','transfer','online','agent','total'].map(key=>[key,{count:0,amount:0}]));
+  for(const invoice of invoices) {
+    if(String(invoice.status||'').trim().toLowerCase()!=='paid')continue;
+    const key=normalizeInvoicePaymentChannel(invoice).channel;
+    const amount=Number(invoice.amount||0);
+    result[key].count++;result[key].amount+=amount;
+    result.total.count++;result.total.amount+=amount;
+  }
+  return result;
 }
 
 function isInvoicePaymentOnline(invoice = {}) {
@@ -1022,19 +1213,26 @@ function sortInvoiceRows(rows = [], sort = 'smart', today = new Date(), statusSc
   });
 }
 
-function getAllInvoices({ month, year, status, search, limit = 300, sort = 'smart', payChannel = 'all', today = new Date() } = {}) {
+function getAllInvoices({ month, year, status, search, limit = 300, sort = 'smart', payChannel = 'all', receivedBy = 'all', periodBasis = 'invoice', today = new Date() } = {}) {
   let q = `
-    SELECT i.*, c.name as customer_name, c.phone as customer_phone, c.genieacs_tag, c.pppoe_username,
+    SELECT i.*, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, c.genieacs_tag, c.pppoe_username,
            c.connection_type, c.static_ip, c.mac_address, c.hotspot_username, c.hotspot_profile,
-           c.status as customer_status, p.name as package_name
+           c.status as customer_status, c.isolation_hold_mode, c.isolation_hold_until,
+           c.isolation_hold_reason, c.isolation_hold_created_by, p.name as package_name,
+           fa.code AS financial_account_code,fa.name AS financial_account_name,pa.actor_type AS payment_actor_type,
+           EXISTS(SELECT 1 FROM agent_transactions atx WHERE atx.invoice_id=i.id AND atx.type='invoice_payment') AS has_agent_payment
     FROM invoices i
     JOIN customers c ON i.customer_id = c.id
     LEFT JOIN packages p ON c.package_id = p.id
+    LEFT JOIN financial_accounts fa ON fa.id=i.financial_account_id
+    LEFT JOIN audit_trail pa ON pa.id=(SELECT id FROM audit_trail
+      WHERE entity_type='invoice' AND entity_id=CAST(i.id AS TEXT) AND action='MARK_INVOICE_PAID' ORDER BY id DESC LIMIT 1)
     WHERE 1=1
   `;
   const params = [];
-  if (month)  { q += ' AND i.period_month=?'; params.push(parseInt(month)); }
-  if (year)   { q += ' AND i.period_year=?';  params.push(parseInt(year)); }
+  if(periodBasis==='paid')q+=" AND lower(trim(i.status))='paid'";
+  if (month) { q+=periodBasis==='paid' ? " AND CAST(strftime('%m',i.paid_at,'+7 hours') AS INTEGER)=?" : ' AND i.period_month=?';params.push(parseInt(month)); }
+  if (year) { q+=periodBasis==='paid' ? " AND CAST(strftime('%Y',i.paid_at,'+7 hours') AS INTEGER)=?" : ' AND i.period_year=?';params.push(parseInt(year)); }
   if (status && status !== 'all') { q += ' AND lower(trim(i.status))=?'; params.push(String(status).trim().toLowerCase()); }
   if (search) {
     const invoiceSearchId = (() => {
@@ -1042,23 +1240,24 @@ function getAllInvoices({ month, year, status, search, limit = 300, sort = 'smar
       const invMatch = raw.match(/^inv[\s-]*(\d+)$/i) || raw.match(/^#?(\d+)$/);
       return invMatch ? Number(invMatch[1] || 0) : 0;
     })();
-    q += ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR c.phone LIKE ? OR c.genieacs_tag LIKE ? OR c.pppoe_username LIKE ? OR c.hotspot_username LIKE ? OR c.mac_address LIKE ? OR c.static_ip LIKE ? OR (? > 0 AND i.id = ?))';
+    q += ' AND (c.name LIKE ? OR c.customer_code LIKE ? OR c.phone LIKE ? OR c.address LIKE ? OR c.genieacs_tag LIKE ? OR c.pppoe_username LIKE ? OR c.hotspot_username LIKE ? OR c.mac_address LIKE ? OR c.static_ip LIKE ? OR (? > 0 AND i.id = ?))';
     const s = `%${search}%`;
-    params.push(s, s, s, s, s, s, s, s, invoiceSearchId, invoiceSearchId);
+    params.push(s, s, s, s, s, s, s, s, s, invoiceSearchId, invoiceSearchId);
   }
   q += ` ORDER BY i.period_year DESC, i.period_month DESC, c.name ASC`;
   let rows = db.prepare(q).all(...params).map((row) => {
     const payment = normalizeInvoicePaymentChannel(row);
     return {
       ...row,
-      payment_channel: payment.channel,
+      payment_channel_category: payment.channel,
+      payment_receiver: getInvoicePaymentReceiver(row),
       payment_channel_label: payment.label,
       can_cancel_paid: canCancelPaidInvoice(row),
       due_sort_time: getInvoiceDueSortTime(row)
     };
   });
 
-  rows = rows.filter((row) => invoiceMatchesPaymentChannel(row, payChannel));
+  rows = rows.filter((row) => invoiceMatchesPaymentChannel(row, payChannel) && invoiceMatchesPaymentReceiver(row, receivedBy));
   rows = sortInvoiceRows(rows, sort, today instanceof Date ? today : new Date(today || Date.now()), status || 'all');
 
   const safeLimit = parseInt(limit, 10);
@@ -1079,7 +1278,7 @@ function getInvoiceById(id) {
   `).get(id);
 }
 
-function markAsPaid(invoiceId, paidByName, notes, actor = null) {
+function markAsPaid(invoiceId, paidByName, notes, actor = null, payment = {}) {
   const invId = Number(invoiceId || 0);
   if (!Number.isFinite(invId) || invId <= 0) throw new Error('Invoice ID tidak valid');
   const paymentDate = new Date();
@@ -1087,7 +1286,9 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
   const paymentNotes = notes || '';
   const commitPayment = db.transaction(() => {
     const invoice = db.prepare(`
-      SELECT id, customer_id, period_month, period_year, amount, status, due_day_snapshot
+      SELECT id, customer_id, period_month, period_year, amount, status, due_day_snapshot,
+             qris_unique_code, qris_amount_unique,
+             COALESCE(billing_type_snapshot, 'prepaid') AS billing_type_snapshot,package_promo_applied
       FROM invoices
       WHERE id=?
     `).get(invId);
@@ -1095,13 +1296,20 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
     if (String(invoice.status || '').trim().toLowerCase() === 'paid') {
       return { invoice, changes: 0, alreadyPaid: true };
     }
+    const destination = financialAccountSvc.resolvePaymentDestination({
+      ...payment,
+      actor,
+      paid_by_name: paidBy,
+      invoice
+    });
 
-    const customer = db.prepare('SELECT id, status FROM customers WHERE id=?').get(invoice.customer_id);
+    const customer = db.prepare('SELECT id, status, billing_type, customer_type FROM customers WHERE id=?').get(invoice.customer_id);
     const update = db.prepare(`
       UPDATE invoices
-      SET status='paid', paid_at=CURRENT_TIMESTAMP, paid_by_name=?, notes=?
+      SET status='paid', paid_at=CURRENT_TIMESTAMP, paid_by_name=?, notes=?,
+          financial_account_id=?, payment_channel=?, payment_provider=?
       WHERE id=? AND lower(trim(status)) <> 'paid'
-    `).run(paidBy, paymentNotes, invId);
+    `).run(paidBy, paymentNotes, destination.financial_account_id, destination.payment_channel, destination.payment_provider, invId);
     if (update.changes !== 1) {
       const current = db.prepare('SELECT status FROM invoices WHERE id=?').get(invId);
       if (String(current?.status || '').trim().toLowerCase() === 'paid') {
@@ -1110,24 +1318,40 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
       throw new Error('Status tagihan gagal disimpan sebagai lunas');
     }
 
-    voidPreviousUnpaidForPrepaidRestart(
-      invoice.customer_id,
-      invoice.period_year,
-      invoice.period_month,
-      paidBy,
-      paymentDate
-    );
-    if (isRecoveryBillingStatus(customer?.status)) {
-      shiftCustomerBillingAnchorToPaymentDay(invoice.customer_id, paymentDate);
+    if(invoice.billing_type_snapshot==='package') {
+      if(invoice.package_promo_applied)db.prepare('UPDATE customers SET promo_cycles_used=COALESCE(promo_cycles_used,0)+1 WHERE id=?').run(invoice.customer_id);
+      require('./prepaidPackageService').applyPayment(invId,paymentDate);
     }
-    bookkeepingSvc.upsertInvoiceIncomeEntry(invId, paidBy, paymentDate.toISOString());
-    return { invoice, changes: 1, alreadyPaid: false };
+    const isPrepaid = String(invoice.billing_type_snapshot || customer?.billing_type || 'prepaid') === 'prepaid';
+    if (isPrepaid) {
+      voidPreviousUnpaidForPrepaidRestart(
+        invoice.customer_id,
+        invoice.period_year,
+        invoice.period_month,
+        paidBy,
+        paymentDate
+      );
+      // Tanggal siklus mengikuti aktivasi jaringan yang berhasil, bukan waktu pembayaran.
+    }
+    bookkeepingSvc.upsertInvoiceIncomeEntry(invId, paidBy, paymentDate.toISOString(), actor, {
+      financial_account_id: destination.financial_account_id,
+      payment_channel: destination.payment_channel,
+      payment_provider: destination.payment_provider
+    });
+    salesIncentiveSvc.earnForPaidInvoice(invId);
+    return { invoice, changes: 1, alreadyPaid: false, destination };
   });
 
   const outcome = commitPayment();
   if (outcome.changes === 1) {
     queueAdminPaidNotification(invId, paidBy, paymentNotes, actor, paymentDate);
     queueCustomerPaidNotification(invId, paidBy);
+    enqueuePaymentServiceWorkflow(invId, {
+      paidBy,
+      paymentChannel: outcome.destination?.payment_channel || '',
+      paymentProvider: outcome.destination?.payment_provider || '',
+      triggerType: 'payment'
+    });
   }
 
   // Catat audit trail jika berhasil
@@ -1146,6 +1370,10 @@ function markAsPaid(invoiceId, paidByName, notes, actor = null) {
           period: `${invoice.period_month}/${invoice.period_year}`,
           amount: invoice.amount,
           paid_by: paidBy,
+          financial_account_id: outcome.destination?.financial_account_id || null,
+          financial_account_name: outcome.destination?.financial_account_name || '',
+          payment_channel: outcome.destination?.payment_channel || '',
+          payment_provider: outcome.destination?.payment_provider || '',
           notes: paymentNotes
         },
         ip_address: actor.ip || null,
@@ -1170,11 +1398,40 @@ function markAsUnpaid(invoiceId, actor = null) {
   if (String(invoice.status || '').trim().toLowerCase() !== 'paid') {
     throw new Error('Hanya tagihan yang sudah lunas yang bisa dibatalkan.');
   }
+  const packageGrant=db.prepare('SELECT package_expires_at FROM invoices WHERE id=?').get(invId);
+  if(packageGrant?.package_expires_at && db.prepare("SELECT id FROM invoices WHERE customer_id=? AND status='paid' AND package_expires_at>? LIMIT 1").get(invoice.customer_id,packageGrant.package_expires_at))throw Error('Batalkan pembelian paket yang paling baru terlebih dahulu agar masa aktif tidak keliru.');
   if (!canCancelPaidInvoice(invoice)) {
     throw new Error('Pembayaran online otomatis tidak bisa dibatalkan dari menu ini.');
   }
+  const settlementItem = db.prepare(`
+    SELECT r.status, r.request_code
+    FROM cash_settlement_request_items ri
+    JOIN cash_settlement_requests r ON r.id = ri.request_id
+    WHERE ri.invoice_id = ? AND r.status IN ('pending', 'approved')
+    ORDER BY r.id DESC LIMIT 1
+  `).get(invId);
+  if (settlementItem) {
+    throw new Error(settlementItem.status === 'pending'
+      ? `Pembayaran sedang masuk pengajuan ${settlementItem.request_code}. Batalkan atau tolak pengajuan terlebih dahulu.`
+      : `Pembayaran sudah masuk setoran ${settlementItem.request_code}. Balikkan setoran terlebih dahulu sebelum membatalkan pelunasan.`);
+  }
+  const historicalReconciliation = db.prepare(`
+    SELECT r.reconciliation_code
+    FROM cash_settlement_reconciliation_items ri
+    JOIN cash_settlement_reconciliations r ON r.id = ri.reconciliation_id
+    WHERE ri.invoice_id = ?
+    ORDER BY r.id DESC LIMIT 1
+  `).get(invId);
+  if (historicalReconciliation) {
+    throw new Error(`Pembayaran sudah tercatat dalam ${historicalReconciliation.reconciliation_code}. Koreksi rekonsiliasi terlebih dahulu sebelum membatalkan pelunasan.`);
+  }
 
-  const result = db.prepare(`UPDATE invoices SET status='unpaid', paid_at=NULL, paid_by_name='', notes='' WHERE id=?`).run(invId);
+  const result = db.prepare(`
+    UPDATE invoices
+    SET status='unpaid', paid_at=NULL, paid_by_name='', notes='',package_started_at=NULL,package_expires_at=NULL,package_anchor_day=NULL,
+        financial_account_id=NULL, payment_channel='', payment_provider=''
+    WHERE id=?
+  `).run(invId);
   if (result.changes > 0) bookkeepingSvc.removeInvoiceIncomeEntry(invoiceId);
   if (result.changes > 0 && actor) {
     auditTrail.logAuditTrail({
@@ -1199,6 +1456,7 @@ function markAsUnpaid(invoiceId, actor = null) {
 
 function deleteInvoice(id, actor = null) {
   const invoice = db.prepare('SELECT id, customer_id, period_month, period_year, amount FROM invoices WHERE id=?').get(id);
+  if(db.prepare('SELECT package_expires_at FROM invoices WHERE id=?').get(id)?.package_expires_at)throw Error('Pembelian ini memiliki masa aktif. Batalkan pembayaran dengan prosedur koreksi terlebih dahulu.');
   const result = db.prepare('DELETE FROM invoices WHERE id=?').run(id);
 
   // Catat audit trail jika berhasil
@@ -1226,13 +1484,13 @@ function deleteInvoice(id, actor = null) {
 function getInvoiceSummary(month, year) {
   const total  = db.prepare('SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE period_month=? AND period_year=?').get(month, year);
   const paid   = db.prepare("SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE period_month=? AND period_year=? AND status='paid'").get(month, year);
-  const unpaid = db.prepare("SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE period_month=? AND period_year=? AND status='unpaid'").get(month, year);
+  const unpaid = db.prepare("SELECT COUNT(*) as count, SUM(amount) as total FROM invoices WHERE period_month=? AND period_year=? AND status='unpaid' AND billing_type_snapshot<>'package'").get(month, year);
   return { total, paid, unpaid };
 }
 
 function getMonthlyRevenue(year) {
   const rows = db.prepare(`
-    SELECT i.id, i.period_month, i.period_year, i.amount, i.status, i.paid_at, i.due_day_snapshot,
+    SELECT i.id, i.period_month, i.period_year, i.amount, i.status, i.paid_at, i.due_day_snapshot,i.billing_type_snapshot,
            c.isolate_day
     FROM invoices i
     LEFT JOIN customers c ON c.id = i.customer_id
@@ -1260,6 +1518,7 @@ function getMonthlyRevenue(year) {
   for (const row of rows) {
     const month = Number(row.period_month || 0);
     if (!monthlyMap.has(month)) continue;
+    if(row.billing_type_snapshot==='package' && row.status!=='paid')continue;
     const bucket = monthlyMap.get(month);
     const amount = Number(row.amount || 0) || 0;
     bucket.total_invoices += 1;
@@ -1269,7 +1528,7 @@ function getMonthlyRevenue(year) {
       bucket.paid_count += 1;
       const dueAt = getInvoiceDueDate(row, row.isolate_day);
       const paidAt = row.paid_at ? new Date(row.paid_at) : null;
-      const isLate = dueAt && paidAt ? paidAt.getTime() > dueAt.getTime() : false;
+      const isLate = row.billing_type_snapshot!=='package' && dueAt && paidAt ? paidAt.getTime() > dueAt.getTime() : false;
       if (isLate) {
         bucket.late_paid_count += 1;
         bucket.late_paid_amount += amount;
@@ -1294,8 +1553,8 @@ function getDashboardStats() {
   const y = now.getFullYear();
   const totalRevenue  = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='paid'").get();
   const thisMonth     = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND period_month=? AND period_year=?").get(m, y);
-  const pendingAmount = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'").get();
-  const unpaidCount   = db.prepare("SELECT COUNT(*) as c FROM invoices WHERE status='unpaid'").get();
+  const pendingAmount = db.prepare("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid' AND billing_type_snapshot<>'package'").get();
+  const unpaidCount   = db.prepare("SELECT COUNT(*) as c FROM invoices WHERE status='unpaid' AND billing_type_snapshot<>'package'").get();
   return {
     totalRevenue:  totalRevenue.t  || 0,
     thisMonth:     thisMonth.t     || 0,
@@ -1419,7 +1678,7 @@ function getTopUnpaid(limit = 5) {
   return db.prepare(`
     SELECT c.name, c.phone, COUNT(*) as unpaid_count, SUM(i.amount) as total_unpaid
     FROM invoices i JOIN customers c ON i.customer_id = c.id
-    WHERE i.status='unpaid'
+    WHERE i.status='unpaid' AND i.billing_type_snapshot<>'package'
       AND ((i.period_year * 100) + i.period_month) <= ?
     GROUP BY c.id ORDER BY unpaid_count DESC LIMIT ?
   `).all(activePeriodKey, limit);
@@ -1435,7 +1694,7 @@ function getInvoicesByAny(val) {
   // Find customer ID first using phone, pppoe, or genieacs_tag
   let customer = null;
   
-  customer = db.prepare(`SELECT id FROM customers WHERE UPPER(customer_code) = UPPER(?)`).get(raw);
+  customer = require('./customerService').findCustomerIdByCode(raw);
 
   if (!customer && cleanVal.length >= 8) {
     const phoneCandidates = Array.from(new Set([
@@ -1543,6 +1802,7 @@ function getUnpaidInvoicesByCustomerId(customerId) {
 }
 
 function isInvoiceDueForCollection(invoice, asOfDate = new Date()) {
+  if(invoice?.billing_type_snapshot==='package')return false;
   const dueAt = getInvoiceDueDate(invoice, invoice?.due_day_snapshot || 10);
   if (!dueAt) return false;
   const current = asOfDate instanceof Date && !Number.isNaN(asOfDate.getTime()) ? asOfDate : new Date();
@@ -1603,8 +1863,8 @@ function createInstallProrataCatchUpInvoice(customerId) {
   }
   const notesAuto = `AUTO: ${metaParts.join(' | ')}`;
 
-  const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot) VALUES (?, ?, ?, ?, ?, ?)').run(
-    cid, periodMonth, periodYear, amount, notesAuto, resolveInvoiceDueDay(customer, periodMonth, periodYear)
+  const r = db.prepare('INSERT INTO invoices (customer_id, period_month, period_year, amount, notes, due_day_snapshot, branding_snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    cid, periodMonth, periodYear, amount, notesAuto, resolveInvoiceDueDay(customer, periodMonth, periodYear), currentBrandingSnapshot()
   );
   if (hasStaticQrisEnabled(getSettingsWithCache())) {
     assignUniqueQrisForInvoice(r.lastInsertRowid);
@@ -1649,13 +1909,14 @@ function updatePaymentInfo(invoiceId, data) {
 }
 
 module.exports = {
+  computeInvoiceAmountAndMeta,
   getInvoicesByAny,
   getUnpaidInvoicesByCustomerId,
   getDueUnpaidInvoicesByCustomerId,
   isInvoiceDueForCollection,
-  generateMonthlyInvoices, generateInvoicesDueInDays, generateMissingDueInvoices, generateInvoiceForCustomer, ensurePortalReactivationInvoice, createInstallProrataCatchUpInvoice, payInvoiceForCustomerPeriod, payInvoicesForCustomerMonths, getPaidMonthsForCustomerYear, getCustomerBillingYearSummary, getAllInvoices, getInvoiceById,
+  generateMonthlyInvoices, ensureBillingCycleInvoices, generateInvoicesDueInDays, generateMissingDueInvoices, generatePostpaidInvoices, generateInvoiceForCustomer, ensurePortalReactivationInvoice, createInstallProrataCatchUpInvoice, payInvoiceForCustomerPeriod, payInvoicesForCustomerMonths, getPaidMonthsForCustomerYear, getCustomerBillingYearSummary, getAllInvoices, getInvoiceById,
   markAsPaid, markAsUnpaid, canCancelPaidInvoice, isInvoicePaymentOnline, deleteInvoice,
-  normalizeInvoicePaymentChannel,
+  normalizeInvoicePaymentChannel,invoiceMatchesPaymentChannel,invoiceMatchesPaymentReceiver,getInvoicePaymentReceiver,getInvoicePaymentBreakdown,
   getInvoiceSummary, getMonthlyRevenue,
   getDashboardStats, getRecentPayments, getTopUnpaid,
   getTodayRevenue,
@@ -1666,6 +1927,8 @@ module.exports = {
   getEffectiveBillingDay,
   normalizeBillingAnchorDay,
   getPrepaidCoverage,
+  getPaymentCoverage,
+  resolvePrepaidRecoveryPaymentTarget,
   reconcilePrepaidCoverage,
   updatePaymentInfo,
   getPaidInvoiceReport

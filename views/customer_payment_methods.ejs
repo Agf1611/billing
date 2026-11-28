@@ -1,247 +1,414 @@
-﻿<!DOCTYPE html>
-<html lang="id">
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c2f5f">
   <title>Pilih Metode Pembayaran - <%= settings.company_header || settings.company || 'Portal Pelanggan' %></title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <script>
+    try {
+      document.documentElement.dataset.theme = localStorage.getItem('customer-portal-theme') === 'dark' ? 'dark' : 'light';
+    } catch {}
+  </script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
   <%- include('partials/pwa_portal', {
     portalKey: 'customer',
     manifestPath: '/pwa/customer.webmanifest',
     scope: '/customer/',
-    themeColor: '#073dcc',
+    themeColor: '#0c2f5f',
     appTitle: 'Portal Pelanggan',
     installLabel: 'Install Pelanggan'
   }) %>
   <style>
-    :root{
-      --bg:#f5f8ff;
-      --card:#ffffff;
-      --text:#0f172a;
-      --muted:#64748b;
-      --line:#dbe4f0;
-      --accent:#073dcc;
-      --accent-2:#0634b0;
-      --shadow:0 24px 70px rgba(37,99,235,.12);
+    :root {
+      --bg: #f4f7fb;
+      --surface: #ffffff;
+      --surface-soft: #f7f9fc;
+      --text: #13213a;
+      --muted: #6b7890;
+      --line: #dde5ef;
+      --brand: #215ed9;
+      --brand-dark: #0c2f5f;
+      --brand-soft: #eaf1ff;
+      --success: #087a50;
+      --warning: #a26412;
+      --shadow: 0 16px 38px rgba(20, 44, 84, 0.09);
     }
-    *{box-sizing:border-box}
-    body{
-      margin:0;
-      min-height:100vh;
-      font-family:"DM Sans",sans-serif;
-      color:var(--text);
-      background:linear-gradient(180deg, #ffffff 0%, #f5f8ff 100%);
-      padding:20px 16px 32px;
+    html[data-theme="dark"] {
+      --bg: #08111f;
+      --surface: #101c2d;
+      --surface-soft: #152238;
+      --text: #eef4ff;
+      --muted: #a6b4c9;
+      --line: #263954;
+      --brand: #6f98ff;
+      --brand-dark: #102a4e;
+      --brand-soft: #182d50;
+      --shadow: 0 18px 44px rgba(0, 0, 0, 0.25);
     }
-    .shell{max-width:520px;margin:0 auto}
-    .back-link{
-      display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:#07307f;
-      font-weight:700;margin-bottom:16px
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 0 0 calc(96px + env(safe-area-inset-bottom));
+      color: var(--text);
+      background: var(--bg);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
-    .hero{
-      background:linear-gradient(145deg, #0634b0 0%, #073dcc 45%, #0634b0 100%);
-      color:#fff;border-radius:28px;padding:24px 22px;box-shadow:var(--shadow);position:relative;overflow:hidden
+    button, input { font: inherit; }
+    a { color: inherit; }
+    .payment-topbar {
+      position: sticky;
+      z-index: 20;
+      top: 0;
+      border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--surface) 94%, transparent);
+      backdrop-filter: blur(16px);
     }
-    .hero::after{
-      content:"";position:absolute;right:-40px;top:-40px;width:150px;height:150px;border-radius:50%;
-      background:rgba(255,255,255,.12)
+    .payment-topbar-inner {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) 44px;
+      max-width: 920px;
+      min-height: 68px;
+      align-items: center;
+      gap: 10px;
+      margin: 0 auto;
+      padding: 0 18px;
     }
-    .eyebrow{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.82}
-    .hero h1{font-family:"Outfit",sans-serif;font-size:28px;line-height:1.05;margin:10px 0 0}
-    .summary{
-      margin-top:16px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.18);
-      border-radius:20px;padding:15px 16px;display:grid;grid-template-columns:1fr auto;gap:14px;position:relative;z-index:1
+    .topbar-icon {
+      display: inline-flex;
+      width: 44px;
+      height: 44px;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--text);
+      background: var(--surface);
+      text-decoration: none;
     }
-    .summary strong{display:block;font-size:26px;font-family:"Outfit",sans-serif;line-height:1.1}
-    .summary small{display:block;color:rgba(255,255,255,.8);margin-top:5px}
-    .summary .code{
-      align-self:start;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.22);
-      padding:9px 12px;border-radius:999px;font-size:12px;font-weight:700
+    .payment-topbar-title { min-width: 0; text-align: center; }
+    .payment-topbar-title strong, .payment-topbar-title span { display: block; }
+    .payment-topbar-title strong { font-size: 15px; font-weight: 850; }
+    .payment-topbar-title span { margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 650; }
+    .payment-shell { width: min(920px, calc(100% - 28px)); margin: 20px auto 0; }
+    .payment-summary {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 18px;
+      padding: 22px;
+      border: 1px solid #173d77;
+      border-radius: 8px;
+      color: #fff;
+      background: var(--brand-dark);
+      box-shadow: var(--shadow);
     }
-    .panel{
-      margin-top:16px;background:var(--card);border-radius:28px;padding:18px;box-shadow:0 18px 45px rgba(15,23,42,.06)
+    .payment-summary-label { display: flex; align-items: center; gap: 8px; color: #cfe1ff; font-size: 11px; font-weight: 800; }
+    .payment-summary-amount { margin-top: 7px; font-size: 30px; line-height: 1.1; font-weight: 900; }
+    .payment-summary-meta { margin-top: 8px; color: #d7e4f6; font-size: 12px; font-weight: 700; }
+    .payment-summary-badge {
+      align-self: start;
+      padding: 8px 11px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 7px;
+      color: #fff;
+      background: rgba(255, 255, 255, 0.1);
+      font-size: 11px;
+      font-weight: 850;
+      white-space: nowrap;
     }
-    .auto-note{
-      margin-top:14px;
-      padding:14px 15px;
-      border-radius:18px;
-      background:rgba(255,255,255,.16);
-      border:1px solid rgba(255,255,255,.22);
-      font-size:13px;
-      line-height:1.55;
-      color:#f8fbff;
+    .payment-invoice-strip {
+      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
     }
-    .auto-note strong{display:block;margin-bottom:4px;font-size:13px}
-    .auto-note code{
-      display:inline-flex;align-items:center;gap:6px;margin-top:7px;padding:5px 10px;border-radius:999px;
-      background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.24);color:#fff;font-family:inherit;font-size:12px;font-weight:800
+    .payment-invoice-strip span {
+      padding: 6px 9px;
+      border-radius: 6px;
+      color: #eaf2ff;
+      background: rgba(255, 255, 255, 0.08);
+      font-size: 10px;
+      font-weight: 800;
     }
-    .panel-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}
-    .panel-head h2{margin:0;font-family:"Outfit",sans-serif;font-size:22px}
-    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-    .method{
-      text-decoration:none;color:inherit;background:#f8fbff;border:1px solid var(--line);border-radius:20px;
-      padding:14px 13px;display:grid;grid-template-columns:46px minmax(0,1fr);grid-template-areas:
-      "icon badge"
-      "icon title"
-      "meta meta";column-gap:12px;row-gap:7px;min-height:112px;position:relative;align-items:start;overflow:hidden;
-      transition:transform .16s ease, box-shadow .16s ease, border-color .16s ease
+    .payment-panel {
+      margin-top: 16px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
     }
-    .method:hover{transform:translateY(-2px);border-color:#7da2ff;box-shadow:0 18px 32px rgba(37,99,235,.12)}
-    .method > *{min-width:0}
-    .icon{
-      width:46px;height:46px;border-radius:16px;display:flex;align-items:center;justify-content:center;
-      font-size:21px;font-weight:800;background:#e6efff;color:#0634b0;overflow:hidden;flex:0 0 auto;grid-area:icon
+    .payment-panel-head { padding: 18px 20px 14px; border-bottom: 1px solid var(--line); }
+    .payment-panel-head h1 { margin: 0; font-size: 17px; font-weight: 900; }
+    .payment-panel-head p { margin: 5px 0 0; color: var(--muted); font-size: 12px; font-weight: 650; }
+    .method-groups { padding: 4px 20px 20px; }
+    .method-group { margin-top: 16px; }
+    .method-group-title { margin: 0 0 8px; color: var(--muted); font-size: 10px; font-weight: 850; text-transform: uppercase; }
+    .method-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .method-option { position: absolute; opacity: 0; pointer-events: none; }
+    .method-card {
+      position: relative;
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) 22px;
+      min-height: 76px;
+      align-items: center;
+      gap: 12px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+      cursor: pointer;
+      transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
     }
-    .icon img{width:100%;height:100%;object-fit:contain;background:#fff;padding:8px}
-    .badge{
-      font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:999px;
-      padding:5px 9px;background:#e6efff;color:#073dcc;grid-area:badge;justify-self:end;max-width:84px;
-      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;align-self:start
+    .method-option:disabled + .method-card { opacity: .6; cursor: not-allowed; }
+    .method-option:checked + .method-card {
+      border-color: var(--brand);
+      background: var(--brand-soft);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 16%, transparent);
     }
-    .badge.internal{background:#dcfce7;color:#15803d}
-    .badge.va{background:#e2e8f0;color:#334155}
-    .badge.wallet{background:#fef3c7;color:#b45309}
-    .badge.online{background:#e6efff;color:#0634b0}
-    .method h3{
-      margin:0;font-size:17px;font-family:"Outfit",sans-serif;grid-area:title;line-height:1.15;align-self:center;max-width:100%;
-      overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word
+    .method-option:focus-visible + .method-card { outline: 3px solid color-mix(in srgb, var(--brand) 32%, transparent); outline-offset: 2px; }
+    .method-icon {
+      display: flex;
+      width: 44px;
+      height: 44px;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--brand);
+      background: var(--surface);
+      font-size: 19px;
     }
-    .meta{
-      display:flex;align-items:center;justify-content:space-between;gap:8px;grid-area:meta;align-self:end;min-width:0;
-      width:100%;padding-top:2px;border-top:1px solid rgba(37,99,235,.08)
+    .method-icon img { width: 100%; height: 100%; padding: 7px; object-fit: contain; }
+    .method-copy { min-width: 0; }
+    .method-copy strong, .method-copy span { display: block; }
+    .method-copy strong { overflow: hidden; color: var(--text); font-size: 13px; font-weight: 850; text-overflow: ellipsis; white-space: nowrap; }
+    .method-copy span { margin-top: 4px; color: var(--muted); font-size: 10px; font-weight: 700; }
+    .method-copy em { display: inline-flex; margin-left: 6px; padding: 3px 6px; border-radius: 5px; color: #6b5200; background: #ffe96b; font-size: 8px; font-style: normal; font-weight: 900; text-transform: uppercase; vertical-align: 1px; }
+    .method-check {
+      display: flex;
+      width: 20px;
+      height: 20px;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      color: transparent;
+      background: var(--surface);
+      font-size: 12px;
     }
-    .meta span{
-      font-size:11px;color:#0634b0;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
-      flex:1 1 auto
+    .method-option:checked + .method-card .method-check { border-color: var(--brand); color: #fff; background: var(--brand); }
+    .manual-note { margin: 14px 20px 20px; padding: 12px 14px; border-left: 3px solid #e1a43c; color: var(--muted); background: var(--surface-soft); font-size: 11px; font-weight: 650; line-height: 1.5; }
+    .payment-footer {
+      position: fixed;
+      z-index: 30;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      padding: 12px max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+      border-top: 1px solid var(--line);
+      background: color-mix(in srgb, var(--surface) 96%, transparent);
+      backdrop-filter: blur(18px);
     }
-    .meta i{font-size:14px;color:#07307f}
-    @media (max-width:560px){
-      body{padding:14px 12px 28px}
-      .hero{padding:20px 18px;border-radius:24px}
-      .hero h1{font-size:24px}
-      .panel{padding:16px 14px;border-radius:24px}
-      .panel-head h2{font-size:20px}
-      .summary{grid-template-columns:1fr}
-      .method{padding:12px 11px;grid-template-columns:42px minmax(0,1fr);column-gap:10px;row-gap:5px;min-height:100px;border-radius:18px}
-      .icon{width:42px;height:42px;border-radius:14px;font-size:19px}
-      .method h3{font-size:15px}
-      .meta span{font-size:10px}
-      .badge{font-size:9px;padding:5px 8px;max-width:76px}
+    .payment-footer-inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, auto); max-width: 890px; align-items: center; gap: 18px; margin: 0 auto; }
+    .selected-method span, .selected-method strong { display: block; }
+    .selected-method span { color: var(--muted); font-size: 10px; font-weight: 750; }
+    .selected-method strong { margin-top: 2px; color: var(--text); font-size: 12px; font-weight: 850; }
+    .continue-button {
+      display: inline-flex;
+      min-height: 48px;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 0 20px;
+      border: 0;
+      border-radius: 8px;
+      color: #fff;
+      background: #215ed9;
+      font-weight: 850;
+      cursor: pointer;
     }
-    @media (max-width:380px){
-      .grid{gap:10px}
-      .method{padding:11px 10px;grid-template-columns:38px minmax(0,1fr);min-height:96px}
-      .icon{width:38px;height:38px;border-radius:12px}
-      .method h3{font-size:14px}
-      .meta{gap:6px}
-      .meta span{font-size:9px}
-      .meta i{font-size:13px}
+    .continue-button:disabled { cursor: wait; opacity: 0.72; }
+    .spin { animation: spin 800ms linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (max-width: 640px) {
+      .payment-topbar-inner { padding: 0 12px; }
+      .payment-shell { width: min(100% - 20px, 920px); margin-top: 10px; }
+      .payment-summary { grid-template-columns: 1fr auto; padding: 18px; }
+      .payment-summary-amount { font-size: 26px; }
+      .payment-panel-head { padding: 16px 14px 13px; }
+      .method-groups { padding: 2px 14px 16px; }
+      .method-grid { grid-template-columns: 1fr; }
+      .method-card { min-height: 70px; }
+      .manual-note { margin: 10px 14px 16px; }
+      .payment-footer-inner { grid-template-columns: 1fr; gap: 8px; }
+      .selected-method { display: none; }
+      .continue-button { width: 100%; }
     }
   </style>
+  <%- include('partials/customer_checkout_design') %>
+  <link rel="icon" href="<%= (typeof settings !== 'undefined' && settings && settings.company_logo_url) || '/img/sickas-logo.png' %>">
 </head>
-<body>
+<body data-checkout="methods">
   <%
-    const paymentBaseAmount = Number(invoice.amount || 0) || 0;
-    const paymentExactAmount = Number(invoice.qris_amount_unique || invoice.amount || 0) || 0;
-    const paymentUniqueCode = Number(invoice.qris_unique_code || 0) || 0;
-    const paymentUniqueDelta = paymentExactAmount > paymentBaseAmount ? (paymentExactAmount - paymentBaseAmount) : paymentUniqueCode;
-    const includePpn = Number(customer?.package_include_ppn || customer?.include_ppn || 0) === 1;
-    const ppnPercent = includePpn ? Math.max(0, Number(customer?.package_ppn_percent || customer?.ppn_percent || 0)) : 0;
-    const baseBeforeTax = includePpn && ppnPercent > 0 ? Math.round(paymentBaseAmount / (1 + (ppnPercent / 100))) : paymentBaseAmount;
-    const ppnAmount = includePpn && ppnPercent > 0 ? Math.max(0, paymentBaseAmount - baseBeforeTax) : 0;
+    const isBulkPayment = String(typeof paymentMode !== 'undefined' ? paymentMode : 'single') === 'bulk';
+    const safeInvoices = Array.isArray(typeof invoices !== 'undefined' ? invoices : null) && invoices.length ? invoices : [invoice];
+    const totalAmount = Number(typeof paymentTotalAmount !== 'undefined' ? paymentTotalAmount : invoice.amount || 0) || 0;
+    const createAction = String(typeof paymentCreateAction !== 'undefined' ? paymentCreateAction : `/customer/payment/create/${invoice.id}`);
+    const periodLabel = String(typeof paymentPeriods !== 'undefined' ? paymentPeriods : `${invoice.period_month}/${invoice.period_year}`);
+    const selectedGateway = String(settings?.default_gateway || 'tripay').trim().toLowerCase();
+    const isPrimaryGatewayChannel = (channel) => {
+      const code = String(channel?.code || '').toUpperCase();
+      const source = String(channel?.source || '').toLowerCase();
+      return source === selectedGateway || (selectedGateway === 'static' && code === 'STATICQRIS');
+    };
+    const methodGroups = [
+      { key: 'qris', label: 'QRIS', icon: 'bi-qr-code', test: (channel) => /QRIS/i.test(String(channel.code || '')) },
+      { key: 'bank', label: 'Transfer bank', icon: 'bi-bank', test: (channel) => String(channel.code || '').toUpperCase() === 'MANUAL_TRANSFER' || /virtual|va$/i.test(String(channel.code || '')) || /virtual|bank/i.test(String(channel.group || '')) },
+      { key: 'other', label: 'Metode lainnya', icon: 'bi-wallet2', test: () => true }
+    ];
+    const groupedChannels = methodGroups.map((group, index) => ({
+      ...group,
+      channels: [...paymentChannels].sort((a,b) => Number(isPrimaryGatewayChannel(b)) - Number(isPrimaryGatewayChannel(a))).filter((channel) => {
+        const previousMatch = methodGroups.slice(0, index).some((previous) => previous.test(channel));
+        return !previousMatch && group.test(channel);
+      })
+    })).filter((group) => group.channels.length);
+    function cleanMethodName(channel) {
+      const code = String(channel?.code || '').toUpperCase();
+      if (code === 'MANUAL_TRANSFER') return 'Transfer kode unik';
+      if (code === 'STATICQRIS') return 'QRIS SICKAS';
+      if (code.startsWith('QRIS')) return 'QRIS Tripay';
+      return String(channel?.name || code)
+        .replace(/virtual account/ig, 'Virtual Account')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+    function methodDescription(channel) {
+      const code = String(channel?.code || '').toUpperCase();
+      if (code === 'DOKU_CHECKOUT') return 'QRIS, bank, atau dompet digital';
+      if (code === 'MANUAL_TRANSFER') return 'Kode unik • pelunasan otomatis 07.00–20.00 WIB';
+      if (code === 'STATICQRIS') return channel.closed ? 'Closed · Buka 06.00–19.00 WIB' : 'Buka 06.00–19.00 WIB';
+      if (/virtual|\bva\b/i.test(`${code} ${channel?.group || ''}`)) return 'Bayar melalui aplikasi bank';
+      if (/wallet/i.test(String(channel?.group || ''))) return 'Bayar melalui dompet digital';
+      return 'Konfirmasi otomatis';
+    }
   %>
-  <div class="shell">
-    <a class="back-link" href="/customer/dashboard#billing"><i class="bi bi-arrow-left"></i> Kembali ke tagihan</a>
+  <header class="payment-topbar">
+    <div class="payment-topbar-inner">
+      <a class="topbar-icon" href="/customer/dashboard#billing" aria-label="Kembali ke tagihan"><i class="bi bi-arrow-left"></i></a>
+      <div class="payment-topbar-title"><strong>Pembayaran</strong><span><%= isBulkPayment ? 'Bayar semua tagihan' : `INV-${invoice.id}` %></span></div>
+      <a class="topbar-icon" href="/customer/dashboard#billing" aria-label="Tutup"><i class="bi bi-x-lg"></i></a>
+    </div>
+  </header>
 
-    <section class="hero">
-      <div class="eyebrow">Pembayaran Pelanggan</div>
-      <h1>Bayar Online Otomatis</h1>
-
-      <div class="summary">
-        <div>
-          <div><strong><%= new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(paymentExactAmount) %></strong></div>
-          <small>INV-<%= invoice.id %> â€¢ <%= customer?.name || invoice.customer_name || 'Pelanggan' %></small>
-        </div>
-        <div class="code">Belum Lunas</div>
+  <main class="payment-shell">
+    <section class="payment-summary">
+      <div>
+        <div class="payment-summary-label"><i class="bi bi-shield-check"></i> Total tagihan</div>
+        <div class="payment-summary-amount"><%= new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(totalAmount) %></div>
+        <div class="payment-summary-meta"><%= customer?.name || invoice.customer_name || 'Pelanggan' %> &middot; <%= periodLabel %></div>
       </div>
-
-      <div class="auto-note">
-        <strong>Disarankan pakai payment gateway</strong>
-        Pilih Virtual Account, e-wallet, atau kanal payment gateway agar pembayaran otomatis masuk sistem. Transfer manual seperti BRI/BRImo tetap bisa dipakai, lalu kirim bukti pembayaran ke admin.
-        <% if (ppnAmount > 0) { %>
-          <br>Harga dasar Rp <%= baseBeforeTax.toLocaleString('id-ID') %> + PPN <%= ppnPercent.toLocaleString('id-ID') %>% Rp <%= ppnAmount.toLocaleString('id-ID') %> = Rp <%= paymentBaseAmount.toLocaleString('id-ID') %>.
-        <% } %>
-        <% if (paymentExactAmount > 0 && paymentUniqueDelta > 0) { %>
-          <br><code><i class="bi bi-check2-circle"></i> Rp <%= paymentBaseAmount.toLocaleString('id-ID') %> + kode unik <%= String(paymentUniqueCode || paymentUniqueDelta).padStart(3, '0') %> = Rp <%= paymentExactAmount.toLocaleString('id-ID') %></code>
-          <br>Transfer sesuai nominal tersebut dan kirim bukti pembayaran ke admin.
-        <% } %>
-      </div>
+      <div class="payment-summary-badge"><%= isBulkPayment ? `${safeInvoices.length} Invoice` : `INV-${invoice.id}` %></div>
+      <% if (isBulkPayment) { %>
+        <div class="payment-invoice-strip"><% safeInvoices.forEach((item) => { %><span>INV-<%= item.id %></span><% }) %></div>
+      <% } %>
+      <%- include('partials/isp_brand_lockup', { branding: (typeof branding !== 'undefined' ? branding : null), variant: 'payment' }) %>
     </section>
 
-    <section class="panel">
-      <div class="panel-head">
-        <div>
-          <h2>Pilih Pembayaran Online</h2>
-          <div style="font-size:12px;color:#64748b;margin-top:4px">Metode online membantu tagihan cepat terbaca lunas tanpa konfirmasi manual.</div>
-        </div>
-      </div>
-
-      <div class="grid">
-        <%
-          const brandMap = {
-            DANA: { badge: 'wallet', note: 'Bayar cepat via saldo DANA atau scan dari aplikasi.' },
-            OVO: { badge: 'wallet', note: 'Cocok untuk pelanggan yang sering pakai OVO.' },
-            SHOPEEPAY: { badge: 'wallet', note: 'Praktis lewat ShopeePay dan scan langsung.' },
-            LINKAJA: { badge: 'wallet', note: 'Bayar lewat LinkAja dengan proses instan.' },
-            GOPAY: { badge: 'wallet', note: 'Bisa dibayar memakai GoPay atau QR pendukung.' },
-            BRIVA: { badge: 'va', note: 'Transfer dari BRI Virtual Account dengan nominal otomatis.' },
-            BCAVA: { badge: 'va', note: 'Transfer dari BCA Virtual Account dengan nominal otomatis.' },
-            BNIVA: { badge: 'va', note: 'Transfer dari BNI Virtual Account dengan nominal otomatis.' },
-            MANDIRIVA: { badge: 'va', note: 'Transfer dari Mandiri Virtual Account dengan nominal otomatis.' },
-            PERMATAVA: { badge: 'va', note: 'Transfer dari Permata Virtual Account dengan nominal otomatis.' }
-          };
-          paymentChannels.forEach((channel) => {
-            const code = String(channel.code || '').toUpperCase();
-            const iconUrl = channel.icon_url || channel.iconUrl || '';
-            const group = String(channel.group || '').trim();
-            const brand = brandMap[code] || null;
-            const isInternal = code === 'STATICQRIS' || channel.source === 'internal';
-            const isQrisTripay = !isInternal && code.startsWith('QRIS');
-            const groupClass = isInternal ? 'internal' : isQrisTripay ? 'online' : group === 'Virtual Account' ? 'va' : group === 'E-Wallet' ? 'wallet' : 'online';
-            const title = isInternal
-              ? 'Bayar Online Cadangan'
-              : isQrisTripay
-                ? 'Bayar Online'
-              : String(channel.name || code)
-                  .replace(/virtual account/ig, 'VA')
-                  .replace(/QRIS/ig, 'Bayar Online')
-                  .replace(/^bank\s+/ig, '')
-                  .replace(/\s+/g, ' ')
-                  .trim();
-            const iconClass = isQrisTripay ? 'bi-credit-card-2-front' : group === 'Virtual Account' ? 'bi-bank2' : group === 'E-Wallet' ? 'bi-wallet2' : 'bi-credit-card-2-front';
-        %>
-          <a class="method" href="/customer/payment/create/<%= invoice.id %>?method=<%= encodeURIComponent(code) %>">
-            <div class="icon">
-              <% if (iconUrl) { %>
-                <img src="<%= iconUrl %>" alt="<%= title %>" loading="lazy" referrerpolicy="no-referrer">
-              <% } else { %>
-                <i class="bi <%= iconClass %>"></i>
-              <% } %>
+    <% safeInvoices.forEach(function(item) { %><%- include('partials/invoice_amount_detail', {breakdownInvoice:item,breakdownCustomer:customer,breakdownOpen:false}) %><% }); %>
+    <form id="paymentMethodForm" class="payment-panel" method="<%= isBulkPayment ? 'POST' : 'GET' %>" action="<%= createAction %>">
+      <% if (isBulkPayment) { %><input type="hidden" name="invoice_ids" value="<%= safeInvoices.map((item) => item.id).join(',') %>"><% } %>
+      <div class="payment-panel-head"><h1>Pilih metode</h1></div>
+      <div class="method-groups">
+        <% if (!groupedChannels.length) { %>
+          <div class="manual-note">Metode pembayaran sedang tidak tersedia. Silakan kembali ke Tagihan atau hubungi admin.</div>
+        <% } %>
+        <% let methodIndex = 0; let selectedAvailableMethod = false; groupedChannels.forEach((group, groupIndex) => { %>
+          <details class="checkout-method-disclosure checkout-category" <%= groupIndex === 0 ? 'open' : '' %>><summary><span class="checkout-category-label"><i class="bi <%= group.icon %>" aria-hidden="true"></i><%= group.label %></span><i class="bi bi-chevron-down checkout-category-arrow" aria-hidden="true"></i></summary>
+          <section class="method-group">
+            
+            <div class="method-grid">
+              <% group.channels.forEach((channel) => {
+                const code = String(channel.code || '').toUpperCase();
+                const methodName = cleanMethodName(channel);
+                const iconUrl = channel.icon_url || channel.iconUrl || '';
+                const checked = !channel.closed && !selectedAvailableMethod;
+                if (checked) selectedAvailableMethod = true;
+                methodIndex += 1;
+              %>
+                <div>
+                  <input class="method-option" type="radio" name="method" id="method-<%= methodIndex %>" value="<%= code %>" data-method-name="<%= methodName %>" <%= checked ? 'checked' : '' %> <%= channel.closed ? 'disabled' : '' %> required>
+                  <label class="method-card" for="method-<%= methodIndex %>">
+                    <span class="method-icon"><% if (iconUrl) { %><img src="<%= iconUrl %>" alt="" loading="lazy" referrerpolicy="no-referrer"><% } else { %><i class="bi <%= code === 'MANUAL_TRANSFER' ? 'bi-bank' : /virtual|\bva\b/i.test(`${code} ${channel.group || ''}`) ? 'bi-bank2' : /wallet/i.test(String(channel.group || '')) ? 'bi-wallet2' : 'bi-qr-code' %>"></i><% } %></span>
+                    <span class="method-copy"><strong><%= methodName %></strong><span><%= methodDescription(channel) %></span></span>
+                    <span class="method-check"><i class="bi bi-check"></i></span>
+                  </label>
+                </div>
+              <% }) %>
             </div>
-            <span class="badge <%= groupClass %>"><%= isInternal ? 'Opsional' : isQrisTripay ? 'Online' : (group === 'Virtual Account' ? 'VA' : String(group || 'Bayar').replace(/QRIS/ig, 'Online')) %></span>
-            <h3><%= title %></h3>
-            <div class="meta">
-              <span><%= isInternal ? 'Cadangan manual' : isQrisTripay ? 'Payment gateway otomatis' : String(code || '').replace(/QRIS/ig, 'ONLINE') %></span>
-              <i class="bi bi-arrow-right-circle-fill"></i>
-            </div>
-          </a>
+          </section>
+          </details>
         <% }) %>
       </div>
-    </section>
-  </div>
+      <%- include('partials/customer_checkout_help') %>
+    </form>
+    <%- include('partials/app_install_recommendation', { appRole: 'customer' }) %>
+  </main>
+
+  <footer class="payment-footer">
+    <div class="payment-footer-inner">
+      <div class="selected-method"><span>Metode dipilih</span><strong id="selectedMethodName">-</strong></div>
+      <button class="continue-button" id="continuePaymentButton" type="submit" form="paymentMethodForm" <%= selectedAvailableMethod ? '' : 'disabled' %>><span>Lanjutkan</span><i class="bi bi-arrow-right"></i></button>
+    </div>
+  </footer>
+
+  <script>
+    const paymentForm = document.getElementById('paymentMethodForm');
+    const continueButton = document.getElementById('continuePaymentButton');
+    const selectedMethodName = document.getElementById('selectedMethodName');
+    const continueButtonDefaultHtml = continueButton?.innerHTML || '';
+    const continueButtonInitiallyDisabled = continueButton?.disabled === true;
+    let paymentSubmitResetTimer = null;
+    const resetPaymentSubmission = () => {
+      if (paymentSubmitResetTimer) window.clearTimeout(paymentSubmitResetTimer);
+      paymentSubmitResetTimer = null;
+      if (paymentForm) paymentForm.dataset.submitting = 'false';
+      if (continueButton) {
+        continueButton.disabled = continueButtonInitiallyDisabled;
+        continueButton.innerHTML = continueButtonDefaultHtml;
+      }
+    };
+    const syncSelectedMethod = () => {
+      const selected = paymentForm?.querySelector('input[name="method"]:checked');
+      if (selectedMethodName) selectedMethodName.textContent = selected?.dataset?.methodName || 'Pilih metode';
+      paymentForm?.querySelectorAll('.checkout-category').forEach(group => group.classList.toggle('has-selection', Boolean(group.querySelector('input[name="method"]:checked'))));
+    };
+    paymentForm?.querySelectorAll('input[name="method"]').forEach((radio) => radio.addEventListener('change', syncSelectedMethod));
+    syncSelectedMethod();
+    paymentForm?.addEventListener('submit', (event) => {
+      if (paymentForm.dataset.submitting === 'true') {
+        event.preventDefault();
+        return;
+      }
+      if (!paymentForm.querySelector('input[name="method"]:checked')) {
+        event.preventDefault();
+        return;
+      }
+      paymentForm.dataset.submitting = 'true';
+      continueButton.disabled = true;
+      continueButton.innerHTML = '<i class="bi bi-arrow-repeat spin"></i><span>Menyiapkan pembayaran</span>';
+      paymentSubmitResetTimer = window.setTimeout(resetPaymentSubmission, 15000);
+    });
+    window.addEventListener('pageshow', resetPaymentSubmission);
+    window.addEventListener('pagehide', () => {
+      if (paymentSubmitResetTimer) window.clearTimeout(paymentSubmitResetTimer);
+      paymentSubmitResetTimer = null;
+    });
+  </script>
 </body>
 </html>

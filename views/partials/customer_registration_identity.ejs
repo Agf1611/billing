@@ -1,0 +1,14 @@
+<% const fieldClass = variant === 'tech' ? 'tech-field-card' : 'fg'; const inputClass = variant === 'tech' ? 'form-control' : 'fc'; const selectClass = variant === 'tech' ? 'form-select' : 'fs'; %>
+<div class="<%= fieldClass %>">
+  <label class="fl" for="<%= identityKey %>_type">Pemilik layanan *</label>
+  <select class="<%= selectClass %>" id="<%= identityKey %>_type" name="registration_type" required>
+    <option value="individual">Perorangan</option><option value="institution">Lembaga / usaha</option>
+  </select>
+  <p class="field-hint hint" data-identity-hint>Gunakan identitas pelanggan yang bertanggung jawab atas layanan.</p>
+</div>
+<div class="<%= variant === 'tech' ? 'tech-create-grid' : 'form-row' %>" data-institution-fields hidden style="display:none">
+  <div class="<%= fieldClass %>"><label class="fl" for="<%= identityKey %>_kind">Jenis lembaga / usaha *</label><select class="<%= selectClass %>" name="kind" id="<%= identityKey %>_kind" disabled data-institution-required><option value="">Pilih jenis</option><% ['Sekolah','Toko / minimarket','Dapur MBG','Kantor / yayasan','Lainnya'].forEach(kind=>{ %><option><%= kind %></option><% }); %></select></div>
+  <div class="<%= fieldClass %>"><label class="fl" for="<%= identityKey %>_pic">Nama penanggung jawab *</label><input class="<%= inputClass %>" name="pic_name" id="<%= identityKey %>_pic" minlength="2" maxlength="120" autocomplete="name" disabled data-institution-required></div>
+  <div class="<%= fieldClass %>"><label class="fl" for="<%= identityKey %>_role">Jabatan penanggung jawab *</label><input class="<%= inputClass %>" name="pic_role" id="<%= identityKey %>_role" minlength="2" maxlength="120" placeholder="Contoh: kepala sekolah / kepala toko" disabled data-institution-required></div>
+  <div class="<%= fieldClass %>"><label class="fl" for="<%= identityKey %>_npwp">NPWP lembaga · opsional</label><input class="<%= inputClass %>" name="npwp" id="<%= identityKey %>_npwp" maxlength="20" inputmode="numeric" disabled></div>
+</div>

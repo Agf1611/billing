@@ -1,14 +1,13 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <%
-  const mssLegalName = 'PT Media Solusi Sukses';
-  const mssShortName = 'MSS';
-  const logoSrc = '/img/mss-logo.png';
+  const adminBrandName = branding?.operator?.brandName || settings?.company_header || 'SICKAS';
+  const logoSrc = branding?.operator?.logoUrl || settings?.company_logo_url || '/img/sickas-logo.png';
 %>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title><%= t('common.login', 'Login') %> Admin | <%= mssLegalName %></title>
+  <title><%= t('common.login', 'Login') %> Admin | <%= adminBrandName %></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800;900&display=swap" rel="stylesheet">
@@ -474,19 +473,21 @@
       }
     }
   </style>
+  <link rel="stylesheet" href="/css/staff-app-update.css?v=20261111">
+  <script src="/js/staff-app-update.js?v=20261113-1" defer></script>
+  <link rel="icon" href="/img/sickas-admin-app.svg?v=20261113">
 </head>
 <body>
   <div class="login-shell">
     <main class="login-main">
       <section class="brand-panel">
         <div class="brand-logo">
-          <img src="<%= logoSrc %>" alt="Logo <%= mssShortName %>" onerror="this.onerror=null;this.src='/img/mss-logo.png'">
+          <img src="<%= logoSrc %>" alt="Logo <%= adminBrandName %>" onerror="this.onerror=null;this.src='/img/sickas-logo.png'">
         </div>
         <div class="brand-copy">
-          <span class="brand-kicker"><i class="bi bi-building-check"></i> Admin Panel MSS</span>
-          <h1><%= mssLegalName %></h1>
-          <p><%= mssShortName %> Internet Service Provider</p>
-          <%- include('../partials/partner_brand_badge', { settings: (typeof settings !== 'undefined' ? settings : {}), variant: 'hero' }) %>
+          <span class="brand-kicker"><i class="bi bi-building-check"></i> Admin Panel SICKAS</span>
+          <h1><%= adminBrandName %></h1>
+          <p>Sistem operasional dan billing.</p>
         </div>
       </section>
 
@@ -494,7 +495,7 @@
         <div class="login-card-head">
           <div class="portal-icon"><i class="bi bi-shield-lock"></i></div>
           <h2>Masuk ke Portal Admin</h2>
-          <p>Akses panel operasional dan billing resmi MSS.</p>
+          <p>Akses panel operasional dan billing SICKAS.</p>
         </div>
 
         <div class="form-container">
@@ -549,11 +550,12 @@
           </a>
 
           <div class="legal-line">
-            <span>Penyelenggara:</span>
-            <b><%= mssLegalName %></b>
+            <span>Sistem billing:</span>
+            <b><%= adminBrandName %></b>
           </div>
         </div>
       </section>
+      <%- include('../partials/app_install_recommendation', { appRole: 'admin' }) %>
     </main>
   </div>
 </body>

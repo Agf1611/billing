@@ -48,7 +48,8 @@ function runMigrations(db, { dbPath = '' } = {}) {
 
   for (const migration of migrations) {
     const expected = checksumMigration(migration);
-    if (applied.has(migration.id) && applied.get(migration.id) !== expected) {
+    const acceptedChecksums = new Set([expected, ...(migration.acceptedChecksums || [])]);
+    if (applied.has(migration.id) && !acceptedChecksums.has(applied.get(migration.id))) {
       throw new Error(`Checksum migration berubah setelah diterapkan: ${migration.id}`);
     }
   }

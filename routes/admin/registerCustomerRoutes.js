@@ -3,6 +3,23 @@ const {
   persistCompressedImageUpload
 } = require('../../services/imageUploadService');
 const isolationWhatsappNotificationSvc = require('../../services/isolationWhatsappNotificationService');
+const customerCommercialSvc = require('../../services/customerCommercialService');
+const networkSyncQueueSvc = require('../../services/networkSyncQueueService');
+const salesPortalSvc = require('../../services/salesPortalService');
+const { listConnectedDevices } = require('../../services/connectedDeviceService');
+const { customerImageUpload, registrationResponse } = require('../../middleware/customerImageUpload');
+
+function shouldVerifyPppoeSecret(previousCustomer = {}, submittedCustomer = {}) {
+  if (String(submittedCustomer.connection_type || '') !== 'pppoe') return false;
+  const previousType = String(previousCustomer.connection_type || 'pppoe');
+  const previousUsername = String(previousCustomer.pppoe_username || '').trim();
+  const submittedUsername = String(submittedCustomer.pppoe_username || '').trim();
+  const previousRouterId = Number(previousCustomer.router_id || 0) || 0;
+  const submittedRouterId = Number(submittedCustomer.router_id || 0) || 0;
+  return previousType !== 'pppoe'
+    || previousUsername !== submittedUsername
+    || previousRouterId !== submittedRouterId;
+}
 
 module.exports = function registerCustomerRoutes(router, deps = {}) {
   const {
@@ -32,12 +49,30 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
     trySendWhatsappPayment,
     redirectBack,
     resolvePaidByName,
+    resolvePaymentActor,
     sendPaidWhatsappNotification,
     usageSvc,
     isPushConfigured,
     sendPushToCustomer,
-    networkIntegrationSvc
+    networkIntegrationSvc,
+    customerDevice,
+    auditSvc,
+    verifyCustomerDeletePassword,
+    financialAccountSvc
   } = deps;
+
+  function manualPaymentData(body = {}, actor = null, paidBy = 'Admin') {
+    if (!financialAccountSvc) throw new Error('Layanan tujuan pembayaran belum tersedia.');
+    return {
+      ...financialAccountSvc.resolvePaymentDestination({
+        payment_channel: body.payment_channel,
+        payment_provider: body.payment_provider,
+        paid_by_name: paidBy,
+        actor
+      }),
+      actor
+    };
+  }
 
   const CUSTOMER_IMAGE_FIELDS = [
     { name: 'house_photo_file', maxCount: 1 },
@@ -65,6 +100,22 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
 
   function isEnabledSwitch(value) {
     return value === true || value === 'true' || value === 1 || value === '1' || value === 'on';
+  }
+
+  function getCurrentJakartaPeriod() {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit'
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return { month: Number(values.month), year: Number(values.year) };
+  }
+
+  function initializeCustomerBilling(customer) {
+    if (!customer || String(customer.customer_type || 'existing') !== 'existing') return null;
+    if(customer.billing_type==='package')return require('../../services/prepaidPackageService').createOrder(customer.id);
+  if (String(customer.billing_type || 'prepaid') !== 'prepaid' || !customer.package_id) return null;
+    const period = getCurrentJakartaPeriod();
+    return billingSvc.generateInvoiceForCustomer(customer.id, period.month, period.year);
   }
 
   function resolveAdminPathFromRequest(req, fallback = '/admin/customers') {
@@ -115,6 +166,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
   }
 
   async function applySubmittedSpeedBoost(reqBody = {}, customer) {
+    if (String(customer?.speed_boost_note || '').startsWith('paid-boost:')) return false;
     const profile = String(reqBody.speed_boost_profile || '').trim();
     if (!profile || !customer?.pppoe_username) return false;
     if (String(customer.connection_type || 'pppoe') !== 'pppoe') return false;
@@ -183,6 +235,11 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
   }
 
   router.get('/customers', requireAdminSession, (req, res) => {
+    let publicRequest = null;
+    if (req.query.registration_request && req.session?.isAdmin) {
+      try { publicRequest = require('../../services/publicCustomerRequestService').pending(req.query.registration_request); }
+      catch (error) { req.session._msg={type:'error',text:error.message};return res.redirect('/admin/customer-requests'); }
+    }
     const statusQueryProvided = Object.prototype.hasOwnProperty.call(req.query || {}, 'status');
     const {
       search = '',
@@ -196,17 +253,20 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       sortBy: rawSortBy = 'name',
       sortDir: rawSortDir = 'asc',
       package_id: rawPackageId = '',
-      connection_type: rawConnectionType = ''
+      connection_type: rawConnectionType = '',
+      area_id: rawAreaId = '',
+      customer_type: rawCustomerType = '',
+      billing_type: rawBillingType = '',
+      sales_id: rawSalesId = ''
     } = req.query;
     const now = new Date();
     const selectedMonth = Math.min(12, Math.max(1, parseInt(rawMonth, 10) || (now.getMonth() + 1)));
     const selectedYear = parseInt(rawYear, 10) || now.getFullYear();
-    const currentPage = Math.max(1, parseInt(rawPage, 10) || 1);
     const pageSize = 25;
     const normalizedBillingDayStart = Math.max(0, parseInt(billingDayStart, 10) || 0);
     const normalizedBillingDayEnd = Math.max(0, parseInt(billingDayEnd, 10) || 0);
     const filterPackageId = Math.max(0, parseInt(rawPackageId, 10) || 0);
-    const allowedSortBy = new Set(['name', 'address', 'package', 'status', 'billing']);
+    const allowedSortBy = new Set(['name', 'address', 'package', 'status', 'billing', 'last_payment']);
     const sortBy = allowedSortBy.has(String(rawSortBy || '').trim()) ? String(rawSortBy).trim() : 'name';
     const sortDir = String(rawSortDir || '').trim().toLowerCase() === 'desc' ? 'desc' : 'asc';
     const monthKey = String(selectedMonth).padStart(2, '0');
@@ -215,80 +275,39 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       ? (String(rawFilterStatus || '').trim().toLowerCase() === 'all' ? '' : String(rawFilterStatus || '').trim().toLowerCase())
       : 'active';
     const normalizedFilterSegment = String(rawFilterSegment || '').trim().toLowerCase() === 'new' ? 'new' : '';
-    const allowedConnectionTypes = new Set(['billing_only', 'pppoe', 'pppoe_radius', 'static', 'hotspot_binding']);
+    const allowedConnectionTypes = new Set(['billing_only', 'pppoe', 'pppoe_radius', 'static', 'dhcp', 'hotspot_binding']);
     const normalizedConnectionType = allowedConnectionTypes.has(String(rawConnectionType || '').trim())
       ? String(rawConnectionType || '').trim()
       : '';
-    const customers = customerSvc.getAllCustomers(search);
     const stats = customerSvc.getCustomerStats();
     const packages = customerSvc.getAllPackages();
     const routers = mikrotikService.getAllRouters();
     const olts = oltSvc.getAllOlts();
     const odps = odpSvc.getAllOdps();
-
-    let filteredCustomers = normalizedFilterStatus
-      ? customers.filter((customer) => customer.status === normalizedFilterStatus)
-      : customers;
-
-    if (filterPackageId > 0) {
-      filteredCustomers = filteredCustomers.filter((customer) => Number(customer.package_id || 0) === filterPackageId);
-    }
-
-    if (normalizedConnectionType) {
-      filteredCustomers = filteredCustomers.filter((customer) => String(customer.connection_type || 'pppoe') === normalizedConnectionType);
-    }
-
-    if (normalizedBillingDayStart || normalizedBillingDayEnd) {
-      filteredCustomers = filteredCustomers.filter((customer) => {
-        const dueDay = Number(customer?.isolate_day || 0);
-        if (!Number.isFinite(dueDay) || dueDay <= 0) return false;
-        if (normalizedBillingDayStart && dueDay < normalizedBillingDayStart) return false;
-        if (normalizedBillingDayEnd && dueDay > normalizedBillingDayEnd) return false;
-        return true;
-      });
-    }
-
-    if (normalizedFilterSegment === 'new') {
-      filteredCustomers = filteredCustomers.filter((customer) => isNewInstallForPeriod(customer, selectedMonth, selectedYear));
-    }
-
-    const compareText = (left, right) => String(left || '').localeCompare(String(right || ''), 'id', { sensitivity: 'base' });
-    const resolveStatusOrder = (customer) => {
-      const statusKey = String(customer?.status || '').trim().toLowerCase();
-      if (statusKey === 'suspended') return 0;
-      if (statusKey === 'active') return 1;
-      if (statusKey === 'inactive') return 2;
-      return 3;
-    };
-    const resolveIsolateDay = (customer) => {
-      if (Number(customer?.auto_isolate || 0) === 0) return 99;
-      const day = Number(customer?.isolate_day || 0);
-      return Number.isFinite(day) && day > 0 ? day : 99;
-    };
-
-    filteredCustomers = [...filteredCustomers].sort((left, right) => {
-      let result = 0;
-      if (sortBy === 'address') {
-        result = compareText(left?.address, right?.address);
-        if (result === 0) result = compareText(left?.name, right?.name);
-      } else if (sortBy === 'package') {
-        result = compareText(left?.package_name, right?.package_name);
-        if (result === 0) result = compareText(left?.name, right?.name);
-      } else if (sortBy === 'status') {
-        result = resolveIsolateDay(left) - resolveIsolateDay(right);
-        if (result === 0) result = resolveStatusOrder(left) - resolveStatusOrder(right);
-        if (result === 0) result = compareText(left?.name, right?.name);
-      } else if (sortBy === 'billing') {
-        const leftUnpaid = Number(left?.unpaid_count || 0);
-        const rightUnpaid = Number(right?.unpaid_count || 0);
-        result = leftUnpaid - rightUnpaid;
-        if (result === 0) result = resolveIsolateDay(left) - resolveIsolateDay(right);
-        if (result === 0) result = compareText(left?.name, right?.name);
-      } else {
-        result = compareText(left?.name, right?.name);
-        if (result === 0) result = compareText(left?.address, right?.address);
-      }
-      return sortDir === 'desc' ? (result * -1) : result;
+    const areas = customerCommercialSvc.listAreas();
+    const salesPeople = customerCommercialSvc.listSales();
+    const filterAreaId = Math.max(0, Number(rawAreaId) || 0);
+    const filterSalesId = Math.max(0, Number(rawSalesId) || 0);
+    const filterCustomerType = customerCommercialSvc.CUSTOMER_TYPES.has(String(rawCustomerType)) ? String(rawCustomerType) : '';
+    const filterBillingType = customerCommercialSvc.BILLING_TYPES.has(String(rawBillingType)) ? String(rawBillingType) : '';
+    const customerPage = customerSvc.getCustomersPage({
+      search,
+      status: normalizedFilterStatus,
+      segment: normalizedFilterSegment,
+      billingDayStart: normalizedBillingDayStart,
+      billingDayEnd: normalizedBillingDayEnd,
+      month: selectedMonth,
+      year: selectedYear,
+      page: rawPage,
+      pageSize,
+      sortBy,
+      sortDir,
+      packageId: filterPackageId,
+      connectionType: normalizedConnectionType,
+      areaId: filterAreaId,
+      salesId: filterSalesId,
+      customerType: filterCustomerType,
+      billingType: filterBillingType
     });
 
     const activeRevenue = db.prepare(`
@@ -307,7 +326,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       SELECT COUNT(DISTINCT i.customer_id) AS count, COALESCE(SUM(i.amount), 0) AS total
       FROM invoices i
       JOIN customers c ON c.id = i.customer_id
-      WHERE i.period_month = ? AND i.period_year = ? AND i.status = 'unpaid'
+      WHERE i.period_month = ? AND i.period_year = ? AND i.status = 'unpaid' AND i.billing_type_snapshot<>'package'
         AND COALESCE(c.status, 'active') <> 'suspended'
     `).get(selectedMonth, selectedYear);
     const paidInvoices = db.prepare(`
@@ -319,16 +338,16 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
       FROM invoices
       WHERE status = 'paid'
-        AND strftime('%m', paid_at) = ?
-        AND strftime('%Y', paid_at) = ?
+        AND strftime('%m', paid_at, '+7 hours') = ?
+        AND strftime('%Y', paid_at, '+7 hours') = ?
         AND (payment_gateway IS NULL OR TRIM(payment_gateway) = '')
     `).get(monthKey, yearKey);
     const onlinePayments = db.prepare(`
       SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
       FROM invoices
       WHERE status = 'paid'
-        AND strftime('%m', paid_at) = ?
-        AND strftime('%Y', paid_at) = ?
+        AND strftime('%m', paid_at, '+7 hours') = ?
+        AND strftime('%Y', paid_at, '+7 hours') = ?
         AND payment_gateway IS NOT NULL
         AND TRIM(payment_gateway) <> ''
     `).get(monthKey, yearKey);
@@ -352,18 +371,12 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       inactiveCustomers: Number(stats.inactive || 0)
     };
 
-    const serviceCounts = customers.reduce((acc, customer) => {
-      const key = allowedConnectionTypes.has(String(customer.connection_type || 'pppoe'))
-        ? String(customer.connection_type || 'pppoe')
-        : 'pppoe';
-      acc[key] = Number(acc[key] || 0) + 1;
-      return acc;
-    }, { billing_only: 0, pppoe: 0, pppoe_radius: 0, static: 0, hotspot_binding: 0 });
-
-    const totalCustomersCount = filteredCustomers.length;
-    const totalPages = Math.max(1, Math.ceil(totalCustomersCount / pageSize));
-    const safePage = Math.min(currentPage, totalPages);
-    const paginatedCustomers = filteredCustomers.slice((safePage - 1) * pageSize, safePage * pageSize);
+    const serviceCounts = customerSvc.getCustomerServiceCounts();
+    const totalCustomersCount = customerPage.total;
+    const totalPages = customerPage.totalPages;
+    const safePage = customerPage.page;
+    const serviceHealth = require('../../services/customerServiceHealth').snapshot();
+    const paginatedCustomers = customerPage.rows.map(c => ({...c, service_health:serviceHealth.byId.get(c.id)}));
 
     res.render('admin/customers', {
       title: 'Data Pelanggan',
@@ -375,6 +388,13 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       routers,
       olts,
       odps,
+      areas,
+      salesPeople,
+      installerTechnicians: db.prepare('SELECT id, name FROM technicians WHERE is_active=1 ORDER BY name').all(),
+      publicRequest,
+      salesProspect: req.query.prospect && req.session?.isAdmin
+        ? (() => { const prospect = salesPortalSvc.getProspect(req.query.prospect); return prospect?.status === 'reviewed' ? prospect : null; })()
+        : null,
       search,
       filterStatus: normalizedFilterStatus,
       filterSegment: normalizedFilterSegment,
@@ -387,6 +407,10 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       billingDayStart: normalizedBillingDayStart || '',
       billingDayEnd: normalizedBillingDayEnd || '',
       filterPackageId,
+      filterAreaId,
+      filterSalesId,
+      filterCustomerType,
+      filterBillingType,
       sortBy,
       sortDir,
       currentPage: safePage,
@@ -394,15 +418,31 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       totalCustomersCount,
       pageSize,
       msg: flashMsg(req),
-      settings: getSettings()
+      settings: getSettings(),
+      financialAccounts: financialAccountSvc ? financialAccountSvc.listAccounts() : [],
+      paymentChannels: financialAccountSvc ? financialAccountSvc.getChannels() : [],
+      gatewayProviders: financialAccountSvc ? financialAccountSvc.getGatewayProviders() : []
     });
+  });
+
+  router.get('/customers/:id/form', requireAdminSession, restrictToAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return res.sendStatus(404);
+    const customer = customerSvc.getCustomerById(id);
+    if (!customer) return res.sendStatus(404);
+    res.set('Cache-Control', 'no-store');
+    return res.render('customer_registration_form', { customer, settings: getSettings(), requestStatus: null, requestId: null });
   });
 
   router.get('/api/customers/:id/detail', requireAdminSession, async (req, res) => {
     try {
       const year = parseInt(req.query.year || new Date().getFullYear(), 10);
       const forceNetworkRefresh = String(req.query.refreshNetwork || '') === '1';
-      const detail = await customerDetailSvc.buildCustomerDetail(req.params.id, { year, forceNetworkRefresh });
+      const detail = await customerDetailSvc.buildCustomerDetail(req.params.id, {
+        year,
+        forceNetworkRefresh,
+        includeDevice: false
+      });
       res.json(detail);
     } catch (e) {
       logger.error(`[AdminCustomers] Gagal memuat detail pelanggan ${req.params.id}: ${e.stack || e.message || e}`);
@@ -410,8 +450,173 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
     }
   });
 
+  function adminApiActor(req) {
+    return {
+      type: req.session?.isCashier ? 'cashier' : 'admin',
+      id: req.session?.adminId || req.session?.cashierId || null,
+      name: req.session?.adminUsername || req.session?.username || req.session?.adminUser || (req.session?.isCashier ? 'Kasir' : 'Admin'),
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] || ''
+    };
+  }
+
+  function requireFullAdminJson(req, res, next) {
+    if (req.session?.isAdmin) return next();
+    return res.status(403).json({
+      ok: false,
+      message: 'Tindakan ini memerlukan akses Admin.',
+      state: null,
+      fieldErrors: {}
+    });
+  }
+
+  router.get('/api/customers/:id/acs-device', requireAdminSession, async (req, res) => {
+    try {
+      const customer = customerSvc.getCustomerById(req.params.id);
+      if (!customer) {
+        return res.status(404).json({ ok: false, message: 'Pelanggan tidak ditemukan.', state: null, fieldErrors: {} });
+      }
+
+      const configuredTag = String(customer.genieacs_tag || '').trim();
+      const fallbackTag = String(customer.pppoe_username || '').trim();
+      const activeToken = configuredTag || fallbackTag;
+      const source = configuredTag ? 'customer_tag' : (fallbackTag ? 'pppoe_fallback' : 'none');
+      const health = await customerDevice.checkHealth({ timeoutMs: 3500 });
+      let device = null;
+      let fallbackDevice = null;
+      let mappingStatus = 'not_configured';
+      let mappingLabel = 'Belum Dikonfigurasi';
+      let message = 'Isi Tag/Token ONU untuk menghubungkan pelanggan dengan perangkat GenieACS.';
+      let syncResult = null;
+
+      if (!activeToken) {
+        mappingStatus = 'not_configured';
+        mappingLabel = 'Belum Dikonfigurasi';
+      } else if (health.status !== 'online') {
+        mappingStatus = 'acs_unreachable';
+        mappingLabel = 'ACS Tidak Terhubung';
+        message = health.message || 'GenieACS tidak dapat dihubungi.';
+      } else {
+        const refreshRequested = String(req.query.refresh || '') === '1';
+        const informRequested = String(req.query.inform || '') === '1';
+        if ((refreshRequested || informRequested) && req.session?.isAdmin) {
+          syncResult = refreshRequested
+            ? await customerDevice.requestDeviceRefresh(activeToken, { timeoutMs: 8000 })
+            : await customerDevice.requestDeviceInform(activeToken, { timeoutMs: 10000 });
+        }
+        device = await customerDevice.getCustomerDeviceData(activeToken, { timeoutMs: 4500 });
+        if (device) {
+          mappingStatus = 'connected';
+          mappingLabel = 'Terhubung';
+          message = configuredTag ? 'Tag pelanggan terhubung ke perangkat GenieACS.' : 'Perangkat ditemukan melalui fallback username PPPoE.';
+        } else if (configuredTag && fallbackTag && configuredTag !== fallbackTag) {
+          fallbackDevice = await customerDevice.getCustomerDeviceData(fallbackTag, { timeoutMs: 4500 });
+          if (fallbackDevice) {
+            mappingStatus = 'tag_mismatch';
+            mappingLabel = 'Tag Tidak Cocok';
+            message = 'Tag tersimpan tidak menemukan perangkat, tetapi perangkat ditemukan melalui username PPPoE.';
+          } else {
+            mappingStatus = 'not_found';
+            mappingLabel = 'Perangkat Belum Ditemukan';
+            message = 'Tidak ada perangkat GenieACS yang cocok dengan tag atau username PPPoE pelanggan.';
+          }
+        } else {
+          mappingStatus = 'not_found';
+          mappingLabel = 'Perangkat Belum Ditemukan';
+          message = 'Perangkat GenieACS belum ditemukan untuk identitas pelanggan ini.';
+        }
+      }
+
+      const resolvedDevice = device || fallbackDevice;
+      return res.json({
+        ok: true,
+        message,
+        state: {
+          permissions: { canManage: Boolean(req.session?.isAdmin) },
+          mapping: {
+            configuredTag,
+            fallbackTag,
+            activeToken,
+            source,
+            status: mappingStatus,
+            label: mappingLabel
+          },
+          health: { status: health.status, message: health.message || '' },
+          sync: syncResult ? { requested: true, ok: Boolean(syncResult.ok), message: syncResult.message || '' } : { requested: false, ok: null, message: '' },
+          device: resolvedDevice ? {
+            token: fallbackDevice ? fallbackTag : activeToken,
+            ssid: resolvedDevice.ssid || '-',
+            status: resolvedDevice.status || '-',
+            uptime: resolvedDevice.uptime || '-',
+            model: resolvedDevice.model || resolvedDevice.productClass || '-',
+            serialNumber: resolvedDevice.serialNumber || '-',
+            rxPower: resolvedDevice.rxPower || '-',
+            lastInform: resolvedDevice.lastInform || '-',
+            totalUsers: Number(resolvedDevice.totalAssociations || 0) || 0,
+            connectedDevices: listConnectedDevices(resolvedDevice.connectedUsers)
+          } : null
+        },
+        fieldErrors: {}
+      });
+    } catch (error) {
+      logger.error(`[AdminCustomers] Gagal memuat ACS pelanggan ${req.params.id}: ${error.stack || error.message || error}`);
+      return res.status(500).json({ ok: false, message: 'Data ACS gagal dimuat. Silakan coba lagi.', state: null, fieldErrors: {} });
+    }
+  });
+
+  router.post('/api/customers/:id/acs-device-access', requireAdminSession, requireFullAdminJson, (req, res) => {
+    return res.status(410).json({ ok: false, message: 'Fitur blokir perangkat sudah dihapus. Daftar perangkat hanya untuk informasi.' });
+  });
+
+  router.post('/api/customers/:id/acs-config', requireAdminSession, requireFullAdminJson, express.json(), (req, res) => {
+    try {
+      const customer = customerSvc.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ ok: false, message: 'Pelanggan tidak ditemukan.', state: null, fieldErrors: {} });
+
+      const tag = String(req.body?.genieacs_tag || '').trim();
+      const fieldErrors = {};
+      if (tag.length > 128) fieldErrors.genieacs_tag = 'Tag/Token maksimal 128 karakter.';
+      if (/[\u0000-\u001f\u007f]/.test(tag)) fieldErrors.genieacs_tag = 'Tag/Token tidak boleh mengandung karakter kontrol.';
+      if (tag) {
+        const duplicate = db.prepare(`
+          SELECT id, name FROM customers
+          WHERE id != ? AND LOWER(TRIM(COALESCE(genieacs_tag, ''))) = LOWER(?)
+          LIMIT 1
+        `).get(Number(customer.id), tag);
+        if (duplicate) fieldErrors.genieacs_tag = `Tag/Token sudah digunakan oleh ${duplicate.name || `pelanggan #${duplicate.id}`}.`;
+      }
+      if (Object.keys(fieldErrors).length) {
+        return res.status(422).json({ ok: false, message: 'Periksa kembali Tag/Token ONU.', state: null, fieldErrors });
+      }
+
+      const oldTag = String(customer.genieacs_tag || '').trim();
+      customerSvc.updateCustomerGenieAcsTag(customer.id, tag);
+      const actor = adminApiActor(req);
+      auditSvc.logAuditTrail({
+        action: 'UPDATE_ACS_MAPPING',
+        entity_type: 'customer',
+        entity_id: String(customer.id),
+        actor_type: actor.type,
+        actor_id: actor.id ? String(actor.id) : null,
+        actor_name: actor.name,
+        details: { oldTag, newTag: tag },
+        ip_address: actor.ip,
+        user_agent: actor.userAgent
+      });
+      return res.json({
+        ok: true,
+        message: tag ? 'Mapping Tag/Token ONU berhasil disimpan.' : 'Mapping ACS pelanggan berhasil dikosongkan.',
+        state: { configuredTag: tag },
+        fieldErrors: {}
+      });
+    } catch (error) {
+      logger.error(`[AdminCustomers] Gagal menyimpan mapping ACS ${req.params.id}: ${error.stack || error.message || error}`);
+      return res.status(500).json({ ok: false, message: 'Mapping ACS gagal disimpan.', state: null, fieldErrors: {} });
+    }
+  });
+
   function normalizeCustomerConnectionPayload(body = {}) {
-    const allowed = new Set(['billing_only', 'pppoe', 'pppoe_radius', 'static', 'hotspot_binding']);
+    const allowed = new Set(['billing_only', 'pppoe', 'pppoe_radius', 'static', 'dhcp', 'hotspot_binding']);
     const rawType = String(body.connection_type || '').trim();
     const normalizedRawType = rawType.toLowerCase().replace(/[\s-]+/g, '_');
     const aliases = {
@@ -425,6 +630,8 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       pppoe_radius: 'pppoe_radius',
       static: 'static',
       static_ip: 'static',
+      dhcp: 'dhcp',
+      dhcp_reservation: 'dhcp',
       hotspot: 'hotspot_binding',
       hotspot_binding: 'hotspot_binding'
     };
@@ -434,7 +641,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       : 'pppoe';
     body.connection_type = type;
 
-    ['pppoe_username', 'normal_pppoe_profile', 'static_ip', 'mac_address', 'hotspot_username', 'hotspot_profile', 'hotspot_binding_id'].forEach((key) => {
+    ['pppoe_username', 'normal_pppoe_profile', 'static_ip', 'mac_address', 'hotspot_username', 'hotspot_profile', 'hotspot_binding_id', 'dhcp_server'].forEach((key) => {
       body[key] = String(body[key] || '').trim();
     });
 
@@ -446,7 +653,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       body.speed_boost_days = '';
       body.speed_boost_note = '';
     }
-    if (type !== 'static' && type !== 'hotspot_binding') {
+    if (type !== 'static' && type !== 'dhcp' && type !== 'hotspot_binding') {
       body.static_ip = '';
       body.mac_address = '';
     }
@@ -454,6 +661,11 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       body.hotspot_username = '';
       body.hotspot_profile = '';
       body.hotspot_binding_id = '';
+    }
+    if (type === 'dhcp') {
+      if (!body.router_id) throw new Error('Router wajib dipilih untuk koneksi DHCP.');
+      if (!body.static_ip) throw new Error('IP reservasi wajib diisi untuk koneksi DHCP.');
+      if (!body.mac_address) throw new Error('MAC address wajib diisi untuk koneksi DHCP.');
     }
     return body;
   }
@@ -498,17 +710,32 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
     }
   }
 
-  router.post('/customers', requireAdminSession, upload.fields(CUSTOMER_IMAGE_FIELDS), async (req, res) => {
+  router.post('/customers', requireAdminSession, customerImageUpload, async (req, res) => {
+    const createdPhotos = [];
+    let customerCreated = false;
+    let registration = null;
+    let registrationPassword = null;
     try {
       req.body = req.body || {};
+      const publicRequestId = String(req.body.public_request_id || '').trim();
+      if (publicRequestId) {
+        if (!req.session?.isAdmin) throw new Error('Hanya admin yang dapat menyetujui pengajuan formulir.');
+        if (req.body.prospect_id) throw new Error('Pilih satu sumber pengajuan.');
+        const source = require('../../services/publicCustomerRequestService').pending(publicRequestId);
+        req.body.registration_key = source.payload.registration_key;
+      }
+      require('../../services/customerRegistrationService').assignInstaller(req.body, req.body.installer_technician_id);
+      require('../../services/customerRegistrationService').validateRegistration(req.body);
       const housePhotoFile = getUploadedFile(req, 'house_photo_file');
       const ktpPhotoFile = getUploadedFile(req, 'ktp_photo_file');
       const housePhotoResult = housePhotoFile
         ? await persistCompressedImageUpload(housePhotoFile, 'admin-house-photo', { maxBytes: DEFAULT_MAX_BYTES })
         : null;
+      if (housePhotoResult) createdPhotos.push(housePhotoResult.filePath);
       const ktpPhotoResult = ktpPhotoFile
         ? await persistCompressedImageUpload(ktpPhotoFile, 'admin-ktp-photo', { maxBytes: DEFAULT_MAX_BYTES })
         : null;
+      if (ktpPhotoResult) createdPhotos.push(ktpPhotoResult.filePath);
       const housePhotoUrl = housePhotoResult?.publicUrl || '';
       const ktpPhotoUrl = ktpPhotoResult?.publicUrl || '';
       req.body.nik = String(req.body.nik || '').trim();
@@ -516,14 +743,26 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       req.body.house_photo_url = housePhotoUrl;
       req.body.ktp_photo_url = ktpPhotoUrl;
       normalizeCustomerConnectionPayload(req.body);
+      const rawProspectId = String(req.body.prospect_id || '').trim();
+      const prospectId = rawProspectId ? Number(rawProspectId) : 0;
+      if (rawProspectId && (!Number.isSafeInteger(prospectId) || prospectId <= 0)) throw new Error('ID prospek tidak valid.');
+      if (prospectId) {
+        if (!req.session?.isAdmin) throw new Error('Hanya admin yang dapat mengonversi prospek.');
+        const sourceProspect = salesPortalSvc.assertConversion(prospectId, req.body);
+        const surveyPhotos = require('../../services/salesPhotoService').customerPhotos(sourceProspect);
+        req.body.house_photo_url = housePhotoUrl || surveyPhotos.house_photo_url || '';
+        req.body.ktp_photo_url = ktpPhotoUrl || surveyPhotos.ktp_photo_url || '';
+      }
+      for (const kind of ['ktp','house']) if (!req.body[kind+'_photo_url']) throw new Error('Foto '+(kind==='ktp'?'KTP pelanggan / penanggung jawab':'lokasi pemasangan')+' wajib dilampirkan.');
       assertHotspotBindingAvailable(req.body, 0);
       const syncWarnings = [];
-      if (req.body.connection_type === 'pppoe_radius' && req.body.pppoe_username) {
+      const isSurvey = String(req.body.customer_type || '').trim().toLowerCase() === 'survey';
+      if (!isSurvey && req.body.connection_type === 'pppoe_radius' && req.body.pppoe_username) {
         const username = String(req.body.pppoe_username || '').trim();
         const existing = db.prepare('SELECT id, name FROM customers WHERE pppoe_username = ? LIMIT 1').get(username);
         if (existing) throw new Error(`Username FreeRADIUS sudah dipakai pelanggan lain: ${existing.name}`);
       }
-      if (req.body.connection_type === 'pppoe' && req.body.pppoe_username) {
+      if (!isSurvey && req.body.connection_type === 'pppoe' && req.body.pppoe_username) {
         const routerId = req.body.router_id ? Number(req.body.router_id) : null;
         const username = String(req.body.pppoe_username || '').trim();
         const shouldCreateSecret = isTruthyFormValue(req.body.create_pppoe_secret);
@@ -541,6 +780,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
           lookupFailed = true;
           syncWarnings.push(`Secret PPPoE belum bisa dicek ke MikroTik: ${lookupErr.message}`);
         }
+        if (existingSecret && typeof existingSecret.password === 'string') registrationPassword = existingSecret.password;
 
         if (!existingSecret && !lookupFailed) {
           if (!shouldCreateSecret) {
@@ -552,7 +792,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
               req.body.isolir_profile,
               req.body.normal_pppoe_profile
             );
-            const targetProfile = await resolveAvailablePppoeProfile(desiredProfile, routerId, 'default');
+            const targetProfile = desiredProfile;
             const secretPassword = pppoePassword || username;
             try {
               await mikrotikService.addPppoeSecret({
@@ -562,6 +802,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
                 profile: targetProfile,
                 comment: req.body.name ? `Customer: ${String(req.body.name).trim()}` : ''
               }, routerId);
+              registrationPassword = secretPassword;
               if (targetProfile !== desiredProfile) {
                 syncWarnings.push(`Secret PPPoE dibuat dengan profile "${targetProfile}" karena profile "${desiredProfile}" belum tersedia di router.`);
               }
@@ -572,21 +813,37 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         }
       }
 
-      const createResult = customerSvc.createCustomer(req.body);
+      const createResult = publicRequestId
+        ? db.transaction(() => {
+            require('../../services/publicCustomerRequestService').pending(publicRequestId);
+            const created = customerSvc.createCustomer(req.body);
+            require('../../services/publicCustomerRequestService').approve(publicRequestId, Number(created.lastInsertRowid), req.session.adminUser || 'Admin');
+            return created;
+          })()
+        : prospectId
+        ? db.transaction(() => {
+            salesPortalSvc.assertConversion(prospectId, req.body);
+            const created = customerSvc.createCustomer(req.body);
+            salesPortalSvc.linkConverted(prospectId, created.lastInsertRowid, req.session?.adminUser || 'Admin');
+            return created;
+          })()
+        : customerSvc.createCustomer(req.body);
+      customerCreated = true;
       const createdCustomer = customerSvc.getCustomerById(createResult.lastInsertRowid);
+      registration = require('../../services/customerRegistrationService').registrationSummary(createdCustomer, {
+        password: req.body.connection_type === 'pppoe_radius' ? (req.body.pppoe_password || req.body.pppoe_username) : registrationPassword,
+        printUrl: `/admin/customers/${Number(createResult.lastInsertRowid)}/form`
+      });
+      initializeCustomerBilling(createdCustomer);
 
-      if (req.body.connection_type === 'pppoe' && req.body.pppoe_username) {
+      if (!isSurvey && req.body.connection_type === 'pppoe' && req.body.pppoe_username) {
         const desiredProfile = resolveCustomerPppoeProfile(
           req.body.package_id,
           req.body.status,
           req.body.isolir_profile,
           req.body.normal_pppoe_profile
         );
-        const targetProfile = await resolveAvailablePppoeProfile(
-          desiredProfile,
-          req.body.router_id ? Number(req.body.router_id) : null,
-          'default'
-        );
+        const targetProfile = desiredProfile;
         if (targetProfile) {
           try {
             await mikrotikService.setPppoeProfile(req.body.pppoe_username, targetProfile, req.body.router_id);
@@ -600,24 +857,21 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         }
       }
 
-      if (createdCustomer && networkIntegrationSvc.isRadiusCustomer(createdCustomer)) {
+      if (!isSurvey) {
         try {
-          const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(createdCustomer, 'create');
-          if (!radiusResult.ok) syncWarnings.push(radiusResult.message || 'FreeRADIUS belum tersinkron');
-        } catch (radiusError) {
-          syncWarnings.push(`FreeRADIUS belum berhasil disinkronkan: ${radiusError.message}`);
+          if (await applySubmittedSpeedBoost(req.body, createdCustomer)) {
+            syncWarnings.push(`Boost paket "${String(req.body.speed_boost_profile || '').trim()}" langsung diterapkan.`);
+          }
+        } catch (boostErr) {
+          syncWarnings.push(`Boost paket belum berhasil diterapkan: ${boostErr.message}`);
         }
       }
 
-      try {
-        if (await applySubmittedSpeedBoost(req.body, createdCustomer)) {
-          syncWarnings.push(`Boost paket "${String(req.body.speed_boost_profile || '').trim()}" langsung diterapkan.`);
-        }
-      } catch (boostErr) {
-        syncWarnings.push(`Boost paket belum berhasil diterapkan: ${boostErr.message}`);
+      if (createdCustomer) {
+        const verification = await require('../../services/customerActivationService').verify(createdCustomer.id, { password: String(req.body.pppoe_password || req.body.pppoe_username || '').trim() });
+        if (!verification.ok) syncWarnings.push(verification.message);
       }
-
-      if (createdCustomer && createdCustomer.phone) {
+      if (createdCustomer && createdCustomer.phone && createdCustomer.customer_type !== 'survey') {
         const welcomeMessage = buildWelcomeWhatsappMessage(createdCustomer, { baseUrl: resolveRequestBaseUrl(req) });
         if (welcomeMessage) {
           await trySendWhatsappPayment(createdCustomer.phone, welcomeMessage, {
@@ -630,15 +884,25 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       const warningText = syncWarnings.length ? ` Catatan: ${syncWarnings.join(' | ')}` : '';
       req.session._msg = { type: 'success', text: `Pelanggan "${req.body.name}" berhasil ditambahkan.${warningText}` };
     } catch (e) {
+      if (!customerCreated) {
+        for (const filePath of createdPhotos) {
+          try { require('node:fs').unlinkSync(filePath); }
+          catch (cleanupError) { if (cleanupError.code !== 'ENOENT') logger.error('[AdminCustomers] Foto gagal dibersihkan: ' + cleanupError.message); }
+        }
+      }
       logger.error(`[AdminCustomers] Gagal menambahkan pelanggan: ${e.stack || e.message || e}`);
-      req.session._msg = { type: 'error', text: 'Gagal menambahkan pelanggan: ' + e.message };
+      req.session._msg = customerCreated
+        ? { type: 'success', text: 'Pelanggan sudah tersimpan. Proses lanjutan perlu diperiksa: ' + e.message }
+        : { type: 'error', text: 'Gagal menambahkan pelanggan: ' + e.message, fieldErrors: e.fieldErrors || {} };
     }
-    res.redirect('/admin/customers');
+    return registrationResponse(req, res, '/admin/customers', customerCreated, registration);
   });
 
   router.post('/customers/:id/update', requireAdminSession, upload.fields(CUSTOMER_IMAGE_FIELDS), async (req, res) => {
     try {
       req.body = req.body || {};
+      const previousCustomer = customerSvc.getCustomerById(req.params.id);
+      if (!previousCustomer) throw new Error('Pelanggan tidak ditemukan');
       const housePhotoFile = getUploadedFile(req, 'house_photo_file');
       const ktpPhotoFile = getUploadedFile(req, 'ktp_photo_file');
       req.body.nik = String(req.body.nik || '').trim();
@@ -659,7 +923,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         const existing = db.prepare('SELECT id, name FROM customers WHERE pppoe_username = ? AND id != ? LIMIT 1').get(username, Number(req.params.id));
         if (existing) throw new Error(`Username FreeRADIUS sudah dipakai pelanggan lain: ${existing.name}`);
       }
-      if (req.body.connection_type === 'pppoe' && req.body.pppoe_username) {
+      if (req.body.connection_type === 'pppoe' && req.body.pppoe_username && shouldVerifyPppoeSecret(previousCustomer, req.body)) {
         const customerId = Number(req.params.id);
         const routerId = req.body.router_id ? Number(req.body.router_id) : null;
         const username = String(req.body.pppoe_username || '').trim();
@@ -677,7 +941,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
             .get();
           if (!Array.isArray(results) || results.length === 0) throw new Error('PPPoE Username tidak ditemukan di MikroTik');
         } finally {
-          if (conn && conn.api) conn.api.close();
+          if (conn && conn.api) await conn.api.close();
         }
       }
 
@@ -708,7 +972,10 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
 
       if (updatedCustomer && networkIntegrationSvc.isRadiusCustomer(updatedCustomer)) {
         try {
-          const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(updatedCustomer, 'update');
+          const radiusResult = await networkIntegrationSvc.syncRadiusCustomer({
+            ...updatedCustomer,
+            pppoe_password: String(req.body.pppoe_password || '').trim()
+          }, 'update');
           if (!radiusResult.ok) syncWarnings.push(radiusResult.message || 'FreeRADIUS belum tersinkron');
         } catch (radiusError) {
           syncWarnings.push(`FreeRADIUS belum berhasil disinkronkan: ${radiusError.message}`);
@@ -738,9 +1005,10 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       if (!customer) throw new Error('Pelanggan tidak ditemukan');
       const provider = String(req.body.provider || 'auto').trim().toLowerCase();
       const messages = [];
-      if ((provider === 'auto' || provider === 'freeradius') && networkIntegrationSvc.isRadiusCustomer(customer)) {
-        const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(customer, 'manual_sync');
-        messages.push(radiusResult.ok ? 'FreeRADIUS tersinkron' : radiusResult.message);
+      if (provider === 'auto' || provider === 'router' || provider === 'freeradius') {
+        const result = await require('../../services/customerActivationService').verify(customer.id, { retry: true });
+        if (!result.ok) throw new Error(result.message);
+        messages.push(result.message);
       }
       if ((provider === 'auto' || provider === 'genieacs') && (customer.genieacs_tag || customer.pppoe_username)) {
         const genieResult = await networkIntegrationSvc.syncGenieAcsCustomer(customer, 'manual_refresh');
@@ -754,9 +1022,43 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
     return redirectBack(res, '/admin/customers');
   });
 
-  router.post('/customers/:id/delete', requireAdminSession, async (req, res) => {
+  router.post('/api/customers/:id/recover-service', requireAdminSession, requireFullAdminJson, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
-      await customerSvc.deleteCustomer(req.params.id);
+      const result = await require('../../services/customerActivationService').recoverService(req.params.id);
+      try {
+        require('../../services/operationsWorkspaceService').recordCustomerAction(req.params.id, 'Ulangi pemulihan layanan', result.message, {
+          role:'admin', key:String(req.session.adminId || ''), name:req.session.adminUsername || 'Admin'
+        });
+      } catch (auditError) { logger.error(`[CustomerRecovery] Catatan tindakan ${req.params.id}: ${auditError.message}`); }
+      res.status(result.ok ? 200 : 409).json(result);
+    } catch (error) {
+      res.status(409).json({ok:false,message:error.message || 'Pemulihan layanan belum berhasil.'});
+    }
+  });
+
+  router.post('/customers/:id/delete', requireAdminSession, restrictToAdmin, async (req, res) => {
+    try {
+      const customer = customerSvc.getCustomerById(req.params.id);
+      if (!customer) throw new Error('Pelanggan tidak ditemukan.');
+      const verification = verifyCustomerDeletePassword(req, req.body?.confirm_password);
+      if (!verification.ok) {
+        auditSvc.logAuditTrail({
+          action: 'DELETE_CUSTOMER_DENIED', entity_type: 'customer', entity_id: String(customer.id),
+          actor_type: 'admin', actor_name: req.session?.adminUser || 'Admin',
+          details: { customerCode: customer.customer_code, customerName: customer.name, reason: verification.code },
+          ip_address: req.ip, user_agent: req.get('user-agent') || ''
+        });
+        throw new Error(verification.message);
+      }
+      const result = await customerSvc.deleteCustomer(customer.id);
+      if (!result || Number(result.changes || 0) !== 1) throw new Error('Pelanggan tidak berhasil dihapus.');
+      auditSvc.logAuditTrail({
+        action: 'DELETE_CUSTOMER', entity_type: 'customer', entity_id: String(customer.id),
+        actor_type: 'admin', actor_name: req.session?.adminUser || 'Admin',
+        details: { customerCode: customer.customer_code, customerName: customer.name, phone: customer.phone || '' },
+        ip_address: req.ip, user_agent: req.get('user-agent') || ''
+      });
       req.session._msg = { type: 'success', text: 'Pelanggan berhasil dihapus.' };
     } catch (e) {
       logger.error(`[AdminCustomers] Gagal menghapus pelanggan ${req.params.id}: ${e.stack || e.message || e}`);
@@ -772,8 +1074,14 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       'Telepon',
       'Email',
       'Alamat',
+      'Area',
+      'Jenis Pelanggan',
+      'Jenis Billing',
+      'Mulai Billing',
       'Paket',
+      'Nama ONU',
       'Tag ONU',
+      'SN Perangkat',
       'Metode Koneksi',
       'PPPoE Username',
       'PPPoE Profile',
@@ -782,6 +1090,10 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       'Hotspot User',
       'Hotspot Profile',
       'Hotspot Binding ID',
+      'DHCP Server',
+      'Sales',
+      'Mode Insentif',
+      'Nilai Insentif',
       'Isolir Profile',
       'Status',
       'Tanggal Pasang',
@@ -795,7 +1107,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
 
     const wsTemplate = XLSX.utils.aoa_to_sheet([
       templateHeaders,
-      ['', '', '', '', '', '', '', 'billing_only', '', '', '', '', '', '', '', 'BEATISOLIR', 'active', '', 'YA', '10', '', '', '', '']
+      ['', '', '', '', '', '', 'existing', 'prepaid', '', '', '', '', '', 'billing_only', '', '', '', '', '', '', '', '', '', 'none', '0', 'BEATISOLIR', 'active', '', 'YA', '10', '', '', '', '']
     ]);
     wsTemplate['!cols'] = templateHeaders.map((header) => ({
       wch: Math.max(String(header).length + 4, 14)
@@ -811,8 +1123,12 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       ['6. Auto Isolir isi YA atau TIDAK.'],
       ['7. Format tanggal pasang disarankan YYYY-MM-DD.'],
       ['8. Isolir Profile default yang dipakai sistem saat ini: BEATISOLIR.'],
-      ['9. Metode Koneksi: billing_only, pppoe, static, atau hotspot_binding.'],
-      ['10. Hapus contoh kosong pada baris ke-2 jika tidak dipakai.']
+      ['9. Jenis Pelanggan: new, existing, atau survey. Survey tidak membuat invoice dan tidak disinkronkan ke router.'],
+      ['10. Jenis Billing: prepaid atau postpaid.'],
+      ['11. Metode Koneksi: billing_only, pppoe, pppoe_radius, hotspot_binding, dhcp, atau static.'],
+      ['12. DHCP membutuhkan router, Static IP sebagai IP reservasi, dan MAC Address.'],
+      ['13. Mode Insentif: none, nominal, atau percentage. Sales harus sudah dibuat di Pengaturan.'],
+      ['14. Hapus contoh kosong pada baris ke-2 jika tidak dipakai.']
     ]);
     wsGuide['!cols'] = [{ wch: 88 }];
 
@@ -845,8 +1161,14 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         'Telepon',
         'Email',
         'Alamat',
+        'Area',
+        'Jenis Pelanggan',
+        'Jenis Billing',
+        'Mulai Billing',
         'Paket',
+        'Nama ONU',
         'Tag ONU',
+        'SN Perangkat',
         'Metode Koneksi',
         'PPPoE Username',
         'PPPoE Profile',
@@ -855,6 +1177,10 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         'Hotspot User',
         'Hotspot Profile',
         'Hotspot Binding ID',
+        'DHCP Server',
+        'Sales',
+        'Mode Insentif',
+        'Nilai Insentif',
         'Isolir Profile',
         'Status',
         'Tanggal Pasang',
@@ -872,8 +1198,14 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         customer.phone,
         customer.email || '',
         customer.address,
+        customer.area_name || '',
+        customer.customer_type || 'existing',
+        customer.billing_type || 'prepaid',
+        customer.billing_started_at || '',
         customer.package_name || '-',
+        customer.onu_name || '',
         customer.genieacs_tag,
+        customer.device_serial_number || '',
         customer.connection_type || 'pppoe',
         customer.pppoe_username,
         customer.normal_pppoe_profile || customer.package_pppoe_profile || customer.package_name || '',
@@ -882,6 +1214,10 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         customer.hotspot_username || '',
         customer.hotspot_profile || '',
         customer.hotspot_binding_id || '',
+        customer.dhcp_server || '',
+        customer.sales_name || '',
+        customer.incentive_mode || 'none',
+        customer.incentive_value || 0,
         customer.isolir_profile,
         customer.status,
         customer.install_date,
@@ -926,6 +1262,8 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
 
       const packages = customerSvc.getAllPackages();
       const odps = odpSvc.getAllOdps();
+      const areas = customerCommercialSvc.listAreas({ includeInactive: true });
+      const salesPeople = customerCommercialSvc.listSales({ includeInactive: true });
       let count = 0;
 
       for (const row of rows) {
@@ -944,6 +1282,16 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         const pkg = packages.find((item) => item.name === pkgName);
         const odpName = cleanRow.ODP || cleanRow.odp || cleanRow['ODP Name'];
         const odp = odps.find((item) => item.name === odpName);
+        const areaName = String(cleanRow.Area || cleanRow.area || '').trim();
+        const area = areas.find((item) => String(item.name).toLowerCase() === areaName.toLowerCase());
+        const salesName = String(cleanRow.Sales || cleanRow.sales || '').trim();
+        const sales = salesPeople.find((item) => String(item.name).toLowerCase() === salesName.toLowerCase());
+        const requestedCustomerType = String(cleanRow['Jenis Pelanggan'] || cleanRow.customer_type || 'existing').trim().toLowerCase();
+        const requestedBillingType = String(cleanRow['Jenis Billing'] || cleanRow.billing_type || 'prepaid').trim().toLowerCase();
+        const requestedIncentiveMode = String(cleanRow['Mode Insentif'] || cleanRow.incentive_mode || 'none').trim().toLowerCase();
+        if (!customerCommercialSvc.CUSTOMER_TYPES.has(requestedCustomerType)) throw new Error(`Jenis pelanggan tidak valid untuk ${name}.`);
+        if (!customerCommercialSvc.BILLING_TYPES.has(requestedBillingType)) throw new Error(`Jenis billing tidak valid untuk ${name}.`);
+        if (!customerCommercialSvc.INCENTIVE_MODES.has(requestedIncentiveMode)) throw new Error(`Mode insentif tidak valid untuk ${name}.`);
 
         const data = {
           customer_code: cleanRow['ID Pelanggan'] || cleanRow.customer_code || cleanRow.kode_pelanggan || '',
@@ -951,11 +1299,17 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
           phone: cleanRow.Telepon || cleanRow.phone || cleanRow.Phone,
           email: cleanRow.Email || cleanRow.email || cleanRow.email_address,
           address: cleanRow.Alamat || cleanRow.address || cleanRow.Address,
+          area_id: area ? area.id : null,
+          customer_type: requestedCustomerType,
+          billing_type: requestedBillingType,
+          billing_started_at: cleanRow['Mulai Billing'] || cleanRow.billing_started_at || '',
           package_id: pkg ? pkg.id : null,
           odp_id: odp ? odp.id : null,
           lat: cleanRow.Latitude || cleanRow.latitude || cleanRow.Lat || '',
           lng: cleanRow.Longitude || cleanRow.longitude || cleanRow.Lng || '',
           genieacs_tag: cleanRow['Tag ONU'] || cleanRow.genieacs_tag,
+          onu_name: cleanRow['Nama ONU'] || cleanRow.onu_name || '',
+          device_serial_number: cleanRow['SN Perangkat'] || cleanRow.device_serial_number || '',
           connection_type: cleanRow['Metode Koneksi'] || cleanRow.connection_type || cleanRow.koneksi || cleanRow.layanan || 'pppoe',
           pppoe_username: cleanRow['PPPoE Username'] || cleanRow.pppoe_username,
           normal_pppoe_profile: cleanRow['PPPoE Profile'] || cleanRow.pppoe_profile || '',
@@ -964,6 +1318,10 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
           hotspot_username: cleanRow['Hotspot User'] || cleanRow.hotspot_username || cleanRow.hotspot_user || '',
           hotspot_profile: cleanRow['Hotspot Profile'] || cleanRow.hotspot_profile || '',
           hotspot_binding_id: cleanRow['Hotspot Binding ID'] || cleanRow.hotspot_binding_id || '',
+          dhcp_server: cleanRow['DHCP Server'] || cleanRow.dhcp_server || '',
+          sales_id: sales ? sales.id : null,
+          incentive_mode: requestedIncentiveMode,
+          incentive_value: cleanRow['Nilai Insentif'] || cleanRow.incentive_value || 0,
           isolir_profile: cleanRow['Isolir Profile'] || cleanRow.isolir_profile || 'BEATISOLIR',
           status: (cleanRow.Status || cleanRow.status || 'active').toLowerCase(),
           install_date: cleanRow['Tanggal Pasang'] || cleanRow.install_date,
@@ -979,7 +1337,8 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
           customerSvc.updateCustomer(id, data);
         } else {
           logger.info(`[Import] Creating new customer: ${name}`);
-          customerSvc.createCustomer(data);
+          const createResult = customerSvc.createCustomer(data);
+          initializeCustomerBilling(customerSvc.getCustomerById(createResult.lastInsertRowid));
         }
         count += 1;
       }
@@ -1010,15 +1369,31 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
     return forceAdminRedirect(res, redirectTarget);
   });
 
-  router.post('/customers/:id/unisolate', requireAdminSession, async (req, res) => {
+  router.post('/customers/:id/unisolate', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
     try {
-      await customerSvc.activateCustomer(req.params.id);
+      const actorName = String(req.session?.adminName || req.session?.adminUser || req.session?.username || 'Admin');
+      const isolationHold = customerSvc.createIsolationHoldFromInput(req.body || {}, { createdBy: actorName });
+      await customerSvc.activateCustomer(req.params.id, { isolationHold });
       const customer = customerSvc.getCustomerById(req.params.id);
-      req.session._msg = { type: 'success', text: `Layanan pelanggan "${customer.name}" berhasil diaktifkan kembali.` };
+      const holdText = isolationHold?.mode === 'grace'
+        ? ` Kelonggaran aktif sampai ${new Date(isolationHold.until).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'long', year: 'numeric' })}; setelah itu isolir otomatis berlaku kembali bila tagihan belum lunas.`
+        : isolationHold?.mode === 'manual'
+          ? ' Isolir otomatis ditahan sampai admin mengisolir manual atau pembayaran diproses.'
+          : ' Isolir otomatis tetap aktif sesuai status tagihan.';
+      req.session._msg = { type: 'success', text: `Layanan pelanggan "${customer.name}" berhasil dibuka.${holdText}` };
     } catch (e) {
       req.session._msg = { type: 'error', text: 'Gagal aktivasi: ' + e.message };
     }
     return redirectBack(res, '/admin/customers');
+  });
+
+  router.post('/customers/:id/package-order', requireAdminSession, (req,res) => {
+    try {
+      const customer=customerSvc.getCustomerById(req.params.id);
+      if(!customer)return res.status(404).json({error:'Pelanggan tidak ditemukan.'});
+      const result=require('../../services/prepaidPackageService').createOrder(customer.id);
+      return res.json({...result,url:'/admin/billing?search='+encodeURIComponent(customer.customer_code||customer.name)});
+    } catch(error) { return res.status(400).json({error:error.message}); }
   });
 
   router.post('/customers/:id/billing/generate', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
@@ -1150,10 +1525,11 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       const { month, months, year, paid_by_name, notes } = req.body;
       const y = parseInt(year, 10);
       const paidBy = resolvePaidByName(req, paid_by_name);
+    const paymentData = manualPaymentData(req.body, resolvePaymentActor(req, paidBy), paidBy);
       const customer = customerSvc.getCustomerById(req.params.id);
 
       if (months != null) {
-        const sum = billingSvc.payInvoicesForCustomerMonths(req.params.id, y, months, paidBy, notes);
+      const sum = billingSvc.payInvoicesForCustomerMonths(req.params.id, y, months, paidBy, notes, paymentData);
         const done = sum.paidMonths.length;
         const already = sum.alreadyPaidMonths.length;
         const created = sum.createdMonths.length;
@@ -1171,7 +1547,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
         }
       } else {
         const m = parseInt(month, 10);
-        const result = billingSvc.payInvoiceForCustomerPeriod(req.params.id, m, y, paidBy, notes);
+      const result = billingSvc.payInvoiceForCustomerPeriod(req.params.id, m, y, paidBy, notes, paymentData);
         if (result.alreadyPaid) {
           req.session._msg = { type: 'success', text: `Tagihan periode ${m}/${y} untuk "${result.customerName}" sudah lunas.` };
         } else {
@@ -1191,7 +1567,7 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
       }
 
       const freshCustomer = customerSvc.getAllCustomers().find((item) => String(item.id) === String(req.params.id));
-      const prepaidCoverage = billingSvc.getPrepaidCoverage(req.params.id);
+      const prepaidCoverage = billingSvc.getPaymentCoverage(req.params.id);
       if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
         await customerSvc.activateCustomer(req.params.id);
       }
@@ -1231,6 +1607,20 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
     res.redirect('/admin/packages');
   });
 
+  const lifecycleSvc = require('../../services/customerLifecycleService');
+  lifecycleSvc.ensureSchema();
+  router.get('/customer-lifecycle', requireAdminSession, restrictToAdmin, (req,res) => {
+    res.render('admin/customer_lifecycle', { title:'Tindak Lanjut Pelanggan',company:company(),
+      rows:lifecycleSvc.list(),msg:flashMsg(req) });
+  });
+  router.post('/customer-lifecycle/:id/review', requireAdminSession, restrictToAdmin, express.urlencoded({extended:true}), (req,res) => {
+    try {
+      lifecycleSvc.saveReview(Number(req.params.id),req.body,String(req.session.adminName || 'Admin'));
+      req.session._msg={type:'success',text:'Tindak lanjut tersimpan. Layanan tidak langsung berubah. Isolir terverifikasi lebih dari 3 bulan dapat menjadi nonaktif pada pemeriksaan harian pukul 06.15 WIB, kecuali masih ditunda atau pembayaran sudah mencukupi.'};
+    } catch(error) { req.session._msg={type:'error',text:error.message}; }
+    res.redirect('/admin/customer-lifecycle');
+  });
+
   router.post('/packages/:id/delete', requireAdminSession, (req, res) => {
     try {
       customerSvc.deletePackage(req.params.id);
@@ -1241,3 +1631,5 @@ module.exports = function registerCustomerRoutes(router, deps = {}) {
     res.redirect('/admin/packages');
   });
 };
+
+module.exports.shouldVerifyPppoeSecret = shouldVerifyPppoeSecret;

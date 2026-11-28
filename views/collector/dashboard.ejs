@@ -618,15 +618,17 @@
   <div class="collector-topbar-inner">
     <div class="collector-brand">
       <div class="collector-brand-badge">
-        <img src="<%= (typeof logoUrl !== 'undefined' && logoUrl) ? logoUrl : '/img/mss-logo.png' %>" alt="Logo <%= company %>" onerror="this.onerror=null;this.src='/img/mss-logo.png'">
+        <img src="<%= (typeof logoUrl !== 'undefined' && logoUrl) ? logoUrl : '/img/sickas-logo.png' %>" alt="Logo <%= company %>" onerror="this.onerror=null;this.src='/img/sickas-logo.png'">
       </div>
       <div style="min-width:0">
         <div class="collector-brand-title">Portal Kolektor</div>
         <div class="collector-brand-sub"><%= collectorDisplayName %> - <%= company %></div>
-        <%- include('../partials/partner_brand_badge', { settings: (typeof settings !== 'undefined' ? settings : {}), variant: 'topbar' }) %>
       </div>
     </div>
     <div class="collector-topbar-actions">
+      <a class="icon-btn" href="/collector/settlements" aria-label="Kas dan setoran" title="Kas & Setoran">
+        <i class="bi bi-wallet2"></i>
+      </a>
       <button class="icon-btn" type="button" data-theme-toggle aria-label="Ganti tema">
         <i class="bi bi-sun"></i>
       </button>

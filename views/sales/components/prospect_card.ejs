@@ -1,0 +1,13 @@
+<% const displayName=prospect.name||'Pendaftaran baru'; const initial=displayName.trim().slice(0,1).toUpperCase(); const isDraft=prospect.submission_state==='draft'; const detailHref=isDraft?'/sales/drafts/'+prospect.id:'/sales/prospects/'+prospect.id; %>
+<article class="prospect-card" id="prospect-<%= prospect.id %>">
+  <a class="prospect-card-main" href="<%= detailHref %>">
+    <span class="prospect-avatar"><%= initial %></span>
+    <span class="prospect-content">
+      <span class="prospect-title-row"><strong><%= displayName %></strong><%- include('status_badge',{status:prospect.status,submissionState:prospect.submission_state}) %></span>
+      <span class="prospect-address"><i class="bi bi-geo-alt"></i><%= prospect.address||prospect.area_name||'Alamat belum dilengkapi' %></span>
+      <span class="prospect-meta"><%= prospect.package_name||'Paket belum dipilih' %><i aria-hidden="true"></i><%= isDraft?'Disimpan':'Diperbarui' %> <%= prospect.updated_at||prospect.created_at %></span>
+    </span>
+    <i class="bi bi-chevron-right prospect-chevron" aria-hidden="true"></i>
+  </a>
+  <% if(isDraft){ %><div class="prospect-draft-actions"><a href="/sales/drafts/<%= prospect.id %>">Lanjutkan tahap <%= prospect.draft_step %></a><form method="post" action="/sales/drafts/<%= prospect.id %>/discard" data-confirm-discard><button type="submit">Buang draft</button></form></div><% } %>
+</article>

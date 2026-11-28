@@ -1,0 +1,14 @@
+<%- include('../components/page_header',{backHref:'/sales',eyebrow:'CRM Sales',heading:'Data Prospek',description:'Pantau setiap calon pelanggan dari satu tempat.',actionHref:'/sales/prospects/new',actionLabel:'Tambah',actionIcon:'plus-lg'}) %>
+<nav class="sales-tabs" aria-label="Data pelanggan"><a href="/sales/customers" class="<%= view==='customers'?'is-active':'' %>">Pelanggan Saya</a><a href="/sales/prospects" class="<%= view==='prospects'?'is-active':'' %>">Prospek</a></nav>
+<form class="sales-filter" method="get" action="/sales/prospects">
+  <input type="hidden" name="status" value="<%= filters.status %>">
+  <label class="sales-search"><i class="bi bi-search"></i><input type="search" name="search" value="<%= filters.search %>" placeholder="Cari nama, alamat, atau no. HP…" aria-label="Cari nama, alamat, atau nomor HP"><button type="submit" aria-label="Cari"><i class="bi bi-arrow-right"></i></button></label>
+  <select name="area_id" aria-label="Filter wilayah" onchange="this.form.submit()"><option value="">Semua wilayah</option><% areas.forEach(area=>{ %><option value="<%= area.id %>" <%= Number(filters.area_id)===area.id?'selected':'' %>><%= area.name %></option><% }) %></select>
+</form>
+<nav class="sales-tabs" aria-label="Status prospek">
+  <% [['','Semua'],['draft','Draft'],['pending','Prospek'],['reviewed','Siap Dipasang'],['converted','Terpasang'],['rejected','Batal']].forEach(([key,label])=>{ const query=new URLSearchParams();if(key)query.set('status',key);if(filters.search)query.set('search',filters.search);if(filters.area_id)query.set('area_id',filters.area_id); %><a href="/sales/prospects?<%= query %>" class="<%= filters.status===key?'is-active':'' %>"><%= label %></a><% }) %>
+</nav>
+<div class="sales-list-heading"><strong><%= prospects.length %> prospek</strong><span><%= filters.status==='draft'?'Belum dikirim':'Data terbaru' %></span></div>
+<% if(!prospects.length){ %><%- include('../components/empty_state',{icon:'person-plus',heading:'Belum ada prospek',description:'Mulai tambahkan calon pelanggan untuk memperluas jaringan SICKAS.',actionHref:'/sales/prospects/new',actionLabel:'Tambah Prospek'}) %>
+<% }else{ %><div class="sales-list"><% prospects.forEach(prospect=>{ %><%- include('../components/prospect_card',{prospect}) %><% }) %></div><% } %>
+<a class="sales-fab" href="/sales/prospects/new"><i class="bi bi-plus-lg"></i><span>Tambah Prospek</span></a>

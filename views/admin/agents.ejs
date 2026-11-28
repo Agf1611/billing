@@ -84,6 +84,7 @@
   </div>
 
   <div class="page agent-page">
+    <%- include('../partials/voucher_history', { historyEndpoint: '/admin/agents/voucher-history' }) %>
     <% if (msg) { %>
       <div class="alert alert-<%= msg.type==='error'?'d':'s' %>"><%= msg.text %></div>
     <% } %>

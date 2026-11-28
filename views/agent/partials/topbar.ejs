@@ -2,13 +2,13 @@
   <div class="inner">
     <div class="brand">
       <div class="icon">
-        <img class="agent-brand-logo" src="<%= (typeof logoUrl !== 'undefined' && logoUrl) ? logoUrl : '/img/mss-logo.png' %>" alt="Logo <%= company %>" style="width:32px!important;min-width:32px!important;max-width:32px!important;height:32px!important;min-height:32px!important;max-height:32px!important;object-fit:contain!important;display:block!important;flex:0 0 32px!important;" onerror="this.onerror=null;this.src='/img/mss-logo.png'">
+        <img class="agent-brand-logo" src="<%= (typeof logoUrl !== 'undefined' && logoUrl) ? logoUrl : '/img/sickas-logo.png' %>" alt="Logo <%= company %>" onerror="this.onerror=null;this.src='/img/sickas-logo.png'">
       </div>
       <div class="agent-brand-copy">
-        <p class="title">Agent: <%= agent?.name || '-' %></p>
+        <p class="agent-brand-eyebrow">Portal Agent</p>
+        <p class="title"><%= agent?.name || '-' %></p>
         <div class="agent-brand-meta">
           <p class="sub"><%= company %></p>
-          <%- include('../../partials/partner_brand_badge', { settings: (typeof settings !== 'undefined' ? settings : {}), variant: 'topbar' }) %>
         </div>
       </div>
     </div>

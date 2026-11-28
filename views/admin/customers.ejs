@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -9,6 +9,46 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <link rel="stylesheet" href="/css/admin.css">
   <style>
+    #editModal .mb{max-width:760px;max-height:min(92dvh,920px);display:flex;flex-direction:column;overflow:hidden;border-radius:18px}
+    #editModal .mh{flex:none;padding:16px 20px;background:var(--surface-strong)}
+    #editModal .mc{width:36px;height:36px;border-radius:8px;flex:none}
+    #editModal .customer-edit-identity{font-size:12px;color:var(--muted);margin-top:5px;overflow-wrap:anywhere}
+    #editForm{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+    #editForm .mbody{overflow-y:auto;overscroll-behavior:contain;padding:16px 20px;min-height:0}
+    #editForm .mf{flex:none;background:var(--surface-strong);padding:12px 20px}
+    .customer-edit-intro{font-size:12px;line-height:1.5;color:var(--muted);margin:0 0 12px}
+    .customer-edit-section{border:1px solid var(--border);border-radius:12px;margin-bottom:10px;overflow:clip}
+    .customer-edit-section>summary{padding:13px 14px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;background:var(--surface-soft)}
+    .customer-edit-section>summary::-webkit-details-marker{display:none}
+    .customer-edit-section>summary::after{content:'+';font-size:19px;line-height:1;color:var(--muted)}
+    .customer-edit-section[open]>summary::after{content:'−'}
+    .customer-edit-section>summary strong{font-size:13px;font-weight:650;display:block}
+    .customer-edit-section>summary small{display:block;margin-top:4px;color:var(--muted);font-size:11px;line-height:1.4}
+    .customer-edit-section>summary:focus-visible{outline:2px solid var(--primary);outline-offset:-3px}
+    .customer-edit-fields{padding:14px}
+    #editForm .form-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    #editForm .fl{font-size:12px;line-height:1.4}
+    #editForm :is(.fc,.fs){min-height:42px;font-size:13px;border-radius:9px}
+    #editForm textarea.fc{min-height:72px;resize:vertical}
+    #editForm .fg{min-width:0;margin-bottom:12px}
+    #editForm .hint{font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+    #editForm .customer-form-section{font-size:12px;margin:16px 0 10px}
+    #editForm :is(.discount-toggle-card,.speed-boost-card){margin-bottom:14px;border-radius:10px;box-shadow:none}
+    .customer-edit-advanced>summary{font-size:12px;cursor:pointer;padding:12px 0;color:var(--muted)}
+    #editPppoeComment{display:block;font-size:12px;line-height:1.5;margin:5px 0 12px;overflow-wrap:anywhere}
+    @media(max-width:600px){
+      #editModal .mb{width:100%;max-height:96dvh;border-radius:16px 16px 0 0}
+      #editModal :is(.mh,.mbody,.mf){padding-left:14px;padding-right:14px}
+      #editForm .form-row{grid-template-columns:1fr;gap:0}
+      #editForm .customer-edit-fields{padding:12px}
+      #editForm .mf .btn{flex:1;justify-content:center;min-height:42px}
+      #editForm :is(.fc,.fs){font-size:16px}
+    }
+      .customer-payment-history{display:grid;gap:3px;margin-top:7px;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+      .customer-payment-history>span{color:var(--muted)}
+      .customer-payment-history strong{font-weight:600}
+      .customer-payment-history>span.text-danger{color:var(--danger,#dc3545)}
+
     .usage-bar { height: 4px; background: var(--bg3); border-radius: 2px; margin: 4px 0; overflow: hidden; width: 100px; }
     .usage-fill { height: 100%; width: var(--p, 0%); background: var(--b, var(--primary)); transition: width 0.3s; }
     #picker-map { height: 400px; width: 100%; border-radius: 8px; margin-bottom: 15px; }
@@ -16,6 +56,22 @@
     .location-input-group{display:flex;gap:6px;align-items:stretch}
     .location-input-group .fc{flex:1}
     .location-action-btn{min-width:42px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+    .pppoe-combobox-menu{max-height:min(190px,32dvh);margin-top:6px;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:10px;background:var(--surface-strong);box-shadow:var(--shadow);}
+    .pppoe-combobox-menu[hidden]{display:none!important}
+    .pppoe-combobox-option{width:100%;min-height:42px;display:flex;align-items:center;padding:9px 11px;border:0;border-bottom:1px solid var(--border);background:transparent;color:var(--text);text-align:left;overflow-wrap:anywhere}
+    .pppoe-combobox-option:last-child{border-bottom:0}
+    .pppoe-combobox-option:hover,.pppoe-combobox-option:focus-visible{background:color-mix(in srgb,var(--primary) 10%,var(--surface-strong));color:var(--primary);outline:0}
+    @media(max-width:760px){
+      #addModal .mf,
+      #editModal .mf{position:sticky;bottom:0;z-index:4;background:var(--surface-strong)}
+      body.customer-form-keyboard-open #addModal .mf,
+      body.customer-form-keyboard-open #editModal .mf{
+        position:static;
+        display:flex;
+        padding-bottom:max(14px,env(safe-area-inset-bottom));
+        box-shadow:none;
+      }
+    }
     .picker-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
     .picker-toolbar .btn{min-height:38px}
     .picker-toolbar .hint{margin:0}
@@ -209,6 +265,7 @@
       width:min(94vw, 860px);
       max-width:860px;
     }
+    .customer-form-section{margin:14px 0 8px;padding-top:12px;border-top:1px solid var(--border);font-size:11px;font-weight:900;color:var(--muted);text-transform:uppercase;letter-spacing:0}
     .payment-admin-modal .mbody{
       padding:22px 24px;
     }
@@ -279,6 +336,8 @@
       white-space:nowrap;
     }
     .customer-filter-panel select.mobile-filter-field[name="status"]{min-width:140px}
+    .customer-service-health{display:grid;gap:3px;margin-top:5px;font-size:10.5px;line-height:1.45;overflow-wrap:anywhere;color:var(--muted)}
+    .customer-service-health strong{font-weight:600;color:var(--text)}
     .customer-filter-panel select.mobile-filter-field[name="segment"]{min-width:160px}
     .customer-filter-panel select.mobile-filter-field[name="connection_type"]{min-width:150px}
     .customer-filter-panel select.mobile-filter-field[name="month"]{min-width:124px}
@@ -1341,6 +1400,12 @@
       const currentFilterSegment = typeof filterSegment !== 'undefined' ? filterSegment : '';
       const currentFilterConnectionType = typeof filterConnectionType !== 'undefined' ? String(filterConnectionType || '') : '';
       const currentFilterPackageId = typeof filterPackageId !== 'undefined' ? Number(filterPackageId || 0) : 0;
+      const currentFilterAreaId = typeof filterAreaId !== 'undefined' ? Number(filterAreaId || 0) : 0;
+      const currentFilterSalesId = typeof filterSalesId !== 'undefined' ? Number(filterSalesId || 0) : 0;
+      const currentFilterCustomerType = typeof filterCustomerType !== 'undefined' ? String(filterCustomerType || '') : '';
+      const currentFilterBillingType = typeof filterBillingType !== 'undefined' ? String(filterBillingType || '') : '';
+      const safeAreas = typeof areas !== 'undefined' && Array.isArray(areas) ? areas : [];
+      const safeSalesPeople = typeof salesPeople !== 'undefined' && Array.isArray(salesPeople) ? salesPeople : [];
       const currentBillingDayStart = typeof billingDayStart !== 'undefined' ? billingDayStart : '';
       const currentBillingDayEnd = typeof billingDayEnd !== 'undefined' ? billingDayEnd : '';
       const currentSelectedMonth = typeof selectedMonth !== 'undefined' ? selectedMonth : (new Date().getMonth() + 1);
@@ -1377,7 +1442,7 @@
       const currentFilterPackage = currentFilterPackageId > 0 && Array.isArray(packages)
         ? packages.find((pkg) => Number(pkg.id || 0) === currentFilterPackageId)
         : null;
-      const connectionTypeLabels = { billing_only: 'Billing saja', pppoe: 'PPPoE', pppoe_radius: 'FreeRADIUS', static: 'Static IP', hotspot_binding: 'Hotspot Binding' };
+      const connectionTypeLabels = { billing_only: 'Billing saja', pppoe: 'PPPoE', pppoe_radius: 'FreeRADIUS', static: 'Static IP', dhcp: 'DHCP Reservasi', hotspot_binding: 'Hotspot Binding' };
       const currentStatusLabel = currentFilterSegment === 'new'
         ? `Pelanggan Baru ${reportMonthLabel} ${reportYearLabel}`
         : currentFilterStatus === 'active'
@@ -1409,6 +1474,10 @@
               <input type="hidden" name="status" value="<%= currentFilterStatus || '' %>">
               <input type="hidden" name="package_id" value="<%= currentFilterPackageId || '' %>">
               <input type="hidden" name="connection_type" value="<%= currentFilterConnectionType || '' %>">
+              <input type="hidden" name="area_id" value="<%= currentFilterAreaId || '' %>">
+              <input type="hidden" name="sales_id" value="<%= currentFilterSalesId || '' %>">
+              <input type="hidden" name="customer_type" value="<%= currentFilterCustomerType || '' %>">
+              <input type="hidden" name="billing_type" value="<%= currentFilterBillingType || '' %>">
               <input type="hidden" name="segment" value="<%= currentFilterSegment || '' %>">
               <input type="hidden" name="billingDayStart" value="<%= currentBillingDayStart || '' %>">
               <input type="hidden" name="billingDayEnd" value="<%= currentBillingDayEnd || '' %>">
@@ -1541,6 +1610,10 @@
           billingDayEnd: currentBillingDayEnd || '',
           package_id: currentFilterPackageId || '',
           connection_type: currentFilterConnectionType || '',
+          area_id: currentFilterAreaId || '',
+          sales_id: currentFilterSalesId || '',
+          customer_type: currentFilterCustomerType || '',
+          billing_type: currentFilterBillingType || '',
           segment: currentFilterSegment || '',
           month: currentSelectedMonth || '',
           year: currentSelectedYear || '',
@@ -1577,6 +1650,8 @@
       <div class="card-hd">
         <h6><i class="bi bi-people"></i> <%= t('admin.customers.list', 'Daftar Pelanggan') %> (<%= totalCustomerRows %>)</h6>
         <div class="page-tools">
+          <% if (currentFilterStatus === 'suspended') { %><a class="btn btn-g btn-sm" href="<%= buildCustomerFilterHref({ sortBy: 'last_payment', sortDir: 'asc', page: 1 }) %>"><i class="bi bi-sort-up"></i> Paling lama belum bayar</a><% } %>
+          <% if (typeof session !== 'undefined' && session.isAdmin) { %><a href="/admin/app-invitations" class="btn btn-g btn-sm" aria-label="Aplikasi pelanggan"><i class="bi bi-phone"></i> <span class="tool-label">Aplikasi Pelanggan</span></a><% } %>
           <% if (!(typeof session !== 'undefined' && session.isCashier && !session.isAdmin)) { %>
           <a href="/admin/customers/export" class="btn btn-g btn-sm" aria-label="<%= t('admin.customers.export_excel', 'Export Excel') %>"><i class="bi bi-file-earmark-excel"></i> <span class="tool-label"><%= t('admin.customers.export_excel', 'Export Excel') %></span></a>
           <button class="btn btn-g btn-sm" onclick="openModal('importModal')" aria-label="<%= t('admin.customers.import_excel', 'Import Excel') %>"><i class="bi bi-file-earmark-arrow-up"></i> <span class="tool-label"><%= t('admin.customers.import_excel', 'Import Excel') %></span></button>
@@ -1594,7 +1669,7 @@
                 <span class="desktop-filter-eyebrow">Pencarian Cepat</span>
                 <div class="sinput" style="max-width:420px">
                   <i class="bi bi-search"></i>
-                  <input class="fc" id="customerSearchInput" name="search" list="customerSearchSuggestions" autocomplete="off" placeholder="<%= t('admin.customers.search_placeholder', 'Cari nama, telepon, PPPoE, hotspot, MAC...') %>" value="<%= currentSearch %>">
+                  <input class="fc" id="customerSearchInput" name="search" list="customerSearchSuggestions" autocomplete="off" aria-label="Cari pelanggan: nama, WhatsApp, alamat, PPPoE, SN, ONU, atau MAC" placeholder="Nama, WA, alamat, PPPoE, SN / ONU…" value="<%= currentSearch %>">
                   <datalist id="customerSearchSuggestions"></datalist>
                 </div>
               </div>
@@ -1735,7 +1810,7 @@
               </th>
               <th>
                 <a href="<%= getCustomerSortHref('status') %>" class="sort-link <%= currentSortBy === 'status' ? 'is-active' : '' %>">
-                  <span><%= t('admin.customers.table.status', 'Status') %> / Auto Isolir</span>
+                  <span>Layanan & koneksi</span>
                   <i class="bi <%= getCustomerSortIcon('status') %> sort-icon"></i>
                 </a>
               </th>
@@ -1772,9 +1847,9 @@
               const rowBoostLabel = rowBoostActive ? rowBoostDate.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) : '';
               const rowConnectionLabel = connectionTypeLabels[rowConnectionType] || 'PPPoE';
               const rowConnectionInfo = rowConnectionType === 'hotspot_binding'
-                ? [c.hotspot_username, c.mac_address, c.static_ip].filter(Boolean).join(' â€¢ ')
+                ? [c.hotspot_username, c.mac_address, c.static_ip].filter(Boolean).join(' • ')
                 : rowConnectionType === 'static'
-                  ? [c.static_ip, c.mac_address].filter(Boolean).join(' â€¢ ')
+                  ? [c.static_ip, c.mac_address].filter(Boolean).join(' • ')
                   : rowConnectionType === 'billing_only'
                     ? 'Tanpa sinkron MikroTik'
                   : String(c.pppoe_username || '').trim();
@@ -1841,6 +1916,8 @@
               <td><div class="customer-table-address"><%= c.address || '-' %></div></td>
               <td>
                 <div class="customer-status-stack">
+                <%- include('partials/customer_service_health', { c }) %>
+                <%- include('partials/customer_payment_history', { c }) %>
                 <% if (c.status==='active') { %><span class="badge bs"><i class="bi bi-circle-fill" style="font-size:7px"></i><%= t('admin.customers.filter.active', 'Aktif') %></span>
                 <% } else if (c.status==='suspended') { %><span class="badge bw"><%= t('admin.customers.filter.suspended', 'Suspend') %></span>
                 <% } else { %><span class="badge bm"><%= t('admin.customers.filter.inactive', 'Nonaktif') %></span><% } %>
@@ -1857,7 +1934,7 @@
                 <% if (c.unpaid_count > 0) { %>
                   <span class="badge bd"><%= c.unpaid_count %> <%= t('admin.customers.unpaid_suffix', 'tagihan') %></span>
                   <div class="customer-table-unpaid-note">Perlu tindak lanjut</div>
-                <% } else { %><span class="text-muted" style="font-size:12px"><%= t('admin.customers.paid_label', 'Lunas') %></span><% } %>
+                <% } else { %><span class="text-muted" style="font-size:12px"><%= c.service_health?.billing || t('admin.customers.paid_label', 'Lunas') %></span><% } %>
                 </div>
               </td>
               <td>
@@ -1888,7 +1965,7 @@
                 <% } %>
                 <% if (!(typeof session !== 'undefined' && session.isCashier && !session.isAdmin)) { %>
                 <button class="btn btn-g btn-icon btn-sm" title="<%= t('common.edit', 'Edit') %>" data-idx="<%= i %>" onclick="editCust(+this.dataset.idx)"><i class="bi bi-pencil"></i></button>
-                <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" data-confirm-msg=<%- JSON.stringify(t('admin.customers.confirm_delete', 'Hapus pelanggan ini?')) %> onsubmit="return confirm(this.dataset.confirmMsg)">
+                <form method="POST" action="/admin/customers/<%= c.id %>/delete" style="display:inline" class="customer-delete-form" data-customer-name="<%= c.name %>" data-customer-code="<%= c.customer_code || ('SCK' + c.id) %>">
                   <button class="btn btn-d btn-icon btn-sm" title="<%= t('common.delete', 'Hapus') %>"><i class="bi bi-trash"></i></button>
                 </form>
                 <% } %>
@@ -1917,9 +1994,9 @@
             const cardConnectionType = String(c.connection_type || 'pppoe');
             const cardConnectionLabel = connectionTypeLabels[cardConnectionType] || 'PPPoE';
             const cardConnectionInfo = cardConnectionType === 'hotspot_binding'
-              ? [c.hotspot_username, c.mac_address, c.static_ip].filter(Boolean).join(' â€¢ ')
+              ? [c.hotspot_username, c.mac_address, c.static_ip].filter(Boolean).join(' • ')
                 : cardConnectionType === 'static'
-                  ? [c.static_ip, c.mac_address].filter(Boolean).join(' â€¢ ')
+                  ? [c.static_ip, c.mac_address].filter(Boolean).join(' • ')
                   : cardConnectionType === 'billing_only'
                     ? 'Tanpa sinkron MikroTik'
                   : String(c.pppoe_username || '').trim();
@@ -1944,11 +2021,13 @@
               </div>
             </div>
 
+            <%- include('partials/customer_payment_history', { c }) %>
+            <%- include('partials/customer_service_health', { c }) %>
             <div class="customer-chip-row">
               <% if (c.unpaid_count > 0) { %>
                 <span class="badge bd"><%= c.unpaid_count %> tagihan</span>
               <% } else { %>
-                <span class="badge bs">Lunas</span>
+                <span class="badge bs"><%= c.service_health?.billing || 'Lunas' %></span>
               <% } %>
               <span class="badge bm">Auto: <%= c.auto_isolate === 0 ? 'OFF' : 'Tgl ' + (c.isolate_day || 10) %></span>
               <% if (c.package_name) { %>
@@ -2032,7 +2111,7 @@
               <button class="btn btn-g btn-sm" type="button" title="Edit" data-idx="<%= i %>" onclick="editCust(+this.dataset.idx)">
                 <span class="action-mini"><i class="bi bi-pencil"></i><span class="action-label">Edit</span></span>
               </button>
-              <form method="POST" action="/admin/customers/<%= c.id %>/delete" data-confirm-msg=<%- JSON.stringify(t('admin.customers.confirm_delete', 'Hapus pelanggan ini?')) %> onsubmit="return confirm(this.dataset.confirmMsg)">
+              <form method="POST" action="/admin/customers/<%= c.id %>/delete" class="customer-delete-form" data-customer-name="<%= c.name %>" data-customer-code="<%= c.customer_code || ('SCK' + c.id) %>">
                 <button class="btn btn-d btn-sm" type="submit" title="Hapus" style="width:100%">
                   <span class="action-mini"><i class="bi bi-trash"></i><span class="action-label">Hapus</span></span>
                 </button>
@@ -2059,50 +2138,31 @@
 <div class="mo" id="addModal">
   <div class="mb">
     <div class="mh"><span class="mt"><i class="bi bi-person-plus"></i> Tambah Pelanggan</span><button class="mc" onclick="closeModal('addModal')">&times;</button></div>
-    <form method="POST" action="/admin/customers" enctype="multipart/form-data" data-speed-boost-form="add">
+    <form method="POST" action="/admin/customers" enctype="multipart/form-data" data-speed-boost-form="add" data-registration-form data-registration-wizard>
+      <% if (typeof publicRequest !== 'undefined' && publicRequest) { %>
+      <input type="hidden" name="public_request_id" value="<%= publicRequest.id %>">
+      <p class="alert alert-s">Persetujuan pengajuan formulir #<%= publicRequest.id %>. Lengkapi NIK, petugas pemasang, foto, dan data layanan. Pelanggan baru dibuat setelah Anda menekan Setujui &amp; daftarkan pelanggan.</p>
+      <% } %>
+      <input type="hidden" name="prospect_id" value="<%= typeof salesProspect !== 'undefined' && salesProspect ? salesProspect.id : '' %>">
       <div class="mbody">
-        <div class="form-row">
-          <div class="fg"><label class="fl">Nama Lengkap *</label><input class="fc" name="name" required placeholder="John Doe"></div>
-          <div class="fg"><label class="fl">No. Telepon / WA</label><input class="fc" name="phone" placeholder="08xxx"></div>
+<section class="registration-step" data-registration-step data-step-label="Data pelanggan"><h2>Data pelanggan</h2><%- include('../partials/customer_registration_identity', {variant:'admin',identityKey:'add_identity'}) %><p class="registration-step-hint">ID pelanggan dibuat otomatis saat pendaftaran disimpan dan ditampilkan pada hasil pendaftaran.</p><div class="form-row">
+          <div class="fg"><label class="fl" for="add_customer_name" data-identity-name-label>Nama Lengkap *</label><input class="fc" id="add_customer_name" name="name" minlength="2" maxlength="120" required placeholder="Nama lengkap pelanggan"></div>
+          <div class="fg"><label class="fl" for="add_customer_phone">WhatsApp *</label><input class="fc" id="add_customer_phone" name="phone" inputmode="tel" required placeholder="08xxx"></div>
         </div>
-        <div class="fg"><label class="fl">Email (Untuk Notifikasi Payment)</label><input class="fc" name="email" type="email" placeholder="customer@example.com"></div>
-        <div class="fg"><label class="fl">Alamat</label><textarea class="fc" name="address" placeholder="Jl. Example..."></textarea></div>
-        <div class="form-row">
-          <div class="fg"><label class="fl">NIK</label><input class="fc" name="nik" placeholder="Opsional"></div>
-          <div class="fg"><label class="fl">NPWP</label><input class="fc" name="npwp" placeholder="Opsional"></div>
+<div class="fg"><label class="fl">Email (opsional)</label><input class="fc" name="email" type="email" placeholder="customer@example.com"></div>
+<div class="fg"><label class="fl">Alamat *</label><textarea class="fc" name="address" required placeholder="Alamat lengkap, RT/RW, desa"></textarea></div>
+<div class="form-row">
+          <div class="fg"><label class="fl">Area Layanan</label><select class="fs" name="area_id"><option value="">-- Pilih Area --</option><% (areas || []).forEach(a => { %><option value="<%= a.id %>"><%= a.name %></option><% }) %></select></div>
+          <div class="fg"><label class="fl">Jenis Pelanggan</label><select class="fs" name="customer_type" id="add_customer_type" onchange="toggleCustomerTypeFields('add')"><option value="new">Pelanggan Baru</option><option value="existing">Pelanggan Lama</option><option value="survey">Pelanggan Survey</option></select></div>
         </div>
-        <div class="form-row">
+<div class="form-row">
+          <div class="fg"><label class="fl" for="add_nik">NIK <span class="registration-required">Wajib</span></label><input class="fc" name="nik" id="add_nik" required inputmode="numeric" pattern="[0-9]{16}" minlength="16" maxlength="16" autocomplete="off" aria-describedby="add_nik_hint" placeholder="16 angka sesuai KTP"><div id="add_nik_hint" class="hint">Sesuai KTP, tanpa spasi atau tanda baca.</div></div>
+          
+        </div></section>
+<section class="registration-step" data-registration-step data-step-label="Paket & tagihan"><h2>Paket & tagihan</h2>
+<div class="fg"><label class="fl" for="add_installer">Petugas pemasang <span class="registration-required">Wajib</span></label><select class="fs" name="installer_technician_id" id="add_installer" required aria-describedby="add_installer_hint"><option value="">Pilih teknisi pemasang</option><% (typeof installerTechnicians !== 'undefined' ? installerTechnicians : []).forEach(technician => { %><option value="<%= technician.id %>"><%= technician.name %></option><% }) %></select><div class="hint" id="add_installer_hint">Nama teknisi akan tercantum pada formulir pelanggan.</div></div>
+<div class="form-row" data-customer-operational="add">
           <div class="fg">
-            <label class="fl">Upload KTP</label>
-            <input class="fc" type="file" name="ktp_photo_file" id="add_ktp_photo_file" accept="image/*">
-            <div class="upload-preview-row">
-              <div class="upload-preview-card" id="add_ktp_preview">
-                <div class="upload-preview-empty"><i class="bi bi-card-image"></i><span>Preview KTP</span></div>
-              </div>
-              <div class="upload-preview-meta">
-                <div class="upload-preview-name" id="add_ktp_preview_name">Belum ada file dipilih</div>
-                <div class="upload-preview-state">JPG, PNG, atau WEBP â€¢ otomatis dikompres maks 500 KB</div>
-                <button type="button" class="btn btn-g btn-sm upload-preview-clear" onclick="clearUploadPreview('add_ktp_photo_file','add_ktp_preview','add_ktp_preview_name','Preview KTP')">Hapus</button>
-              </div>
-            </div>
-          </div>
-          <div class="fg">
-            <label class="fl">Foto Rumah</label>
-            <input class="fc" type="file" name="house_photo_file" id="add_house_photo_file" accept="image/*">
-            <div class="upload-preview-row">
-              <div class="upload-preview-card" id="add_house_preview">
-                <div class="upload-preview-empty"><i class="bi bi-house-door"></i><span>Preview Rumah</span></div>
-              </div>
-              <div class="upload-preview-meta">
-                <div class="upload-preview-name" id="add_house_preview_name">Belum ada file dipilih</div>
-                <div class="upload-preview-state">Foto tampak depan â€¢ otomatis dikompres maks 500 KB</div>
-                <button type="button" class="btn btn-g btn-sm upload-preview-clear" onclick="clearUploadPreview('add_house_photo_file','add_house_preview','add_house_preview_name','Preview Rumah')">Hapus</button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="fg" id="add_normal_pppoe_profile_field">
             <label class="fl">Paket Internet</label>
             <select class="fs" name="package_id">
               <option value="">-- Pilih Paket --</option>
@@ -2111,9 +2171,37 @@
               <% }) %>
             </select>
           </div>
-          <div class="fg"><label class="fl">Tag ONU (GenieACS)</label><input class="fc" name="genieacs_tag" placeholder="Sama dengan ID pelanggan"></div>
+          
         </div>
-        <div class="discount-toggle-card">
+<div class="form-row" data-customer-operational="add">
+          <div class="fg"><label class="fl">Jenis Billing</label><select class="fs" name="billing_type" id="add_billing_type" onchange="toggleBillingTypeFields('add')"><option value="prepaid">Langganan bulanan · bayar di muka</option><option value="postpaid">Langganan bulanan · pascabayar</option><option value="package">Prabayar · isi paket tanpa tunggakan</option></select></div>
+          <div class="fg" id="add_billing_started_wrap" style="display:none"><label class="fl">Mulai Billing</label><input class="fc" type="date" name="billing_started_at" id="add_billing_started_at"></div>
+        </div>
+<div class="form-row">
+          <div class="fg">
+            <label class="fl">Status</label>
+            <select class="fs" name="status">
+              <option value="active">Aktif</option>
+              <option value="suspended">Suspend</option>
+              <option value="inactive">Nonaktif</option>
+            </select>
+          </div>
+          <div class="fg"><label class="fl">Tanggal Pasang</label><input class="fc" type="date" name="install_date"></div>
+        </div>
+<div class="form-row">
+          <div class="fg">
+            <label class="fl">Isolir Otomatis</label>
+            <select class="fs" name="auto_isolate">
+              <option value="1">Aktif</option>
+              <option value="0">Tidak Aktif</option>
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl">Tanggal jatuh tempo (1–31)</label>
+            <input class="fc" type="number" name="isolate_day" value="" data-registration-due min="1" max="31"><div class="hint">Bawaan mengikuti tanggal pendaftaran (WIB). Bisa diubah; bulan yang lebih pendek memakai hari terakhir.</div>
+          </div>
+        </div>
+<div class="discount-toggle-card">
           <label class="discount-toggle-line">
             <span><i class="bi bi-percent"></i> Diskon Pelanggan</span>
             <input type="checkbox" name="discount_enabled" value="1" data-discount-toggle data-target="add_discount_amount_wrap">
@@ -2124,10 +2212,14 @@
             <input class="fc" type="number" name="discount_amount" min="0" step="1000" inputmode="numeric" placeholder="Contoh: 20000">
           </div>
         </div>
-        <div class="form-row">
+<div class="form-row" data-customer-operational="add">
+          <div class="fg"><label class="fl">Sales</label><select class="fs" name="sales_id" id="add_sales_id" onchange="toggleIncentiveFields('add')"><option value="">-- Tanpa Sales --</option><% (salesPeople || []).forEach(s => { %><option value="<%= s.id %>"><%= s.name %></option><% }) %></select></div>
+          <div class="fg" id="add_incentive_fields" style="display:none"><label class="fl">Insentif</label><div class="form-row"><select class="fs" name="incentive_mode" id="add_incentive_mode"><option value="none">Tanpa insentif</option><option value="nominal">Nominal</option><option value="percentage">Persentase</option></select><input class="fc" type="number" min="0" step="0.01" name="incentive_value" placeholder="Nilai"></div></div>
+        </div></section>
+<section class="registration-step" data-registration-step data-step-label="Koneksi & perangkat"><h2>Koneksi & perangkat</h2><div class="form-row">
           <div class="fg">
             <label class="fl">Router MikroTik</label>
-            <select class="fs" name="router_id" id="add_router_select" onchange="loadPppoeAdd(this.value)">
+            <select class="fs" name="router_id" id="add_router_select" onchange="loadPppoeAdd(this.value); loadCustomerProfiles('add', this.value)">
               <option value="">-- Default (Pengaturan) --</option>
               <% if (typeof routers !== 'undefined') { %>
                 <% routers.forEach(r => { %>
@@ -2143,28 +2235,41 @@
               <option value="pppoe_radius">PPPoE (FreeRADIUS)</option>
               <option value="billing_only">Billing saja</option>
               <option value="hotspot_binding">Hotspot Binding</option>
+              <option value="dhcp">DHCP Reservation (MikroTik)</option>
               <option value="static">Static IP (MikroTik)</option>
             </select>
           </div>
         </div>
-        <div class="form-row">
+<div class="form-row">
           <div class="fg" id="add_pppoe_field">
-            <label class="fl">PPPoE Username</label>
-            <input class="fc" name="pppoe_username" list="add_pppoe_list" placeholder="Pilih / cari dari MikroTik">
-            <datalist id="add_pppoe_list"></datalist>
+            <label class="fl" for="add_pppoe">Username akun lama</label>
+            <input class="fc" name="pppoe_username" id="add_pppoe" placeholder="Ketik / cari username yang sudah ada" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="add_pppoe_list" aria-expanded="false" aria-describedby="add_pppoe_hint">
+            <div id="add_pppoe_list" class="pppoe-combobox-menu" role="listbox" hidden></div>
             <div class="hint" id="add_pppoe_hint"></div>
           </div>
           <div class="fg" id="add_normal_pppoe_profile_field">
             <label class="fl">Profil PPPoE Normal</label>
-            <input class="fc" name="normal_pppoe_profile" placeholder="Contoh: paket-5mb">
-            <div class="hint">Opsional. Jika kosong, sistem akan memakai profil default dari paket.</div>
+            <select class="fs" name="normal_pppoe_profile" id="add_normal_pppoe_profile"><option value="">Ikuti profil default paket</option></select>
+            <div class="hint" id="add_normal_pppoe_profile_hint">Profil diambil dari router MikroTik terpilih.</div>
           </div>
           <div class="fg" id="add_static_field" style="display:none">
             <label class="fl">IP Address Pelanggan</label>
             <input class="fc" name="static_ip" placeholder="Contoh: 192.168.10.10">
           </div>
+          <div class="fg" id="add_dhcp_server_field" style="display:none"><label class="fl">DHCP Server</label><input class="fc" name="dhcp_server" placeholder="Opsional, contoh: dhcp1"></div>
         </div>
-        <div class="form-row" id="add_hotspot_binding_fields" style="display:none">
+<div class="form-row" id="add_pppoe_secret_row">
+          <div class="fg" id="add_pppoe_secret_toggle_field">
+            <label class="fl">Mode Akun PPPoE</label>
+            <label class="ck registration-account-mode" for="add_create_pppoe_secret">
+              <input type="checkbox" name="create_pppoe_secret" id="add_create_pppoe_secret" value="1" checked>
+              <span>Buat akun baru otomatis</span>
+            </label>
+            <div class="hint">Matikan jika memakai akun yang sudah ada di MikroTik.</div>
+          </div>
+        </div>
+<p class="registration-step-hint" id="addAutomaticAccountHint">Akun baru otomatis mengikuti ID pelanggan. Username dan password ditampilkan setelah disimpan.</p>
+<div class="form-row" id="add_hotspot_binding_fields" style="display:none">
           <div class="fg">
             <label class="fl">User Hotspot / Member (Opsional)</label>
             <input class="fc" name="hotspot_username" placeholder="Isi hanya untuk member/voucher">
@@ -2175,7 +2280,19 @@
             <input class="fc" name="hotspot_binding_id" placeholder="Opsional dari MikroTik">
           </div>
         </div>
-        <div class="speed-boost-card" id="add_speed_boost_card">
+<div class="form-row">
+          <div class="fg" id="add_mac_field" style="display:none">
+            <label class="fl">MAC Address (Optional)</label>
+            <input class="fc" name="mac_address" placeholder="Contoh: AA:BB:CC:DD:EE:FF">
+          </div>
+          <div class="fg" style="max-width:200px">
+            <label class="fl">Profile Isolir / Address List</label>
+            <select class="fs" name="isolir_profile" id="add_isolir_select">
+              <option value="BEATISOLIR">BEATISOLIR</option>
+            </select>
+          </div>
+        </div>
+<div class="speed-boost-card" id="add_speed_boost_card">
           <div class="speed-boost-head"><i class="bi bi-lightning-charge"></i> Boost Paket Sementara</div>
           <div class="form-row">
             <div class="fg">
@@ -2196,59 +2313,9 @@
             <input class="fc" name="speed_boost_note" id="add_speed_boost_note" placeholder="Opsional">
             <div class="hint">Isi hanya jika pelanggan langsung diberi boost sementara saat dibuat.</div>
           </div>
-        </div>
-        <div class="form-row" id="add_pppoe_secret_row">
-          <div class="fg">
-            <label class="fl">Sinkron Secret PPPoE</label>
-            <label class="ck" style="margin-top:8px">
-              <input type="checkbox" name="create_pppoe_secret" id="add_create_pppoe_secret" checked>
-              <span>Buat secret otomatis di MikroTik jika username belum ada</span>
-            </label>
-            <div class="hint">Kalau dicentang, admin tidak perlu tambah secret manual di Winbox.</div>
-          </div>
-          <div class="fg" id="add_pppoe_password_field">
-            <label class="fl">Password PPPoE Baru</label>
-            <input class="fc" name="pppoe_password" id="add_pppoe_password" placeholder="Kosongkan = sama dengan username">
-            <div class="hint">Dipakai hanya saat secret baru dibuat otomatis.</div>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="fg" id="add_mac_field" style="display:none">
-            <label class="fl">MAC Address (Optional)</label>
-            <input class="fc" name="mac_address" placeholder="Contoh: AA:BB:CC:DD:EE:FF">
-          </div>
-          <div class="fg" style="max-width:200px">
-            <label class="fl">Profile Isolir / Address List</label>
-            <select class="fs" name="isolir_profile" id="add_isolir_select">
-              <option value="BEATISOLIR">BEATISOLIR</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="fg">
-            <label class="fl">Status</label>
-            <select class="fs" name="status">
-              <option value="active">Aktif</option>
-              <option value="suspended">Suspend</option>
-              <option value="inactive">Nonaktif</option>
-            </select>
-          </div>
-          <div class="fg"><label class="fl">Tanggal Pasang</label><input class="fc" type="date" name="install_date"></div>
-        </div>
-        <div class="form-row">
-          <div class="fg">
-            <label class="fl">Isolir Otomatis</label>
-            <select class="fs" name="auto_isolate">
-              <option value="1">Aktif</option>
-              <option value="0">Tidak Aktif</option>
-            </select>
-          </div>
-          <div class="fg">
-            <label class="fl">Tanggal Isolir (1-31)</label>
-            <input class="fc" type="number" name="isolate_day" value="10" min="1" max="31">
-          </div>
-        </div>
-        <div class="form-row">
+        </div></section>
+<section class="registration-step" data-registration-step data-step-label="Lokasi & pemeriksaan"><h2>Lokasi & pemeriksaan</h2><div class="registration-review" data-registration-review></div><div class="fg"><label class="fl">Nama ONU</label><input class="fc" name="onu_name" placeholder="Nama perangkat di lapangan"></div><div class="form-row" data-customer-operational="add"><div class="fg"><label class="fl">Tag ONU (GenieACS)</label><input class="fc" name="genieacs_tag" placeholder="Tag mapping ACS"></div><div class="fg"><label class="fl">SN Perangkat</label><input class="fc" name="device_serial_number" placeholder="Serial number fisik perangkat"></div></div>
+<div class="form-row">
           <div class="fg">
             <label class="fl">Perangkat OLT</label>
             <select class="fs" name="olt_id">
@@ -2270,28 +2337,48 @@
                 <% }) %>
               <% } %>
             </select>
+            <small style="display:block;margin-top:5px;color:var(--muted)">Opsional; dapat dipilih setelah pemetaan ODP selesai.</small>
           </div>
         </div>
-        <div class="fg"><label class="fl">Port PON / ODP</label><input class="fc" name="pon_port" placeholder="Contoh: PON 1/1, ODP-01"></div>
-        <div class="form-row">
+<div class="fg"><label class="fl">Port PON / ODP</label><input class="fc" name="pon_port" placeholder="Contoh: PON 1/1, ODP-01"></div>
+<%- include('../partials/customer_registration_location', { locationKey: 'add_house', latitudeId: 'add_lat', longitudeId: 'add_lng' }) %>
+<div class="form-row">
           <div class="fg">
-            <label class="fl">Latitude</label>
-            <input class="fc" name="lat" id="add_lat" placeholder="-7.140868012256965">
+            <label class="fl">Foto KTP pelanggan / penanggung jawab *</label>
+            <input class="fc" type="file" name="ktp_photo_file" id="add_ktp_photo_file" accept="image/jpeg,image/png,image/webp,image/avif" data-image-compress="off" data-registration-photo="ktp" data-registration-photo-required data-existing-photo="<%= typeof salesProspect !== 'undefined' && salesProspect ? (salesProspect.ktp_photo_url || '') : '' %>" data-preview="add_ktp_preview" data-preview-name="add_ktp_preview_name">
+            <div class="registration-photo-actions"><button type="button" class="registration-photo-button" data-registration-camera="add_ktp_photo_file"><i class="bi bi-camera" aria-hidden="true"></i> Ambil Foto</button><button type="button" class="registration-photo-button" data-registration-gallery="add_ktp_photo_file"><i class="bi bi-images" aria-hidden="true"></i> Pilih dari Galeri</button></div>
+            <div class="upload-preview-row">
+              <div class="upload-preview-card" id="add_ktp_preview">
+                <div class="upload-preview-empty"><i class="bi bi-card-image"></i><span>Preview KTP</span></div>
+              </div>
+              <div class="upload-preview-meta">
+                <div class="upload-preview-name" id="add_ktp_preview_name">Belum ada file dipilih</div>
+                <div class="upload-preview-state">JPG, PNG, atau WEBP • otomatis dikompres maks 500 KB</div>
+                <button type="button" class="btn btn-g btn-sm upload-preview-clear" onclick="clearUploadPreview('add_ktp_photo_file','add_ktp_preview','add_ktp_preview_name','Preview KTP')">Hapus</button>
+              </div>
+            </div>
           </div>
           <div class="fg">
-            <label class="fl">Longitude</label>
-            <div class="location-input-group">
-              <input class="fc" name="lng" id="add_lng" placeholder="107.00277733308137">
-              <button type="button" class="btn btn-g btn-sm location-action-btn" onclick="useCurrentLocation('add')" title="Ambil GPS"><i class="bi bi-crosshair"></i><span class="desk-only">GPS</span></button>
-              <button type="button" class="btn btn-g btn-sm location-action-btn" onclick="openPicker('add')" title="Pilih di Peta"><i class="bi bi-geo-alt"></i><span class="desk-only">Peta</span></button>
+            <label class="fl">Foto lokasi pemasangan *</label>
+            <input class="fc" type="file" name="house_photo_file" id="add_house_photo_file" accept="image/jpeg,image/png,image/webp,image/avif" data-image-compress="off" data-registration-photo="house" data-registration-photo-required data-existing-photo="<%= typeof salesProspect !== 'undefined' && salesProspect ? (salesProspect.house_photo_url || '') : '' %>" data-preview="add_house_preview" data-preview-name="add_house_preview_name">
+            <div class="registration-photo-actions"><button type="button" class="registration-photo-button" data-registration-camera="add_house_photo_file"><i class="bi bi-camera" aria-hidden="true"></i> Ambil Foto</button><button type="button" class="registration-photo-button" data-registration-gallery="add_house_photo_file"><i class="bi bi-images" aria-hidden="true"></i> Pilih dari Galeri</button></div>
+            <div class="upload-preview-row">
+              <div class="upload-preview-card" id="add_house_preview">
+                <div class="upload-preview-empty"><i class="bi bi-house-door"></i><span>Preview Rumah</span></div>
+              </div>
+              <div class="upload-preview-meta">
+                <div class="upload-preview-name" id="add_house_preview_name">Belum ada file dipilih</div>
+                <div class="upload-preview-state">Foto tampak depan • otomatis dikompres maks 500 KB</div>
+                <button type="button" class="btn btn-g btn-sm upload-preview-clear" onclick="clearUploadPreview('add_house_photo_file','add_house_preview','add_house_preview_name','Preview Rumah')">Hapus</button>
+              </div>
             </div>
           </div>
         </div>
-        <div class="fg"><label class="fl">Catatan</label><textarea class="fc" name="notes" placeholder="Opsional..."></textarea></div>
+<div class="fg"><label class="fl">Catatan</label><textarea class="fc" name="notes" placeholder="Opsional..."></textarea></div></section>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('addModal')">Batal</button>
-        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg"></i> Simpan Pelanggan</button>
+        <button type="button" class="btn btn-g" data-registration-prev hidden>Kembali</button><button type="button" class="btn btn-p" data-registration-next>Lanjut</button><button type="submit" class="btn btn-p" hidden><i class="bi bi-check-lg"></i> Daftarkan pelanggan</button>
       </div>
     </form>
   </div>
@@ -2321,25 +2408,252 @@
   </div>
 </div>
 
+<!-- Modal Konfirmasi Hapus Pelanggan -->
+<div class="mo" id="deleteCustomerModal" role="dialog" aria-modal="true" aria-labelledby="deleteCustomerTitle">
+  <div class="mb" style="max-width:460px">
+    <div class="mh">
+      <span class="mt" id="deleteCustomerTitle"><i class="bi bi-shield-lock"></i> <%= t('admin.customers.delete_dialog_title', 'Verifikasi Penghapusan Pelanggan') %></span>
+      <button class="mc" type="button" onclick="closeCustomerDeleteModal()" aria-label="Tutup">&times;</button>
+    </div>
+    <form method="POST" id="deleteCustomerConfirmForm">
+      <input type="hidden" name="_admin_return_to" id="deleteCustomerReturnTo">
+      <div class="mbody">
+        <div class="alert alert-d" style="margin-bottom:16px">
+          <i class="bi bi-exclamation-triangle"></i>
+          <span><%= t('admin.customers.delete_dialog_warning', 'Tindakan ini menghapus profil pelanggan beserta riwayat tagihan dan pembayaran terkait.') %></span>
+        </div>
+        <div class="fg">
+          <label class="fl"><%= t('admin.customers.delete_customer_label', 'Pelanggan yang akan dihapus') %></label>
+          <input class="fc" id="deleteCustomerIdentity" readonly>
+        </div>
+        <div class="fg">
+          <label class="fl" for="deleteCustomerPassword"><%= t('admin.customers.delete_password_label', 'Password Admin') %></label>
+          <input class="fc" id="deleteCustomerPassword" name="confirm_password" type="password" autocomplete="current-password" required placeholder="<%= t('admin.customers.delete_password_placeholder', 'Masukkan password admin') %>">
+          <div class="hint"><%= t('admin.customers.delete_password_hint', 'Password diverifikasi ulang oleh server sebelum data dihapus.') %></div>
+        </div>
+      </div>
+      <div class="mf">
+        <button type="button" class="btn btn-g" onclick="closeCustomerDeleteModal()"><%= t('common.cancel', 'Batal') %></button>
+        <button type="submit" class="btn btn-d" id="deleteCustomerSubmit"><i class="bi bi-trash"></i> <%= t('admin.customers.delete_confirm_button', 'Hapus Permanen') %></button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Modal Edit -->
-<div class="mo" id="editModal">
+<div class="mo" id="editModal" role="dialog" aria-modal="true" aria-labelledby="customerEditTitle">
   <div class="mb">
-    <div class="mh"><span class="mt"><i class="bi bi-pencil"></i> Edit Pelanggan</span><button class="mc" onclick="closeModal('editModal')">&times;</button></div>
+    <div class="mh"><div><span class="mt" id="customerEditTitle">Edit pelanggan</span><div class="customer-edit-identity" id="customerEditIdentity"></div></div><button type="button" class="mc" aria-label="Tutup edit pelanggan" onclick="closeModal('editModal')">&times;</button></div>
     <form method="POST" id="editForm" enctype="multipart/form-data" data-speed-boost-form="edit">
       <div class="mbody">
-        <div class="form-row">
-          <div class="fg"><label class="fl">Nama Lengkap *</label><input class="fc" name="name" id="e_name" required></div>
-          <div class="fg"><label class="fl">No. Telepon / WA</label><input class="fc" name="phone" id="e_phone"></div>
+        <p class="customer-edit-intro">Buka bagian yang ingin diubah. Semua pengaturan disimpan sekaligus.</p>
+        <details class="customer-edit-section" id="editIdentity" open><summary><span><strong>Data pelanggan</strong><small>Nama, kontak, area dan catatan</small></span></summary><div class="customer-edit-fields">
+<div class="form-row">
+          <div class="fg"><label class="fl" for="e_name">Nama Lengkap *</label><input class="fc" name="name" id="e_name" autocomplete="name" autocomplete="name" required></div>
+          <div class="fg"><label class="fl" for="e_phone">No. Telepon / WA</label><input class="fc" name="phone" id="e_phone" type="tel" autocomplete="tel" type="tel" autocomplete="tel"></div>
         </div>
-        <div class="fg"><label class="fl">Email (Untuk Notifikasi Payment)</label><input class="fc" name="email" id="e_email" type="email"></div>
-        <div class="fg"><label class="fl">Alamat</label><textarea class="fc" name="address" id="e_address"></textarea></div>
-        <div class="form-row">
-          <div class="fg"><label class="fl">NIK</label><input class="fc" name="nik" id="e_nik" placeholder="Opsional"></div>
-          <div class="fg"><label class="fl">NPWP</label><input class="fc" name="npwp" id="e_npwp" placeholder="Opsional"></div>
-        </div>
-        <div class="form-row">
+<div class="fg"><label class="fl" for="e_email">Email notifikasi pembayaran</label><input class="fc" name="email" id="e_email" autocomplete="email" type="email"></div>
+<div class="fg"><label class="fl" for="e_address">Alamat</label><textarea class="fc" name="address" id="e_address" autocomplete="street-address"></textarea></div>
+<div class="form-row"><div class="fg"><label class="fl" for="e_area_id">Area Layanan</label><select class="fs" name="area_id" id="e_area_id"><option value="">-- Pilih Area --</option><% (areas || []).forEach(a => { %><option value="<%= a.id %>"><%= a.name %></option><% }) %></select></div><div class="fg"><label class="fl" for="e_customer_type">Jenis Pelanggan</label><select class="fs" name="customer_type" id="e_customer_type" onchange="toggleCustomerTypeFields('edit')"><option value="new">Pelanggan Baru</option><option value="existing">Pelanggan Lama</option><option value="survey">Pelanggan Survey</option></select></div></div>
+<div class="fg"><label class="fl" for="e_notes">Catatan</label><textarea class="fc" name="notes" id="e_notes"></textarea></div>
+        </div></details>
+        <details class="customer-edit-section" id="editBilling"><summary><span><strong>Paket & tagihan</strong><small>Paket, jatuh tempo, status dan komisi</small></span></summary><div class="customer-edit-fields">
+<div class="form-row" data-customer-operational="edit">
           <div class="fg">
-            <label class="fl">Upload KTP Baru</label>
+            <label class="fl" for="e_package">Paket Internet</label>
+            <select class="fs" name="package_id" id="e_package">
+              <option value="">-- Pilih Paket --</option>
+              <% packages.forEach(p => { %>
+              <option value="<%= p.id %>"><%= p.name %> - Rp <%= p.price.toLocaleString('id-ID') %></option>
+              <% }) %>
+            </select>
+          </div>
+          
+        </div>
+<div class="form-row" data-customer-operational="edit"><div class="fg"><label class="fl" for="e_billing_type">Jenis Billing</label><select class="fs" name="billing_type" id="e_billing_type" onchange="toggleBillingTypeFields('edit')"><option value="prepaid">Langganan bulanan · bayar di muka</option><option value="postpaid">Langganan bulanan · pascabayar</option><option value="package">Prabayar · isi paket tanpa tunggakan</option></select></div><div class="fg" id="e_billing_started_wrap" style="display:none"><label class="fl" for="e_billing_started_at">Mulai Billing</label><input class="fc" type="date" name="billing_started_at" id="e_billing_started_at"></div></div>
+<div class="form-row">
+          <div class="fg">
+            <label class="fl" for="e_auto_isolate">Isolir Otomatis</label>
+            <select class="fs" name="auto_isolate" id="e_auto_isolate">
+              <option value="1">Aktif</option>
+              <option value="0">Tidak Aktif</option>
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl" for="e_isolate_day">Tanggal jatuh tempo (1–31)</label>
+            <input class="fc" type="number" name="isolate_day" id="e_isolate_day" min="1" max="31">
+          </div>
+        </div>
+<p class="hint">Tanggal jatuh tempo berlaku setiap bulan. Setelah buka isolir berhasil, tanggal mengikuti hari layanan dibuka.</p>
+<div class="form-row">
+          <div class="fg">
+            <label class="fl" for="e_status">Status</label>
+            <select class="fs" name="status" id="e_status">
+              <option value="active">Aktif</option>
+              <option value="suspended">Suspend</option>
+              <option value="inactive">Nonaktif</option>
+            </select>
+          </div>
+          <div class="fg"><label class="fl" for="e_install">Tanggal Pasang</label><input class="fc" type="date" name="install_date" id="e_install"></div>
+        </div>
+<div class="discount-toggle-card">
+          <label class="discount-toggle-line">
+            <span><i class="bi bi-percent"></i> Diskon Pelanggan</span>
+            <input type="checkbox" name="discount_enabled" id="e_discount_enabled" value="1" data-discount-toggle data-target="edit_discount_amount_wrap">
+            <span class="discount-switch" aria-hidden="true"></span>
+          </label>
+          <div class="discount-amount-wrap" id="edit_discount_amount_wrap" hidden>
+            <label class="fl" for="e_discount_amount">Nominal Diskon</label>
+            <input class="fc" type="number" name="discount_amount" id="e_discount_amount" min="0" step="1000" inputmode="numeric" placeholder="Contoh: 20000">
+          </div>
+        </div>
+<div class="customer-form-section">Sales & komisi</div><div class="form-row" data-customer-operational="edit"><div class="fg"><label class="fl" for="e_sales_id">Sales</label><select class="fs" name="sales_id" id="e_sales_id" onchange="toggleIncentiveFields('edit')"><option value="">-- Tanpa Sales --</option><% (salesPeople || []).forEach(s => { %><option value="<%= s.id %>"><%= s.name %></option><% }) %></select></div><div class="fg" id="e_incentive_fields" style="display:none"><label class="fl">Insentif</label><div class="form-row"><select class="fs" name="incentive_mode" id="e_incentive_mode"><option value="none">Tanpa insentif</option><option value="nominal">Nominal</option><option value="percentage">Persentase</option></select><input class="fc" id="e_incentive_value" type="number" min="0" step="0.01" name="incentive_value" placeholder="Nilai"></div></div></div>
+        </div></details>
+        <details class="customer-edit-section" id="editConnection"><summary><span><strong>Koneksi internet</strong><small>Router, akun PPPoE dan profil layanan</small></span></summary><div class="customer-edit-fields">
+<div class="form-row">
+          <div class="fg">
+            <label class="fl" for="e_router_id">Router MikroTik</label>
+            <select class="fs" name="router_id" id="e_router_id" onchange="loadPppoeEdit(this.value); loadCustomerProfiles('edit', this.value)">
+              <option value="">-- Default (Pengaturan) --</option>
+              <% if (typeof routers !== 'undefined') { %>
+                <% routers.forEach(r => { %>
+                  <option value="<%= r.id %>"><%= r.name %> (<%= r.host %>)</option>
+                <% }) %>
+              <% } %>
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl" for="e_connection_type">Metode Koneksi</label>
+            <select class="fs" name="connection_type" id="e_connection_type" onchange="toggleConnectionFields('edit')">
+              <option value="pppoe">PPPoE (MikroTik)</option>
+              <option value="pppoe_radius">PPPoE (FreeRADIUS)</option>
+              <option value="billing_only">Billing saja</option>
+              <option value="hotspot_binding">Hotspot Binding</option>
+              <option value="dhcp">DHCP Reservation (MikroTik)</option>
+              <option value="static">Static IP (MikroTik)</option>
+            </select>
+          </div>
+          <div class="fg" id="e_pppoe_field">
+            <label class="fl" for="e_pppoe">PPPoE Username</label>
+            <input class="fc" name="pppoe_username" id="e_pppoe" placeholder="Pilih / cari dari MikroTik" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="e_pppoe_list" aria-expanded="false">
+            <div id="e_pppoe_list" class="pppoe-combobox-menu" role="listbox" hidden></div>
+            <div class="hint" id="e_pppoe_hint"></div>
+          </div>
+          <div class="fg" id="e_radius_password_field" style="display:none">
+            <label class="fl" for="e_radius_password">Password FreeRADIUS Baru</label>
+            <input class="fc" type="password" name="pppoe_password" id="e_radius_password" autocomplete="new-password" placeholder="Kosongkan jika tidak diubah">
+            <div class="hint">Hanya isi ketika password RADIUS perlu diganti.</div>
+          </div>
+          <div class="fg" id="e_normal_pppoe_profile_field">
+            <label class="fl" for="e_normal_pppoe_profile">Profil PPPoE Normal</label>
+            <select class="fs" name="normal_pppoe_profile" id="e_normal_pppoe_profile"><option value="">Ikuti profil default paket</option></select>
+            <div class="hint" id="e_normal_pppoe_profile_hint">Profil diambil dari router MikroTik terpilih.</div>
+          </div>
+          <div class="fg" id="e_static_field" style="display:none">
+            <label class="fl" for="e_static_ip">IP Address Pelanggan</label>
+            <input class="fc" name="static_ip" id="e_static_ip" placeholder="Contoh: 192.168.10.10">
+          </div>
+          <div class="fg" id="e_dhcp_server_field" style="display:none"><label class="fl" for="e_dhcp_server">DHCP Server</label><input class="fc" name="dhcp_server" id="e_dhcp_server" placeholder="Opsional, contoh: dhcp1"></div>
+        </div>
+<div class="form-row" id="e_hotspot_binding_fields" style="display:none">
+          <div class="fg">
+            <label class="fl" for="e_hotspot_username">User Hotspot / Member (Opsional)</label>
+            <input class="fc" name="hotspot_username" id="e_hotspot_username" placeholder="Isi hanya untuk member/voucher">
+            <div class="hint">Untuk binding IP/MAC, cukup isi IP Address atau MAC Address.</div>
+          </div>
+          <div class="fg">
+            <label class="fl" for="e_hotspot_binding_id">ID Binding MikroTik</label>
+            <input class="fc" name="hotspot_binding_id" id="e_hotspot_binding_id" placeholder="Opsional dari MikroTik">
+          </div>
+        </div>
+<div class="form-row">
+          <div class="fg" id="e_mac_field" style="display:none">
+            <label class="fl" for="e_mac_address">MAC Address (Optional)</label>
+            <input class="fc" name="mac_address" id="e_mac_address" placeholder="Contoh: AA:BB:CC:DD:EE:FF">
+          </div>
+          <div class="fg" style="max-width:200px">
+            <label class="fl" for="e_isolir_profile">Profile Isolir / Address List</label>
+            <select class="fs" name="isolir_profile" id="e_isolir_profile">
+              <option value="BEATISOLIR">BEATISOLIR</option>
+            </select>
+          </div>
+        </div>
+<div class="customer-edit-account-note" id="editPppoeNote"><p class="hint">Mengubah username harus disesuaikan juga di modem pelanggan.</p><div class="hint">Komentar MikroTik</div><output id="editPppoeComment"></output></div>
+<details class="customer-edit-advanced"><summary>Boost paket sementara</summary><div class="speed-boost-card" id="e_speed_boost_card">
+          <div class="speed-boost-head"><i class="bi bi-lightning-charge"></i> Boost Paket Sementara</div>
+          <div class="form-row">
+            <div class="fg">
+              <label class="fl" for="e_speed_boost_profile">Profil Boost</label>
+              <input class="fc" name="speed_boost_profile" id="e_speed_boost_profile" placeholder="Contoh: paket-10mb">
+            </div>
+            <div class="fg">
+              <label class="fl" for="e_speed_boost_days">Durasi Hari</label>
+              <input class="fc" type="number" name="speed_boost_days" id="e_speed_boost_days" min="1" max="365" placeholder="Contoh: 5">
+            </div>
+            <div class="fg">
+              <label class="fl" for="e_speed_boost_until">Aktif Sampai</label>
+              <input class="fc" type="datetime-local" name="speed_boost_until" id="e_speed_boost_until">
+            </div>
+          </div>
+          <div class="fg">
+            <label class="fl" for="e_speed_boost_note">Catatan Boost</label>
+            <input class="fc" name="speed_boost_note" id="e_speed_boost_note" placeholder="Opsional">
+            <div class="hint">Kosongkan profil boost untuk mematikan boost dan kembali ke profil normal.</div>
+          </div>
+        </div></details>
+        </div></details>
+        <details class="customer-edit-section" id="editLocation"><summary><span><strong>Lokasi & perangkat</strong><small>ONU, OLT, ODP dan titik rumah</small></span></summary><div class="customer-edit-fields">
+<div class="form-row"><div class="fg"><label class="fl" for="e_onu_name">Nama ONU</label><input class="fc" name="onu_name" id="e_onu_name"></div></div>
+<div class="form-row" data-customer-operational="edit"><div class="fg"><label class="fl" for="e_tag">Tag ONU (GenieACS)</label><input class="fc" name="genieacs_tag" id="e_tag"></div><div class="fg"><label class="fl" for="e_device_serial_number">SN Perangkat</label><input class="fc" name="device_serial_number" id="e_device_serial_number"></div></div>
+<div class="form-row">
+          <div class="fg">
+            <label class="fl" for="e_olt_id">Perangkat OLT</label>
+            <select class="fs" name="olt_id" id="e_olt_id">
+              <option value="">-- Tanpa OLT --</option>
+              <% if (typeof olts !== 'undefined') { %>
+                <% olts.forEach(o => { %>
+                  <option value="<%= o.id %>"><%= o.name %> (<%= o.brand %>)</option>
+                <% }) %>
+              <% } %>
+            </select>
+          </div>
+          <div class="fg">
+            <label class="fl" for="e_odp_id">ODP</label>
+            <select class="fs" name="odp_id" id="e_odp_id">
+              <option value="">-- Tanpa ODP --</option>
+              <% if (typeof odps !== 'undefined') { %>
+                <% odps.forEach(o => { %>
+                  <option value="<%= o.id %>"><%= o.name %></option>
+                <% }) %>
+              <% } %>
+            </select>
+            <small style="display:block;margin-top:5px;color:var(--muted)">Opsional; dapat dilengkapi nanti.</small>
+          </div>
+        </div>
+<div class="fg"><label class="fl" for="e_pon_port">Port PON / ODP</label><input class="fc" name="pon_port" id="e_pon_port"></div>
+<div class="form-row">
+          <div class="fg">
+            <label class="fl" for="e_lat">Latitude</label>
+            <input class="fc" name="lat" id="e_lat" placeholder="-7.140868012256965">
+          </div>
+          <div class="fg">
+            <label class="fl" for="e_lng">Longitude</label>
+            <div class="location-input-group">
+              <input class="fc" name="lng" id="e_lng" placeholder="107.00277733308137">
+              <button type="button" class="btn btn-g btn-sm location-action-btn" onclick="useCurrentLocation('edit')" title="Ambil GPS"><i class="bi bi-crosshair"></i><span class="desk-only">GPS</span></button>
+              <button type="button" class="btn btn-g btn-sm location-action-btn" onclick="openPicker('edit')" title="Pilih di Peta"><i class="bi bi-geo-alt"></i><span class="desk-only">Peta</span></button>
+            </div>
+          </div>
+        </div>
+        </div></details>
+        <details class="customer-edit-section" id="editDocuments"><summary><span><strong>Identitas & dokumen</strong><small>NIK, NPWP, foto KTP dan rumah</small></span></summary><div class="customer-edit-fields">
+<div class="form-row">
+          <div class="fg"><label class="fl" for="e_nik">NIK</label><input class="fc" name="nik" id="e_nik" inputmode="numeric" placeholder="Opsional"></div>
+          <div class="fg"><label class="fl" for="e_npwp">NPWP</label><input class="fc" name="npwp" id="e_npwp" placeholder="Opsional"></div>
+        </div>
+<div class="form-row">
+          <div class="fg">
+            <label class="fl" for="e_ktp_photo_file">Upload KTP Baru</label>
             <input class="fc" type="file" name="ktp_photo_file" id="e_ktp_photo_file" accept="image/*">
             <div class="hint">Kosongkan jika tidak ingin mengganti file lama.</div>
             <div class="upload-preview-row">
@@ -2354,7 +2668,7 @@
             </div>
           </div>
           <div class="fg">
-            <label class="fl">Foto Rumah Baru</label>
+            <label class="fl" for="e_house_photo_file">Foto Rumah Baru</label>
             <input class="fc" type="file" name="house_photo_file" id="e_house_photo_file" accept="image/*">
             <div class="hint">Kosongkan jika tidak ingin mengganti file lama.</div>
             <div class="upload-preview-row">
@@ -2369,180 +2683,11 @@
             </div>
           </div>
         </div>
-        <div class="form-row">
-          <div class="fg">
-            <label class="fl">Paket Internet</label>
-            <select class="fs" name="package_id" id="e_package">
-              <option value="">-- Pilih Paket --</option>
-              <% packages.forEach(p => { %>
-              <option value="<%= p.id %>"><%= p.name %> - Rp <%= p.price.toLocaleString('id-ID') %></option>
-              <% }) %>
-            </select>
-          </div>
-          <div class="fg"><label class="fl">Tag ONU (GenieACS)</label><input class="fc" name="genieacs_tag" id="e_tag"></div>
-        </div>
-        <div class="discount-toggle-card">
-          <label class="discount-toggle-line">
-            <span><i class="bi bi-percent"></i> Diskon Pelanggan</span>
-            <input type="checkbox" name="discount_enabled" id="e_discount_enabled" value="1" data-discount-toggle data-target="edit_discount_amount_wrap">
-            <span class="discount-switch" aria-hidden="true"></span>
-          </label>
-          <div class="discount-amount-wrap" id="edit_discount_amount_wrap" hidden>
-            <label class="fl">Nominal Diskon</label>
-            <input class="fc" type="number" name="discount_amount" id="e_discount_amount" min="0" step="1000" inputmode="numeric" placeholder="Contoh: 20000">
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="fg">
-            <label class="fl">Router MikroTik</label>
-            <select class="fs" name="router_id" id="e_router_id" onchange="loadPppoeEdit(this.value)">
-              <option value="">-- Default (Pengaturan) --</option>
-              <% if (typeof routers !== 'undefined') { %>
-                <% routers.forEach(r => { %>
-                  <option value="<%= r.id %>"><%= r.name %> (<%= r.host %>)</option>
-                <% }) %>
-              <% } %>
-            </select>
-          </div>
-          <div class="fg">
-            <label class="fl">Metode Koneksi</label>
-            <select class="fs" name="connection_type" id="e_connection_type" onchange="toggleConnectionFields('edit')">
-              <option value="pppoe">PPPoE (MikroTik)</option>
-              <option value="pppoe_radius">PPPoE (FreeRADIUS)</option>
-              <option value="billing_only">Billing saja</option>
-              <option value="hotspot_binding">Hotspot Binding</option>
-              <option value="static">Static IP (MikroTik)</option>
-            </select>
-          </div>
-          <div class="fg" id="e_pppoe_field">
-            <label class="fl">PPPoE Username</label>
-            <input class="fc" name="pppoe_username" id="e_pppoe" list="e_pppoe_list" placeholder="Pilih / cari dari MikroTik">
-            <datalist id="e_pppoe_list"></datalist>
-            <div class="hint" id="e_pppoe_hint"></div>
-          </div>
-          <div class="fg" id="e_normal_pppoe_profile_field">
-            <label class="fl">Profil PPPoE Normal</label>
-            <input class="fc" name="normal_pppoe_profile" id="e_normal_pppoe_profile" placeholder="Contoh: paket-5mb">
-            <div class="hint">Kosong = ikuti profil default dari paket.</div>
-          </div>
-          <div class="fg" id="e_static_field" style="display:none">
-            <label class="fl">IP Address Pelanggan</label>
-            <input class="fc" name="static_ip" id="e_static_ip" placeholder="Contoh: 192.168.10.10">
-          </div>
-        </div>
-        <div class="form-row" id="e_hotspot_binding_fields" style="display:none">
-          <div class="fg">
-            <label class="fl">User Hotspot / Member (Opsional)</label>
-            <input class="fc" name="hotspot_username" id="e_hotspot_username" placeholder="Isi hanya untuk member/voucher">
-            <div class="hint">Untuk binding IP/MAC, cukup isi IP Address atau MAC Address.</div>
-          </div>
-          <div class="fg">
-            <label class="fl">ID Binding MikroTik</label>
-            <input class="fc" name="hotspot_binding_id" id="e_hotspot_binding_id" placeholder="Opsional dari MikroTik">
-          </div>
-        </div>
-        <div class="speed-boost-card" id="e_speed_boost_card">
-          <div class="speed-boost-head"><i class="bi bi-lightning-charge"></i> Boost Paket Sementara</div>
-          <div class="form-row">
-            <div class="fg">
-              <label class="fl">Profil Boost</label>
-              <input class="fc" name="speed_boost_profile" id="e_speed_boost_profile" placeholder="Contoh: paket-10mb">
-            </div>
-            <div class="fg">
-              <label class="fl">Durasi Hari</label>
-              <input class="fc" type="number" name="speed_boost_days" id="e_speed_boost_days" min="1" max="365" placeholder="Contoh: 5">
-            </div>
-            <div class="fg">
-              <label class="fl">Aktif Sampai</label>
-              <input class="fc" type="datetime-local" name="speed_boost_until" id="e_speed_boost_until">
-            </div>
-          </div>
-          <div class="fg">
-            <label class="fl">Catatan Boost</label>
-            <input class="fc" name="speed_boost_note" id="e_speed_boost_note" placeholder="Opsional">
-            <div class="hint">Kosongkan profil boost untuk mematikan boost dan kembali ke profil normal.</div>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="fg" id="e_mac_field" style="display:none">
-            <label class="fl">MAC Address (Optional)</label>
-            <input class="fc" name="mac_address" id="e_mac_address" placeholder="Contoh: AA:BB:CC:DD:EE:FF">
-          </div>
-          <div class="fg" style="max-width:200px">
-            <label class="fl">Profile Isolir / Address List</label>
-            <select class="fs" name="isolir_profile" id="e_isolir_profile">
-              <option value="BEATISOLIR">BEATISOLIR</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="fg">
-            <label class="fl">Status</label>
-            <select class="fs" name="status" id="e_status">
-              <option value="active">Aktif</option>
-              <option value="suspended">Suspend</option>
-              <option value="inactive">Nonaktif</option>
-            </select>
-          </div>
-          <div class="fg"><label class="fl">Tanggal Pasang</label><input class="fc" type="date" name="install_date" id="e_install"></div>
-        </div>
-        <div class="form-row">
-          <div class="fg">
-            <label class="fl">Isolir Otomatis</label>
-            <select class="fs" name="auto_isolate" id="e_auto_isolate">
-              <option value="1">Aktif</option>
-              <option value="0">Tidak Aktif</option>
-            </select>
-          </div>
-          <div class="fg">
-            <label class="fl">Tanggal Isolir (1-31)</label>
-            <input class="fc" type="number" name="isolate_day" id="e_isolate_day" min="1" max="31">
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="fg">
-            <label class="fl">Perangkat OLT</label>
-            <select class="fs" name="olt_id" id="e_olt_id">
-              <option value="">-- Tanpa OLT --</option>
-              <% if (typeof olts !== 'undefined') { %>
-                <% olts.forEach(o => { %>
-                  <option value="<%= o.id %>"><%= o.name %> (<%= o.brand %>)</option>
-                <% }) %>
-              <% } %>
-            </select>
-          </div>
-          <div class="fg">
-            <label class="fl">ODP</label>
-            <select class="fs" name="odp_id" id="e_odp_id">
-              <option value="">-- Tanpa ODP --</option>
-              <% if (typeof odps !== 'undefined') { %>
-                <% odps.forEach(o => { %>
-                  <option value="<%= o.id %>"><%= o.name %></option>
-                <% }) %>
-              <% } %>
-            </select>
-          </div>
-        </div>
-        <div class="fg"><label class="fl">Port PON / ODP</label><input class="fc" name="pon_port" id="e_pon_port"></div>
-        <div class="form-row">
-          <div class="fg">
-            <label class="fl">Latitude</label>
-            <input class="fc" name="lat" id="e_lat" placeholder="-7.140868012256965">
-          </div>
-          <div class="fg">
-            <label class="fl">Longitude</label>
-            <div class="location-input-group">
-              <input class="fc" name="lng" id="e_lng" placeholder="107.00277733308137">
-              <button type="button" class="btn btn-g btn-sm location-action-btn" onclick="useCurrentLocation('edit')" title="Ambil GPS"><i class="bi bi-crosshair"></i><span class="desk-only">GPS</span></button>
-              <button type="button" class="btn btn-g btn-sm location-action-btn" onclick="openPicker('edit')" title="Pilih di Peta"><i class="bi bi-geo-alt"></i><span class="desk-only">Peta</span></button>
-            </div>
-          </div>
-        </div>
-        <div class="fg"><label class="fl">Catatan</label><textarea class="fc" name="notes" id="e_notes"></textarea></div>
+        </div></details>
       </div>
       <div class="mf">
         <button type="button" class="btn btn-g" onclick="closeModal('editModal')">Batal</button>
-        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg"></i> Update</button>
+        <button type="submit" class="btn btn-p"><i class="bi bi-check-lg" aria-hidden="true"></i> Simpan perubahan</button>
       </div>
     </form>
   </div>
@@ -2629,28 +2774,31 @@
         </div>
         <div class="form-row">
           <div class="fg">
-            <label class="fl"><%= t('admin.billing.received_by', 'Diterima Oleh') %></label>
+            <label class="fl">Pencatatan pembayaran</label>
             <% const payByDefault = (typeof session !== 'undefined' && session.isCashier)
-              ? (`Admin ${(session.cashierName || session.cashierUsername || '').trim()}`).trim()
-              : 'Admin'; %>
+              ? (`Kasir ${(session.cashierName || session.cashierUsername || '').trim()}`).trim()
+              : 'Admin';
+              const customerPayChannels = Array.isArray(typeof paymentChannels !== 'undefined' && paymentChannels) ? paymentChannels : [];
+              const customerGatewayProviders = Array.isArray(typeof gatewayProviders !== 'undefined' && gatewayProviders) ? gatewayProviders : [];
+            %>
             <div style="display:grid;gap:8px">
               <div class="alert alert-i" style="margin:0">
                 <i class="bi bi-info-circle"></i>
-                Jika pelanggan bisa diarahkan, sarankan Bayar Online agar lunas otomatis. Manual tetap bisa dicatat untuk BRI, transfer, atau tunai.
+                Jika pelanggan bisa diarahkan, sarankan Bayar Online agar lunas otomatis. Manual tetap bisa dicatat untuk transfer atau tunai.
               </div>
-              <div class="pay-invoice-method-grid" aria-label="Metode pembayaran manual">
-                <button type="button" class="btn btn-g btn-sm pay-method-choice" data-customer-pay-by="Online / Payment Gateway" data-customer-pay-note="Pembayaran online otomatis"><i class="bi bi-credit-card-2-front"></i> Lunas Online</button>
-                <button type="button" class="btn btn-g btn-sm pay-method-choice" data-customer-pay-by="Transfer BRI" data-customer-pay-note="Transfer manual BRI"><i class="bi bi-bank2"></i> Lunas BRI</button>
-                <button type="button" class="btn btn-g btn-sm pay-method-choice" data-customer-pay-by="Transfer Manual" data-customer-pay-note="Transfer manual"><i class="bi bi-arrow-left-right"></i> Lunas Transfer</button>
-                <button type="button" class="btn btn-g btn-sm pay-method-choice" data-customer-pay-by="Tunai / Cash" data-customer-pay-note="Pembayaran tunai"><i class="bi bi-cash-stack"></i> Lunas Cash</button>
+              <div class="form-row">
+                <div class="fg"><label class="fl">Cara pembayaran</label><select class="fs" id="customerPayChannel" name="payment_channel" required onchange="syncCustomerGatewayProvider()"><% customerPayChannels.forEach((item) => { %><option value="<%= item.value %>"><%= item.label %></option><% }) %></select></div>
+                <div class="fg"><label class="fl">Tujuan uang otomatis</label><div class="fc" id="customerPayDestinationPreview" role="status" aria-live="polite"><i class="bi bi-wallet2"></i> <span>Kas Tunai</span></div></div>
               </div>
-              <input class="fc" id="payInvoicePaidByInput" name="paid_by_name" value="<%= payByDefault || 'Admin' %>" placeholder="<%= t('admin.billing.received_by_placeholder', 'Nama petugas / teknisi') %>">
+              <div class="fg" id="customerGatewayProviderWrap" hidden><label class="fl">Provider payment gateway</label><select class="fs" id="customerGatewayProvider" name="payment_provider"><% customerGatewayProviders.filter((item) => item.value).forEach((item) => { %><option value="<%= item.value %>"><%= item.label %></option><% }) %></select></div>
+              <input type="hidden" id="payInvoicePaidByInput" name="paid_by_name" value="<%= payByDefault || 'Admin' %>">
+              <div class="text-muted" style="font-size:11px">Dicatat oleh <strong><%= payByDefault || 'Admin' %></strong>. Tunai masuk Kas Tunai; transfer/QRIS statis masuk Saldo Bank; DOKU/Tripay masuk Saldo Payment.</div>
             </div>
           </div>
         </div>
         <div class="fg">
           <label class="fl"><%= t('admin.billing.notes_optional', 'Catatan (opsional)') %></label>
-          <textarea class="fc" id="payInvoiceNotesInput" name="notes" placeholder="<%= t('admin.customers.pay_invoice_notes_placeholder', 'Contoh: Transfer BRI / bayar di muka') %>"></textarea>
+          <textarea class="fc" id="payInvoiceNotesInput" name="notes" placeholder="<%= t('admin.customers.pay_invoice_notes_placeholder', 'Contoh: Transfer / bayar di muka') %>"></textarea>
         </div>
       </div>
       <div class="mf">
@@ -2705,6 +2853,31 @@ let pickerMap, pickerMarker, activePickerType;
 let payCustomerId = null;
 let payBillingMeta = null;
 
+function syncCustomerFormKeyboardState() {
+  const active = document.activeElement;
+  const isEditable = active instanceof Element
+    && active.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea')
+    && Boolean(active.closest('#addModal, #editModal'));
+  document.body.classList.toggle(
+    'customer-form-keyboard-open',
+    Boolean(isEditable && window.matchMedia('(max-width: 760px)').matches)
+  );
+}
+
+document.addEventListener('focusin', (event) => {
+  syncCustomerFormKeyboardState();
+  if (event.target instanceof Element
+      && event.target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea')
+      && !event.target.closest('[data-registration-wizard]')
+      && event.target.closest('#addModal, #editModal')) {
+    window.setTimeout(() => {
+      if (document.activeElement === event.target) event.target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 180);
+  }
+});
+document.addEventListener('focusout', () => window.setTimeout(syncCustomerFormKeyboardState, 100));
+window.visualViewport?.addEventListener('resize', syncCustomerFormKeyboardState);
+
 const PAY_MNS = JSON.parse(document.getElementById('pay-months-data').textContent);
 const PAY_I18N = JSON.parse(document.getElementById('pay-i18n-data').textContent);
 
@@ -2735,7 +2908,25 @@ function clearCustomerPayMethodSelection() {
   const notesInput = document.getElementById('payInvoiceNotesInput');
   if (payByInput) payByInput.value = payByInput.defaultValue || <%- JSON.stringify(payByDefault || 'Admin') %>;
   if (notesInput) notesInput.value = '';
+  const channel = document.getElementById('customerPayChannel');
+  if (channel) channel.value = 'cash';
+  syncCustomerGatewayProvider();
 }
+
+function syncCustomerGatewayProvider() {
+  const channel = document.getElementById('customerPayChannel');
+  const wrap = document.getElementById('customerGatewayProviderWrap');
+  const provider = document.getElementById('customerGatewayProvider');
+  const visible = channel?.value === 'payment_gateway';
+  if (wrap) wrap.hidden = !visible;
+  if (provider) {
+    provider.required = Boolean(visible);
+    provider.disabled = !visible;
+  }
+  const destination = document.querySelector('#customerPayDestinationPreview span');
+  if (destination) destination.textContent = visible ? 'Saldo Payment' : (channel?.value === 'bank_transfer' ? 'Saldo Bank' : 'Kas Tunai');
+}
+syncCustomerGatewayProvider();
 
 const officeCoords = {
   lat: parseFloat(appSettings.office_lat) || -7.140868012256965,
@@ -2743,7 +2934,79 @@ const officeCoords = {
 };
 
 function openModal(id){document.getElementById(id).classList.add('show')}
-function closeModal(id){document.getElementById(id).classList.remove('show')}
+<% if (typeof publicRequest !== 'undefined' && publicRequest) { %>
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.querySelector('#addModal form');
+  const source = <%- JSON.stringify(publicRequest.payload).replace(/</g,'\\u003c') %>;
+  for (const key of ['registration_type','kind','pic_name','pic_role','npwp','name','phone','email','address','package_id','lat','lng','notes','registration_key']) {
+    const field=form.elements.namedItem(key);
+    if(field && source[key] != null) { field.value=String(source[key]);field.dispatchEvent(new Event('change',{bubbles:true})); }
+  }
+  document.querySelector('#addModal .mt').textContent='Setujui pengajuan formulir';
+  form.querySelector('button[type="submit"]').textContent='Setujui & daftarkan pelanggan';
+  openModal('addModal');
+});
+<% } %>
+<% if (typeof salesProspect !== 'undefined' && salesProspect) { %>
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.querySelector('#addModal form');
+  const prospect = <%- JSON.stringify({name:salesProspect.name,phone:salesProspect.phone,address:salesProspect.address,areaId:salesProspect.area_id,packageId:salesProspect.package_id,salesId:salesProspect.sales_id,lat:salesProspect.latitude,lng:salesProspect.longitude,note:[salesProspect.note,salesProspect.address_landmark ? "Patokan: "+salesProspect.address_landmark : ""].filter(Boolean).join("\n"),email:salesProspect.email,nik:salesProspect.nik,installDate:salesProspect.preferred_install_date,ktp:salesProspect.ktp_photo_url,house:salesProspect.house_photo_url}).replace(/</g,'\\u003c') %>;
+  for (const [key,value] of Object.entries({name:prospect.name,phone:prospect.phone,address:prospect.address,area_id:prospect.areaId,package_id:prospect.packageId,sales_id:prospect.salesId,lat:prospect.lat,lng:prospect.lng,notes:prospect.note,email:prospect.email,nik:prospect.nik,install_date:prospect.installDate})) {
+    const field = form?.elements.namedItem(key);
+    if (field && value != null) field.value = String(value);
+  }
+  for (const [label,url] of [['Foto KTP',prospect.ktp],['Foto rumah',prospect.house]]) { if (!url) continue; const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener';link.textContent=label+' dari survei sales';link.style.display='block';form?.append(link); }
+  toggleIncentiveFields('add');
+  openModal('addModal');
+});
+<% } %>
+function closeModal(id){
+  const modal = document.getElementById(id);
+  if (id === 'editModal' && document.getElementById('editForm')?.dataset.dirty === '1'
+      && !confirm('Ada perubahan yang belum disimpan. Tutup dan abaikan perubahan?')) return;
+  if (modal?.contains(document.activeElement)) document.activeElement.blur();
+  modal?.classList.remove('show');
+  document.body.classList.remove('customer-form-keyboard-open');
+}
+function openCustomerDeleteModal(sourceForm) {
+  const confirmForm = document.getElementById('deleteCustomerConfirmForm');
+  const identity = document.getElementById('deleteCustomerIdentity');
+  const password = document.getElementById('deleteCustomerPassword');
+  const returnTo = document.getElementById('deleteCustomerReturnTo');
+  if (!confirmForm || !identity || !password || !returnTo || !sourceForm) return;
+  confirmForm.action = sourceForm.action;
+  identity.value = [sourceForm.dataset.customerCode, sourceForm.dataset.customerName].filter(Boolean).join(' - ');
+  returnTo.value = `${window.location.pathname}${window.location.search}`;
+  password.value = '';
+  openModal('deleteCustomerModal');
+  window.setTimeout(() => password.focus(), 50);
+}
+function closeCustomerDeleteModal() {
+  const form = document.getElementById('deleteCustomerConfirmForm');
+  const password = document.getElementById('deleteCustomerPassword');
+  const submit = document.getElementById('deleteCustomerSubmit');
+  if (password) password.value = '';
+  if (form) form.removeAttribute('action');
+  if (submit) submit.disabled = false;
+  closeModal('deleteCustomerModal');
+}
+document.querySelectorAll('.customer-delete-form').forEach((form) => {
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    openCustomerDeleteModal(form);
+  });
+});
+document.getElementById('deleteCustomerConfirmForm')?.addEventListener('submit', (event) => {
+  const form = event.currentTarget;
+  const password = document.getElementById('deleteCustomerPassword');
+  if (!form.action || !password?.value) {
+    event.preventDefault();
+    password?.focus();
+    return;
+  }
+  const submit = document.getElementById('deleteCustomerSubmit');
+  if (submit) submit.disabled = true;
+});
 function syncCustomerMobileFilterLayout() {
   const form = document.getElementById('customerSearchForm');
   const searchRow = form?.querySelector('.customer-search-row');
@@ -2916,16 +3179,21 @@ function toggleConnectionFields(type) {
   const macField = document.getElementById(type === 'add' ? 'add_mac_field' : 'e_mac_field');
   const hotspotFields = document.getElementById(type === 'add' ? 'add_hotspot_binding_fields' : 'e_hotspot_binding_fields');
   const speedBoostCard = document.getElementById(type === 'add' ? 'add_speed_boost_card' : 'e_speed_boost_card');
+  const dhcpServerField = document.getElementById(type === 'add' ? 'add_dhcp_server_field' : 'e_dhcp_server_field');
   const pppoeSecretRow = type === 'add' ? document.getElementById('add_pppoe_secret_row') : null;
+  const radiusPasswordField = type === 'edit' ? document.getElementById('e_radius_password_field') : null;
   const isPppoe = connType === 'pppoe' || connType === 'pppoe_radius';
   const isStatic = connType === 'static';
+  const isDhcp = connType === 'dhcp';
   const isHotspot = connType === 'hotspot_binding';
 
   if (pppoeField) pppoeField.style.display = isPppoe ? 'block' : 'none';
   if (normalProfileField) normalProfileField.style.display = isPppoe ? 'block' : 'none';
-  if (pppoeSecretRow) pppoeSecretRow.style.display = connType === 'pppoe' ? 'grid' : 'none';
-  if (staticField) staticField.style.display = (isStatic || isHotspot) ? 'block' : 'none';
-  if (macField) macField.style.display = (isStatic || isHotspot) ? 'block' : 'none';
+  if (pppoeSecretRow) pppoeSecretRow.style.display = isPppoe ? 'grid' : 'none';
+  if (radiusPasswordField) radiusPasswordField.style.display = connType === 'pppoe_radius' ? 'block' : 'none';
+  if (staticField) staticField.style.display = (isStatic || isDhcp || isHotspot) ? 'block' : 'none';
+  if (macField) macField.style.display = (isStatic || isDhcp || isHotspot) ? 'block' : 'none';
+  if (dhcpServerField) dhcpServerField.style.display = isDhcp ? 'block' : 'none';
   if (hotspotFields) hotspotFields.style.display = isHotspot ? 'grid' : 'none';
   if (speedBoostCard) speedBoostCard.style.display = isPppoe ? 'grid' : 'none';
 
@@ -2938,16 +3206,35 @@ function toggleConnectionFields(type) {
       if (input) input.value = '';
     });
   }
+  if (type === 'add') syncAddPppoeSecretUi();
 }
 
 function syncAddPppoeSecretUi() {
   const checkbox = document.getElementById('add_create_pppoe_secret');
-  const passwordField = document.getElementById('add_pppoe_password');
-  const passwordWrap = document.getElementById('add_pppoe_password_field');
-  if (!checkbox || !passwordField || !passwordWrap) return;
-  const enabled = Boolean(checkbox.checked);
-  passwordField.disabled = !enabled;
-  passwordWrap.style.opacity = enabled ? '1' : '0.55';
+  const toggleWrap = document.getElementById('add_pppoe_secret_toggle_field');
+  if (!checkbox) return;
+  const connectionType = document.getElementById('add_connection_type')?.value || 'pppoe';
+  const isRadius = connectionType === 'pppoe_radius';
+  const enabled = isRadius || Boolean(checkbox.checked);
+  const needsPpp = ['pppoe', 'pppoe_radius'].includes(connectionType) && document.getElementById('add_customer_type')?.value !== 'survey';
+  document.getElementById('add_pppoe_field').hidden = !needsPpp || enabled;
+  document.getElementById('addAutomaticAccountHint').hidden = !needsPpp || !enabled;
+  const username = document.getElementById('add_pppoe');
+  if (username) {
+    if (enabled && !username.readOnly) username.dataset.existingUsername = username.value;
+    if (!enabled && username.readOnly) username.value = username.dataset.existingUsername || '';
+    username.readOnly = enabled;
+    username.disabled = !needsPpp || enabled;
+    username.required = needsPpp && !enabled;
+    if (enabled) username.value = '';
+    username.setAttribute('aria-readonly', String(enabled));
+    username.placeholder = enabled ? 'ID pelanggan muncul setelah disimpan' : 'Ketik / cari username yang sudah ada';
+    username.setAttribute('aria-autocomplete', enabled ? 'none' : 'list');
+  }
+  const hint = document.getElementById('add_pppoe_hint');
+  if (hint) hint.textContent = enabled ? 'Otomatis: tidak perlu diketik. Username mengikuti ID pelanggan dan bisa disalin setelah disimpan.' : 'Ketik atau pilih username yang sudah ada di MikroTik. Password akun lama tidak diubah.';
+  if (enabled) { const list = document.getElementById('add_pppoe_list'); if (list) list.hidden = true; }
+  if (toggleWrap) toggleWrap.style.display = isRadius ? 'none' : 'block';
 }
 
 function setUploadPreview(previewId, nameId, sourceUrl, emptyLabel, fileName = '') {
@@ -3080,11 +3367,11 @@ function bindUploadPreview(inputId, previewId, nameId, emptyLabel) {
         nameId,
         previewUrl,
         emptyLabel,
-        `${optimizedFile.name || 'File dipilih'} â€¢ ${formatUploadSize(optimizedFile.size)}`
+        `${optimizedFile.name || 'File dipilih'} • ${formatUploadSize(optimizedFile.size)}`
       );
     } catch (_error) {
       const previewUrl = await readImageDataUrl(file);
-      setUploadPreview(previewId, nameId, previewUrl, emptyLabel, `${file.name || 'File dipilih'} â€¢ ${formatUploadSize(file.size)}`);
+      setUploadPreview(previewId, nameId, previewUrl, emptyLabel, `${file.name || 'File dipilih'} • ${formatUploadSize(file.size)}`);
     }
   });
 }
@@ -3152,11 +3439,9 @@ function bindSpeedBoostFormValidation() {
   });
 }
 
-document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('show')}));
+document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)closeModal(m.id)}));
 document.getElementById('add_create_pppoe_secret')?.addEventListener('change', syncAddPppoeSecretUi);
 bindSpeedBoostFormValidation();
-bindUploadPreview('add_ktp_photo_file', 'add_ktp_preview', 'add_ktp_preview_name', 'Preview KTP');
-bindUploadPreview('add_house_photo_file', 'add_house_preview', 'add_house_preview_name', 'Preview Rumah');
 bindUploadPreview('e_ktp_photo_file', 'edit_ktp_preview', 'edit_ktp_preview_name', 'Preview KTP');
 bindUploadPreview('e_house_photo_file', 'edit_house_preview', 'edit_house_preview_name', 'Preview Rumah');
 
@@ -3171,11 +3456,20 @@ function toDateTimeLocalInput(value) {
 function editCust(idx) {
   const c = customersData[idx];
   if (!c) return;
+  document.getElementById('editForm').dataset.dirty = '';
+  document.getElementById('customerEditIdentity').textContent = [c.customer_code || `SCK${c.id}`, c.name].filter(Boolean).join(' · ');
+  document.querySelectorAll('#editForm > .mbody > details').forEach(section => { section.open = false; });
+  const boostSection = document.querySelector('#editForm .customer-edit-advanced');
+  if (boostSection) boostSection.open = Boolean(c.speed_boost_profile);
   document.getElementById('editForm').action='/admin/customers/'+c.id+'/update';
   document.getElementById('e_name').value=c.name||'';
   document.getElementById('e_phone').value=c.phone||'';
   document.getElementById('e_email').value=c.email||'';
   document.getElementById('e_address').value=c.address||'';
+  document.getElementById('e_area_id').value=c.area_id||'';
+  document.getElementById('e_customer_type').value=c.customer_type||'existing';
+  document.getElementById('e_billing_type').value=c.billing_type||'prepaid';
+  document.getElementById('e_billing_started_at').value=String(c.billing_started_at||'').slice(0,10);
   document.getElementById('e_nik').value=c.nik||'';
   document.getElementById('e_npwp').value=c.npwp||'';
   document.getElementById('e_package').value=c.package_id||'';
@@ -3187,16 +3481,22 @@ function editCust(idx) {
   document.getElementById('e_router_id').value=c.router_id||'';
   document.getElementById('e_connection_type').value=c.connection_type||'pppoe';
   document.getElementById('e_pppoe').value=c.pppoe_username||'';
-  document.getElementById('e_normal_pppoe_profile').value=c.normal_pppoe_profile||'';
+  loadCustomerProfiles('edit', c.router_id || '', c.normal_pppoe_profile || '');
   document.getElementById('e_speed_boost_profile').value=c.speed_boost_profile||'';
   document.getElementById('e_speed_boost_days').value='';
   document.getElementById('e_speed_boost_until').value=toDateTimeLocalInput(c.speed_boost_until||'');
   document.getElementById('e_speed_boost_note').value=c.speed_boost_note||'';
   document.getElementById('e_static_ip').value=c.static_ip||'';
+  document.getElementById('e_dhcp_server').value=c.dhcp_server||'';
   document.getElementById('e_mac_address').value=c.mac_address||'';
   document.getElementById('e_hotspot_username').value=c.hotspot_username||'';
   document.getElementById('e_hotspot_binding_id').value=c.hotspot_binding_id||'';
   document.getElementById('e_tag').value=c.genieacs_tag||'';
+  document.getElementById('e_onu_name').value=c.onu_name||'';
+  document.getElementById('e_device_serial_number').value=c.device_serial_number||'';
+  document.getElementById('e_sales_id').value=c.sales_id||'';
+  document.getElementById('e_incentive_mode').value=c.incentive_mode||'none';
+  document.getElementById('e_incentive_value').value=Number(c.incentive_value||0)||'';
   document.getElementById('e_olt_id').value=c.olt_id||'';
   document.getElementById('e_odp_id').value=c.odp_id||'';
   document.getElementById('e_pon_port').value=c.pon_port||'';
@@ -3210,13 +3510,61 @@ function editCust(idx) {
   document.getElementById('e_isolate_day').value=(c.isolate_day || 10);
   syncEditUploadPreviews(c);
   toggleConnectionFields('edit');
+  toggleCustomerTypeFields('edit');
+  updateCustomerEditComment();
   openModal('editModal');
+  document.querySelector('#editModal .mbody').scrollTop = 0;
+  document.querySelector('#editModal .mc').focus({ preventScroll: true });
   loadPppoeEdit(c.router_id || '', c.id || '');
 }
+
+function updateCustomerEditComment() {
+  const connection = document.getElementById('e_connection_type')?.value;
+  const note = document.getElementById('editPppoeNote');
+  if (note) note.hidden = connection !== 'pppoe';
+  const clean = value => String(value || '').replace(/[\x00-\x1f\x7f|]/g, ' ').replace(/\s+/g, ' ').trim();
+  const name = clean(document.getElementById('e_name')?.value).slice(0,60);
+  const address = clean(document.getElementById('e_address')?.value).replace(/\bkampung\b/gi,'Kp').replace(/\bdusun\b/gi,'Dsn').replace(/\bdesa\b/gi,'Ds').slice(0,60);
+  const day = Math.min(31,Math.max(1,parseInt(document.getElementById('e_isolate_day')?.value,10)||10));
+  const output = document.getElementById('editPppoeComment');
+  if (output) output.textContent = [name,`JT${day}`,address].filter(Boolean).join(' | ');
+}
+
+const customerEditForm = document.getElementById('editForm');
+['input','change'].forEach(eventName => customerEditForm?.addEventListener(eventName, () => {
+  customerEditForm.dataset.dirty = '1';
+  updateCustomerEditComment();
+}));
+customerEditForm?.addEventListener('invalid', event => {
+  for (let section=event.target.parentElement; section && section!==customerEditForm; section=section.parentElement) {
+    if (section.tagName === 'DETAILS') section.open = true;
+  }
+}, true);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && document.getElementById('editModal')?.classList.contains('show')
+      && !document.getElementById('pickerModal')?.classList.contains('show')) {
+    event.preventDefault(); closeModal('editModal');
+  }
+});
 
 function openRequestedCustomerEditFromUrl() {
   try {
     const params = new URLSearchParams(window.location.search || '');
+    if (params.get('openAdd') === '1') {
+      const mapLat = Number(params.get('mapLat'));
+      const mapLng = Number(params.get('mapLng'));
+      if (params.has('mapLat') && params.has('mapLng') && Number.isFinite(mapLat) && Number.isFinite(mapLng) && Math.abs(mapLat) <= 90 && Math.abs(mapLng) <= 180) {
+        document.getElementById('add_lat').value = mapLat.toFixed(7);
+        document.getElementById('add_lng').value = mapLng.toFixed(7);
+      }
+      setTimeout(() => openModal('addModal'), 250);
+      return;
+    }
+    const detailId = Number(params.get('openDetail') || params.get('detailCustomer') || 0);
+    if (detailId) {
+      setTimeout(() => openCustomerDetail(detailId), 250);
+      return;
+    }
     const targetId = Number(params.get('openEdit') || params.get('editCustomer') || 0);
     if (!targetId) return;
     const idx = customersData.findIndex((row) => Number(row.id || 0) === targetId);
@@ -3225,9 +3573,19 @@ function openRequestedCustomerEditFromUrl() {
   } catch (_error) {}
 }
 
+async function openPackageOrder(id) {
+  try {
+    const response=await fetch('/admin/customers/'+encodeURIComponent(id)+'/package-order',{method:'POST',headers:{Accept:'application/json'}});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error||'Pesanan belum dapat dibuat.');
+    window.location.assign(result.url);
+  } catch(error) { alert(error.message); }
+}
+
 function openGenInvoice(idx) {
   const c = customersData[idx];
   if (!c) return;
+  if(c.billing_type==='package')return openPackageOrder(c.id);
   document.getElementById('genInvoiceForm').action = '/admin/customers/' + c.id + '/billing/generate';
   document.getElementById('genInvoiceCustomer').value = (c.name || '-') + (c.phone ? (' (' + c.phone + ')') : '');
   openModal('genInvoiceModal');
@@ -3236,6 +3594,7 @@ function openGenInvoice(idx) {
 function openPayInvoice(idx) {
   const c = customersData[idx];
   if (!c) return;
+  if(c.billing_type==='package')return openPackageOrder(c.id);
   document.getElementById('payInvoiceForm').action = '/admin/customers/' + c.id + '/billing/pay';
   document.getElementById('payInvoiceCustomer').value = (c.name || '-') + (c.phone ? (' (' + c.phone + ')') : '');
   payCustomerId = c.id;
@@ -3245,6 +3604,33 @@ function openPayInvoice(idx) {
   clearCustomerPayMethodSelection();
   openModal('payInvoiceModal');
   loadBillingYear();
+}
+
+function toggleBillingTypeFields(type) {
+  const billing = document.getElementById(type === 'add' ? 'add_billing_type' : 'e_billing_type');
+  const wrap = document.getElementById(type === 'add' ? 'add_billing_started_wrap' : 'e_billing_started_wrap');
+  const input = document.getElementById(type === 'add' ? 'add_billing_started_at' : 'e_billing_started_at');
+  const survey = document.getElementById(type === 'add' ? 'add_customer_type' : 'e_customer_type')?.value === 'survey';
+  const postpaid = !survey && (type === 'add' || billing?.value === 'postpaid');
+  if (wrap) wrap.style.display = !survey ? 'block' : 'none';
+  if (input) input.required = postpaid;
+}
+
+function toggleIncentiveFields(type) {
+  const sales = document.getElementById(type === 'add' ? 'add_sales_id' : 'e_sales_id');
+  const fields = document.getElementById(type === 'add' ? 'add_incentive_fields' : 'e_incentive_fields');
+  if (fields) fields.style.display = sales?.value ? 'block' : 'none';
+}
+
+function toggleCustomerTypeFields(type) {
+  const customerType = document.getElementById(type === 'add' ? 'add_customer_type' : 'e_customer_type');
+  const form = customerType?.closest('form');
+  const isSurvey = customerType?.value === 'survey';
+  form?.querySelectorAll(`[data-customer-operational="${type}"]`).forEach((element) => {
+    element.style.display = isSurvey ? 'none' : '';
+  });
+  toggleBillingTypeFields(type);
+  toggleIncentiveFields(type);
 }
 
 function toRupiah(n) {
@@ -3334,16 +3720,60 @@ document.getElementById('payInvoiceModal')?.addEventListener('change', (e) => {
   if (e.target && e.target.classList && e.target.classList.contains('pay-month')) updatePayTotal();
 });
 
-function buildPppoeList(datalistEl, users) {
-  if (!datalistEl) return;
-  datalistEl.replaceChildren();
-  for (const u of users) {
-    if (!u || !u.name) continue;
-    const option = document.createElement('option');
-    option.value = String(u.name);
-    datalistEl.appendChild(option);
-  }
+function createPppoeCombobox(inputId, menuId) {
+  const input = document.getElementById(inputId);
+  const menu = document.getElementById(menuId);
+  let users = [];
+  const hide = () => {
+    if (menu) menu.hidden = true;
+    if (input) input.setAttribute('aria-expanded', 'false');
+  };
+  const render = () => {
+    if (!input || !menu || input.readOnly || document.activeElement !== input) return hide();
+    const query = String(input.value || '').trim().toLowerCase();
+    const matches = users
+      .filter((user) => user && user.name && (!query || String(user.name).toLowerCase().includes(query)))
+      .slice(0, 6);
+    menu.replaceChildren();
+    if (!matches.length) return hide();
+    matches.forEach((user) => {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'pppoe-combobox-option';
+      option.setAttribute('role', 'option');
+      option.textContent = String(user.name);
+      option.addEventListener('pointerdown', (event) => event.preventDefault());
+      option.addEventListener('click', () => {
+        input.value = String(user.name);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        hide();
+        input.focus({ preventScroll: true });
+      });
+      menu.appendChild(option);
+    });
+    menu.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  };
+  input?.addEventListener('focus', render);
+  input?.addEventListener('input', render);
+  input?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') hide();
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (event.target !== input && !menu?.contains(event.target)) hide();
+  });
+  return {
+    setItems(nextUsers) {
+      users = Array.isArray(nextUsers) ? nextUsers.filter((user) => user && user.name) : [];
+      render();
+    },
+    hide
+  };
 }
+
+const addPppoeCombobox = createPppoeCombobox('add_pppoe', 'add_pppoe_list');
+const editPppoeCombobox = createPppoeCombobox('e_pppoe', 'e_pppoe_list');
 
 async function loadPppoeAdd(routerId = '') {
   try {
@@ -3353,9 +3783,10 @@ async function loadPppoeAdd(routerId = '') {
     const res = await fetch(url);
     if (!res.ok) return;
     const users = await res.json();
-    buildPppoeList(document.getElementById('add_pppoe_list'), Array.isArray(users) ? users : []);
+    addPppoeCombobox.setItems(Array.isArray(users) ? users : []);
     const hint = document.getElementById('add_pppoe_hint');
     if (hint) hint.innerText = Array.isArray(users) && users.length ? `Tersedia ${users.length} user PPPoE (yang belum dipakai).` : 'Tidak ada user PPPoE yang tersedia.';
+    syncAddPppoeSecretUi();
   } catch (e) {
     console.error('Failed to load MikroTik users', e);
   }
@@ -3371,11 +3802,45 @@ async function loadPppoeEdit(routerId = '', excludeCustomerId = '') {
     const res = await fetch(url);
     if (!res.ok) return;
     const users = await res.json();
-    buildPppoeList(document.getElementById('e_pppoe_list'), Array.isArray(users) ? users : []);
+    editPppoeCombobox.setItems(Array.isArray(users) ? users : []);
     const hint = document.getElementById('e_pppoe_hint');
     if (hint) hint.innerText = Array.isArray(users) && users.length ? `Tersedia ${users.length} user PPPoE (yang belum dipakai).` : 'Tidak ada user PPPoE yang tersedia.';
   } catch (e) {
     console.error('Failed to load MikroTik users', e);
+  }
+}
+
+const customerProfileRequest = { add: 0, edit: 0 };
+async function loadCustomerProfiles(type, routerId = '', savedProfile = '') {
+  const select = document.getElementById(type === 'edit' ? 'e_normal_pppoe_profile' : 'add_normal_pppoe_profile');
+  const hint = document.getElementById(type === 'edit' ? 'e_normal_pppoe_profile_hint' : 'add_normal_pppoe_profile_hint');
+  if (!select) return;
+  const requestId = ++customerProfileRequest[type];
+  const current = String(savedProfile || '').trim();
+  select.replaceChildren(new Option('Memuat profil MikroTik...', ''));
+  select.disabled = true;
+  if (hint) hint.textContent = 'Mengambil daftar profil dari MikroTik...';
+  try {
+    const query = routerId ? `?routerId=${encodeURIComponent(routerId)}` : '';
+    const response = await fetch(`/admin/api/mikrotik/profiles${query}`);
+    if (!response.ok) throw new Error('Profil tidak dapat diambil');
+    const profiles = await response.json();
+    if (!Array.isArray(profiles)) throw new Error('Daftar profil tidak valid');
+    if (requestId !== customerProfileRequest[type]) return;
+    select.replaceChildren(new Option('Ikuti profil default paket', ''));
+    const names = [...new Set(profiles.map(profile => String(profile?.name || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
+    names.forEach(name => select.add(new Option(name, name)));
+    if (current && !names.includes(current)) select.add(new Option(`${current} (profil lama, tidak ada di router)`, current));
+    select.value = current;
+    select.disabled = false;
+    if (hint) hint.textContent = names.length ? `${names.length} profil tersedia di MikroTik. Kosong = ikuti profil default paket.` : 'Belum ada profil di router. Periksa koneksi MikroTik.';
+  } catch (error) {
+    if (requestId !== customerProfileRequest[type]) return;
+    select.replaceChildren(new Option('Profil tidak dapat dimuat — coba pilih router lagi', ''));
+    if (current) select.add(new Option(`${current} (profil tersimpan)`, current));
+    select.value = current;
+    select.disabled = !current;
+    if (hint) hint.textContent = 'Koneksi MikroTik gagal. Pilih router lagi untuk memuat ulang profil.';
   }
 }
 
@@ -3413,9 +3878,12 @@ async function loadMikrotikProfiles(routerId = '') {
 }
 loadPppoeAdd();
 loadPppoeEdit();
+loadCustomerProfiles('add');
 loadMikrotikProfiles();
 syncAddPppoeSecretUi();
 toggleConnectionFields('add');
+toggleCustomerTypeFields('add');
+toggleIncentiveFields('add');
 
 let customerSearchAbortController = null;
 async function syncCustomerSearchSuggestions(query) {
@@ -3423,18 +3891,20 @@ async function syncCustomerSearchSuggestions(query) {
   const list = document.getElementById('customerSearchSuggestions');
   if (!input || !list) return;
   const keyword = String(query || '').trim();
+  if (customerSearchAbortController) customerSearchAbortController.abort();
   if (keyword.length < 2) {
     list.replaceChildren();
     return;
   }
   try {
-    if (customerSearchAbortController) customerSearchAbortController.abort();
-    customerSearchAbortController = new AbortController();
+    const controller = new AbortController();
+    customerSearchAbortController = controller;
     const res = await fetch(`/admin/api/customers/suggest?q=${encodeURIComponent(keyword)}`, {
-      signal: customerSearchAbortController.signal
+      signal: controller.signal
     });
     if (!res.ok) return;
     const rows = await res.json();
+    if (controller.signal.aborted || input.value.trim() !== keyword) return;
     list.replaceChildren();
     (Array.isArray(rows) ? rows : []).forEach((row) => {
       const option = document.createElement('option');
@@ -3444,9 +3914,11 @@ async function syncCustomerSearchSuggestions(query) {
       const hotspot = String(row.hotspot_username || '').trim();
       const mac = String(row.mac_address || '').trim();
       const tag = String(row.genieacs_tag || '').trim();
-      option.value = name || phone || pppoe || hotspot || mac || tag;
-      option.label = [phone, pppoe, tag].filter(Boolean).join(' â€¢ ');
-      option.label = [phone, pppoe, hotspot, mac, tag].filter(Boolean).join(' - ');
+      const serial = String(row.device_serial_number || '').trim();
+      const onu = String(row.onu_name || '').trim();
+      const code = String(row.customer_code || '').trim();
+      option.value = name || phone || pppoe || serial || hotspot || mac || tag;
+      option.label = [code, phone, pppoe, serial ? 'SN: ' + serial : '', onu, hotspot, mac, tag, row.address].filter(Boolean).join(' - ');
       list.appendChild(option);
     });
   } catch (error) {
@@ -3520,3 +3992,7 @@ setTimeout(()=>document.querySelectorAll('.alert').forEach(a=>a.style.display='n
 </script>
 </body>
 </html>
+
+<link rel="stylesheet" href="/css/customer-registration.css?v=20261128-satellite">
+<script src="/js/customer-registration-location.js?v=20261128-satellite" defer></script>
+<script src="/js/customer-registration-upload.js?v=20261120-response2" defer></script>

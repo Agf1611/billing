@@ -1,113 +1,112 @@
 <%- include('partials/header') %>
+<% const reg=typeof registrations!=='undefined'?registrations:{rows:[],counts:{},page:1,totalPages:1,total:0,status:'',search:''}; const registrationView=typeof historyView!=='undefined'&&historyView==='registrations'; %>
+<nav class="tech-history-tabs" aria-label="Jenis riwayat">
+  <a href="/tech/history" class="btn <%= !registrationView?'btn-primary':'btn-outline-primary' %>" <%- !registrationView?'aria-current="page"':'' %>>Riwayat kerja</a>
+  <a href="/tech/history?view=registrations" class="btn <%= registrationView?'btn-primary':'btn-outline-primary' %>" <%- registrationView?'aria-current="page"':'' %>>Pendaftaran pelanggan<% if(reg.counts.pending){ %> (<%= reg.counts.pending %> menunggu)<% } %></a>
+</nav>
+<% if(registrationView){ %>
+  <div class="tech-page-intro"><h2>Pelanggan yang Anda daftarkan</h2><p>Data tetap tersimpan setelah keluar. Buka detail untuk menyalin akun dan mengunduh formulir.</p></div>
+  <form class="t-card tech-registration-filter" method="GET" action="/tech/history">
+    <input type="hidden" name="view" value="registrations">
+    <label for="registrationSearch">Cari pendaftaran</label><input id="registrationSearch" type="search" class="form-control" name="search" value="<%= reg.search %>" placeholder="Nama, ID, WhatsApp, atau username">
+    <label for="registrationStatus">Status pengajuan</label><select id="registrationStatus" name="status" class="form-select"><% for(const [value,label] of [['','Semua status'],['pending','Menunggu admin'],['approved','Disetujui'],['rejected','Perlu perbaikan']]){ %><option value="<%= value %>" <%= reg.status===value?'selected':'' %>><%= label %></option><% } %></select>
+    <button class="btn btn-primary" type="submit">Tampilkan</button>
+  </form>
+  <p class="field-hint"><%= reg.total %> pendaftaran · Halaman <%= reg.page %> dari <%= reg.totalPages %></p>
+  <% if(!reg.rows.length){ %><div class="t-card"><p>Belum ada pendaftaran sesuai pencarian ini.</p><a href="/tech/customers/new" class="btn btn-primary">Daftarkan pelanggan</a></div><% } %>
+  <% for(const row of reg.rows){ %><article class="t-card tech-registration-history-card">
+    <div><span class="badge-status badge-<%= row.status==='approved'?'resolved':row.status==='rejected'?'closed':'open' %>"><%= ({pending:'Menunggu admin',approved:'Disetujui',rejected:'Perlu perbaikan'})[row.status]||row.status %></span><h3><%= row.customer_name %></h3><p class="tech-customer-id">ID <%= row.customer_code||'Belum ditentukan' %></p><p><%= row.package_name||'Belum ditentukan' %></p><p class="field-hint"><%= formatBillingDateTime(row.created_at) %> · #<%= row.id %></p><% if(row.review_note){ %><p>Catatan admin: <%= row.review_note %></p><% } %></div>
+    <div class="tech-registration-links"><a class="btn btn-primary" href="/tech/customer-requests/<%= row.id %>">Detail & akun</a><a class="btn btn-outline-primary" href="/tech/customer-requests/<%= row.id %>/download" download>Unduh formulir</a><% if(row.status==='rejected'){ %><a class="btn btn-outline-primary" href="/tech/customers/new?revision=<%= row.id %>">Perbaiki & ajukan lagi</a><% } %></div>
+  </article><% } %>
+  <% const href=page=>'/tech/history?'+new URLSearchParams({view:'registrations',search:reg.search,status:reg.status,page:String(page)}); %>
+  <nav class="tech-pagination d-flex justify-content-between" aria-label="Halaman pendaftaran"><% if(reg.page>1){ %><a class="btn btn-outline-primary" href="<%= href(reg.page-1) %>">Sebelumnya</a><% }else{ %><span></span><% } %><% if(reg.page<reg.totalPages){ %><a class="btn btn-outline-primary" href="<%= href(reg.page+1) %>">Berikutnya</a><% } %></nav>
+<% }else{ %>
 
-<style>
-  .history-head-card{
-    display:grid;
-    gap:10px;
-    padding:16px;
-    background:linear-gradient(145deg, rgba(53,201,138,.14), rgba(111,141,255,.08)), var(--tech-panel);
+<%
+  const items = typeof historyItems !== 'undefined' && Array.isArray(historyItems) ? historyItems : [];
+  const taskTypeMap = {
+    install: 'Pemasangan Baru',
+    repair: 'Perbaikan',
+    survey: 'Survey',
+    maintenance: 'Maintenance',
+    collection: 'Penagihan',
+    relocation: 'Relokasi',
+    other: 'Job Lapangan'
+  };
+  const taskCount = items.filter((item) => item.kind === 'task').length;
+  const ticketCount = items.filter((item) => item.kind === 'ticket').length;
+  function parseHistoryDate(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return null;
+    const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : `${raw.replace(' ', 'T')}Z`;
+    const parsed = new Date(normalized);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
-  .history-head-kicker{
-    display:inline-flex;
-    align-items:center;
-    gap:6px;
-    width:max-content;
-    padding:7px 11px;
-    border-radius:999px;
-    background:rgba(255,255,255,.08);
-    border:1px solid rgba(255,255,255,.1);
-    color:var(--tech-success);
-    font-size:11px;
-    font-weight:800;
-    letter-spacing:.05em;
-    text-transform:uppercase;
+  function formatHistoryDate(value) {
+    const parsed = parseHistoryDate(value);
+    if (!parsed) return '-';
+    return parsed.toLocaleString('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
   }
-  .history-head-title{
-    margin:0;
-    font-size:22px;
-    font-weight:900;
-    letter-spacing:0;
-    line-height:1.08;
-  }
-  .history-head-text{
-    color:var(--tech-muted);
-    font-size:12px;
-    line-height:1.55;
-  }
-  .history-list{
-    display:grid;
-    gap:10px;
-  }
-  .history-card{
-    display:grid;
-    gap:10px;
-    padding:13px 14px;
-    background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.03));
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
-  }
-  .history-card-top{
-    display:flex;
-    align-items:flex-start;
-    justify-content:space-between;
-    gap:10px;
-  }
-  .history-date{
-    color:var(--tech-muted);
-    font-size:11px;
-    white-space:nowrap;
-  }
-  .history-name{
-    font-size:15px;
-    font-weight:800;
-    letter-spacing:0;
-  }
-  .history-subject{
-    display:flex;
-    align-items:center;
-    gap:7px;
-    color:var(--tech-muted);
-    font-size:12px;
-    line-height:1.45;
-  }
-  .history-empty{
-    text-align:center;
-    padding:44px 20px;
-  }
-  .history-empty i{
-    font-size:42px;
-    color:var(--tech-primary);
-  }
-</style>
+%>
 
 <div class="t-card history-head-card">
-  <span class="history-head-kicker"><i class="bi bi-clock-history"></i>Riwayat</span>
-  <h5 class="history-head-title"><%= t('tech.history_page.title', 'Riwayat Tugas') %></h5>
-  <div class="history-head-text"><%= t('tech.history_page.subtitle', '50 tugas terakhir yang sudah diselesaikan') %></div>
+  <div class="history-head-copy">
+    <span class="history-head-kicker"><i class="bi bi-clock-history"></i>Riwayat kerja</span>
+    <h5 class="history-head-title">Pekerjaan yang Sudah Selesai</h5>
+    <div class="history-head-text">Urutan berdasarkan waktu penyelesaian terbaru, bukan waktu data terakhir diedit.</div>
+  </div>
+  <span class="history-head-total"><strong><%= items.length %></strong><small>terbaru</small></span>
 </div>
 
-<% if (tickets.length === 0) { %>
+<div class="history-summary-grid">
+  <div class="history-summary-item">
+    <span class="history-summary-icon"><i class="bi bi-wrench-adjustable-circle"></i></span>
+    <div><strong><%= taskCount %></strong><span>Job lapangan</span></div>
+  </div>
+  <div class="history-summary-item">
+    <span class="history-summary-icon history-summary-icon--ticket"><i class="bi bi-headset"></i></span>
+    <div><strong><%= ticketCount %></strong><span>Tiket pelanggan</span></div>
+  </div>
+</div>
+
+<% if (items.length === 0) { %>
   <div class="t-card history-empty">
-    <i class="bi bi-clock-history"></i>
-    <p class="text-secondary mt-2 small mb-0"><%= t('tech.history_page.empty', 'Belum ada riwayat tugas yang diselesaikan.') %></p>
+    <i class="bi bi-check2-circle"></i>
+    <div>
+      <strong>Belum ada riwayat pekerjaan</strong>
+      <p>Job dan tiket yang selesai akan muncul di sini.</p>
+    </div>
   </div>
 <% } else { %>
   <div class="history-list">
-    <% tickets.forEach(ticket => { %>
-      <div class="t-card history-card">
-        <div class="history-card-top">
-          <span class="badge-status badge-resolved">
-            <i class="bi bi-check-circle-fill"></i> <%= t('tech.ticket.resolved', 'Selesai') %>
-          </span>
-          <span class="history-date"><%= new Date(ticket.updated_at).toLocaleString('id-ID', {day: '2-digit', month: 'short', year: 'numeric'}) %></span>
-        </div>
-        <div class="history-name"><%= ticket.customer_name %></div>
-        <div class="history-subject">
-          <i class="bi bi-tools"></i>
-          <span><%= ticket.subject %></span>
-        </div>
-      </div>
+    <% items.forEach((item) => { %>
+      <a class="t-card history-card" href="<%= item.detail_url || '/tech/history' %>">
+        <span class="history-card-icon history-card-icon--<%= item.kind === 'ticket' ? 'ticket' : 'task' %>">
+          <i class="bi bi-<%= item.kind === 'ticket' ? 'headset' : 'wrench-adjustable-circle' %>"></i>
+        </span>
+        <span class="history-card-copy">
+          <span class="history-card-kind"><%= item.kind === 'ticket' ? 'Tiket pelanggan' : (taskTypeMap[item.work_type] || 'Job lapangan') %></span>
+          <strong class="history-name"><%= item.title || 'Pekerjaan selesai' %></strong>
+          <span class="history-customer"><i class="bi bi-person"></i><%= item.customer_name || 'Pelanggan umum' %></span>
+          <% if (item.completion_note) { %><span class="history-note"><%= item.completion_note %></span><% } %>
+        </span>
+        <span class="history-card-meta">
+          <span class="badge-status badge-resolved"><i class="bi bi-check-circle-fill"></i>Selesai</span>
+          <time datetime="<%= item.completed_at || '' %>"><%= formatHistoryDate(item.completed_at) %></time>
+          <% if (Number(item.evidence_count || 0) > 0) { %><small><i class="bi bi-images"></i><%= Number(item.evidence_count || 0) %> foto</small><% } %>
+        </span>
+        <i class="bi bi-chevron-right history-card-chevron"></i>
+      </a>
     <% }) %>
   </div>
 <% } %>
 
+<% } %>
 <%- include('partials/bottom_nav') %>

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="<%= lang || 'id' %>">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <%- include('partials/theme_init') %>
+  <title>Auto Reply Bantuan | <%= company %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/css/admin.css">
+  <style>
+    .sa-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px;border:1px solid var(--border);border-radius:22px;background:linear-gradient(135deg,rgba(37,99,235,.16),rgba(14,165,233,.07) 55%,var(--bg2));margin-bottom:14px}
+    .sa-hero h1{margin:0;font-size:23px}.sa-hero p{margin:6px 0 0;color:var(--muted);max-width:720px;font-size:12px;line-height:1.6}.sa-hero-actions{display:flex;gap:8px;flex-wrap:wrap}
+    .sa-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}.sa-stat{padding:14px;border:1px solid var(--border);border-radius:18px;background:var(--bg2)}.sa-stat small,.sa-stat strong{display:block}.sa-stat small{font-size:10px;text-transform:uppercase;color:var(--muted);font-weight:800}.sa-stat strong{font-size:23px;margin-top:5px}.sa-stat.is-good strong{color:var(--success)}
+    .sa-settings{display:grid;grid-template-columns:130px minmax(180px,1fr) minmax(180px,1fr) 145px 145px auto;gap:10px;align-items:end}.sa-settings .fg{margin:0}
+    .sa-topic-list{display:grid;gap:12px;margin-top:14px}.sa-topic{border:1px solid var(--border);border-radius:20px;background:var(--bg2);overflow:hidden;scroll-margin-top:16px}.sa-topic>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:15px;cursor:pointer}.sa-topic>summary::-webkit-details-marker{display:none}.sa-topic-icon{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:rgba(37,99,235,.12);color:var(--brand);font-size:18px}.sa-topic-title{min-width:0;flex:1}.sa-topic-title strong,.sa-topic-title span{display:block}.sa-topic-title span{font-size:10px;color:var(--muted);margin-top:3px}.sa-topic-state{display:flex;gap:6px;align-items:center}.sa-topic-body{padding:0 15px 15px;border-top:1px solid var(--border)}
+    .sa-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px;padding-top:14px}.sa-form-grid .is-wide{grid-column:1/-1}.sa-actions{display:grid;gap:8px}.sa-action-row{display:grid;grid-template-columns:150px 1fr 120px 1fr;gap:8px}.sa-form-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
+    .sa-preview{padding:13px;border:1px solid var(--border);border-radius:16px;background:var(--bg)}.sa-preview-bubble{max-width:680px;padding:13px 15px;border-radius:18px 18px 18px 5px;background:rgba(37,99,235,.1);white-space:pre-wrap;font-size:12px;line-height:1.55}.sa-preview-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}.sa-preview-actions span{padding:8px 11px;border:1px solid var(--border);border-radius:999px;font-size:10px;font-weight:800;background:var(--bg2)}
+    @media(max-width:1180px){.sa-stats{grid-template-columns:repeat(3,1fr)}.sa-settings{grid-template-columns:1fr 1fr 1fr}.sa-settings .btn{min-height:44px}.sa-action-row{grid-template-columns:1fr 1fr}.sa-action-row .action-href{grid-column:1/-1}}
+    @media(max-width:650px){.sa-hero{display:block}.sa-hero-actions{margin-top:14px}.sa-stats{grid-template-columns:1fr 1fr}.sa-settings,.sa-form-grid{grid-template-columns:1fr}.sa-form-grid .is-wide{grid-column:auto}.sa-action-row{grid-template-columns:1fr}.sa-action-row .action-href{grid-column:auto}.sa-form-footer{align-items:stretch;flex-direction:column}.sa-form-footer>*{width:100%}.sa-topic-state .badge{display:none}}
+  </style>
+</head>
+<body>
+<%- include('partials/sidebar', { activePage: 'tickets', company }) %>
+<div class="mw">
+  <div class="topbar"><div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-robot"></i> Auto Reply Bantuan</div><div class="tb-right"><a class="btn btn-g btn-sm" href="/admin/tickets" aria-label="Kembali ke Tiket"><i class="bi bi-arrow-left"></i><span>Kembali ke Tiket</span></a></div></div>
+  <div class="page">
+    <% if (msg) { %><div class="alert alert-<%= msg.type === 'success' ? 's' : 'd' %>"><i class="bi bi-info-circle"></i><%= msg.text %></div><% } %>
+    <section class="sa-hero">
+      <div><h1>Asisten Bantuan Pelanggan</h1><p>Kelola jawaban otomatis, kata kunci, langkah pemeriksaan, dan jalur eskalasi. Jawaban menggunakan aturan tetap sehingga tidak mengarang informasi pelanggan.</p></div>
+      <div class="sa-hero-actions"><a class="btn btn-g" href="/customer/dashboard#ticketing" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Lihat Portal</a></div>
+    </section>
+
+    <div class="sa-stats">
+      <div class="sa-stat"><small>Total sesi</small><strong><%= stats.total %></strong></div>
+      <div class="sa-stat"><small>Selesai mandiri</small><strong><%= stats.resolved %></strong></div>
+      <div class="sa-stat"><small>Menjadi tiket</small><strong><%= stats.escalated %></strong></div>
+      <div class="sa-stat"><small>Tidak dikenali</small><strong><%= stats.unmatched %></strong></div>
+      <div class="sa-stat is-good"><small>Rasio mandiri</small><strong><%= stats.selfServiceRate %>%</strong></div>
+    </div>
+
+    <div class="card"><div class="card-hd"><h6><i class="bi bi-sliders"></i> Pengaturan Umum</h6></div><div class="card-bd">
+      <form class="sa-settings" method="post" action="/admin/tickets/auto-reply/settings">
+        <div class="fg"><label class="fl">Status</label><select class="fs" name="enabled"><option value="1" <%= supportSettings.enabled ? 'selected' : '' %>>Aktif</option><option value="0" <%= !supportSettings.enabled ? 'selected' : '' %>>Nonaktif</option></select></div>
+        <div class="fg"><label class="fl">Nomor WhatsApp bantuan</label><input class="fc" name="phone" value="<%= supportSettings.phone || '' %>" placeholder="081234567890"></div>
+        <div class="fg"><label class="fl">Jam operasional</label><input class="fc" name="operational_hours" value="<%= supportSettings.operationalHours || '' %>" placeholder="Setiap Hari 08.00–22.00 WIB"></div>
+        <div class="fg"><label class="fl">Pengingat (menit)</label><input class="fc" type="number" min="1" max="1440" name="customer_followup_minutes" value="<%= supportSettings.customerFollowupMinutes || 5 %>"><div class="hint">Setelah petugas menunggu.</div></div>
+        <div class="fg"><label class="fl">Tutup setelah (menit)</label><input class="fc" type="number" min="1" max="1440" name="customer_auto_close_minutes" value="<%= supportSettings.customerAutoCloseMinutes || 10 %>"><div class="hint">Dihitung setelah pengingat.</div></div>
+        <button class="btn btn-p" type="submit"><i class="bi bi-save"></i> Simpan</button>
+      </form>
+    </div></div>
+
+    <div class="sa-topic-list">
+      <% (topics || []).forEach((topic, topicIndex) => { %>
+        <details class="sa-topic" id="topic-<%= topic.id %>" <%= topicIndex === 0 ? 'open' : '' %>>
+          <summary>
+            <span class="sa-topic-icon"><i class="bi <%= topic.icon %>"></i></span>
+            <span class="sa-topic-title"><strong><%= topic.title %></strong><span><%= topic.description %></span></span>
+            <span class="sa-topic-state"><span class="badge <%= topic.active ? 'bs' : 'bw' %>"><%= topic.active ? 'Aktif' : 'Nonaktif' %></span><i class="bi bi-chevron-down"></i></span>
+          </summary>
+          <div class="sa-topic-body">
+            <form method="post" action="/admin/tickets/auto-reply/topics/<%= topic.id %>" data-topic-form>
+              <div class="sa-form-grid">
+                <div class="fg"><label class="fl">Judul</label><input class="fc" name="title" maxlength="120" value="<%= topic.title %>" required></div>
+                <div class="fg"><label class="fl">Deskripsi singkat</label><input class="fc" name="description" maxlength="240" value="<%= topic.description %>"></div>
+                <div class="fg"><label class="fl">Ikon Bootstrap</label><input class="fc" name="icon" maxlength="80" value="<%= topic.icon %>"></div>
+                <div class="form-row" style="margin:0"><div class="fg"><label class="fl">Urutan</label><input class="fc" type="number" min="0" max="9999" name="sort_order" value="<%= topic.sortOrder %>"></div><div class="fg"><label class="fl">Status</label><select class="fs" name="is_active"><option value="1" <%= topic.active ? 'selected' : '' %>>Aktif</option><option value="0" <%= !topic.active ? 'selected' : '' %>>Nonaktif</option></select></div></div>
+                <div class="fg"><label class="fl">Kategori tiket</label><select class="fs" name="category"><% Object.entries(categories || {}).forEach(([key,rule]) => { %><option value="<%= key %>" <%= topic.category === key ? 'selected' : '' %>><%= rule.label %></option><% }) %></select></div>
+                <div class="fg"><label class="fl">Prioritas</label><select class="fs" name="priority"><% [['urgent','Mendesak'],['high','Tinggi'],['normal','Normal'],['low','Rendah']].forEach(([key,label]) => { %><option value="<%= key %>" <%= topic.priority === key ? 'selected' : '' %>><%= label %></option><% }) %></select></div>
+                <div class="fg is-wide"><label class="fl">Kata kunci</label><textarea class="fc" name="keywords" rows="3" placeholder="Pisahkan dengan koma"><%= topic.keywords.join(', ') %></textarea><div class="hint">Gunakan bahasa pelanggan, misalnya: lemot, wifi hilang, los merah.</div></div>
+                <div class="fg is-wide"><label class="fl">Jawaban pembuka</label><textarea class="fc" name="welcome" rows="3" maxlength="2000" required data-preview-welcome><%= topic.welcome %></textarea></div>
+                <div class="fg is-wide"><label class="fl">Langkah pemeriksaan</label><textarea class="fc" name="guidance" rows="4" data-preview-guidance><%= topic.guidance.join('\n') %></textarea><div class="hint">Satu langkah per baris.</div></div>
+                <div class="fg is-wide"><label class="fl">Pesan eskalasi</label><textarea class="fc" name="escalation" rows="2" maxlength="1000" data-preview-escalation><%= topic.escalation %></textarea></div>
+                <div class="fg is-wide"><label class="fl">Tombol tindakan</label><div class="sa-actions">
+                  <% topic.actions.forEach((action) => { %>
+                    <div class="sa-action-row">
+                      <select class="fs" name="action_type"><% [['diagnose','Periksa otomatis'],['ticket','Siapkan tiket'],['resolved','Sudah normal'],['link','Buka halaman'],['whatsapp','WhatsApp'],['main_menu','Menu utama']].forEach(([key,label]) => { %><option value="<%= key %>" <%= action.type === key ? 'selected' : '' %>><%= label %></option><% }) %></select>
+                      <input class="fc" name="action_label" maxlength="80" value="<%= action.label %>" placeholder="Label tombol">
+                      <select class="fs" name="action_tone"><% [['primary','Biru'],['neutral','Netral'],['success','Hijau'],['danger','Merah']].forEach(([key,label]) => { %><option value="<%= key %>" <%= action.tone === key ? 'selected' : '' %>><%= label %></option><% }) %></select>
+                      <input class="fc action-href" name="action_href" value="<%= action.href || '' %>" placeholder="/customer/dashboard#settings">
+                    </div>
+                  <% }) %>
+                </div></div>
+                <div class="sa-preview is-wide" data-preview>
+                  <div class="sa-preview-bubble"></div><div class="sa-preview-actions"></div>
+                </div>
+              </div>
+              <div class="sa-form-footer"><button class="btn btn-p" type="submit"><i class="bi bi-save"></i> Simpan Topik</button><button class="btn btn-g" type="submit" formaction="/admin/tickets/auto-reply/topics/<%= topic.id %>/reset" onclick="return confirm('Kembalikan topik ini ke jawaban bawaan?')"><i class="bi bi-arrow-counterclockwise"></i> Pulihkan Bawaan</button></div>
+            </form>
+          </div>
+        </details>
+      <% }) %>
+    </div>
+  </div>
+</div>
+<script>
+document.querySelectorAll('[data-topic-form]').forEach((form)=>{
+  const update=()=>{
+    const welcome=form.querySelector('[data-preview-welcome]')?.value.trim()||'';
+    const guidance=(form.querySelector('[data-preview-guidance]')?.value||'').split(/\n/).map(v=>v.trim()).filter(Boolean);
+    const escalation=form.querySelector('[data-preview-escalation]')?.value.trim()||'';
+    const bubble=form.querySelector('.sa-preview-bubble');
+    const actions=form.querySelector('.sa-preview-actions');
+    bubble.textContent=[welcome,guidance.length?'Yang dapat Anda lakukan:\n'+guidance.map((v,i)=>(i+1)+'. '+v).join('\n'):'',escalation].filter(Boolean).join('\n\n');
+    actions.replaceChildren(...Array.from(form.querySelectorAll('[name="action_label"]')).map(input=>{const chip=document.createElement('span');chip.textContent=input.value||'Tombol';return chip}));
+  };
+  form.addEventListener('input',update);update();
+});
+if(location.hash){document.querySelector(location.hash)?.setAttribute('open','');}
+</script>
+</body></html>

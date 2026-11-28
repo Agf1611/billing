@@ -1,0 +1,13 @@
+<link rel="stylesheet" href="/css/voucher-history.css?v=20261122-1">
+<section class="voucher-history" data-voucher-history data-endpoint="<%= historyEndpoint %>" aria-label="Pencarian riwayat voucher">
+  <div class="vh-heading"><span class="vh-symbol" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></span><div><h2>Telusuri voucher</h2><p>Cek kode, agen pembuat, dan waktu pemakaiannya. Termasuk voucher tanpa harga.</p></div></div>
+  <form class="vh-form">
+    <label class="vh-code">Kode voucher<input name="q" type="search" maxlength="64" placeholder="Ketik kode voucher…" autocomplete="off" spellcheck="false"></label>
+    <label>Status<select name="status"><option value="all">Semua status</option><option value="used">Sudah digunakan</option></select></label>
+    <button type="submit">Cari riwayat</button>
+  </form>
+  <p class="vh-feedback" role="status" aria-live="polite">Masukkan kode untuk mengecek, atau tekan Cari riwayat untuk melihat 50 voucher terbaru.</p>
+  <div class="vh-results"></div>
+  <p class="vh-footnote">Waktu ditampilkan dalam WIB. Riwayat tetap tersedia setelah kode dibersihkan dari router. Tidak adanya catatan belum membuktikan voucher belum pernah dipakai.</p>
+</section>
+<script src="/js/voucher-history.js?v=20261122-1" defer></script>

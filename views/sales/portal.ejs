@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#155eef">
+  <title><%= title %></title>
+  <link rel="manifest" href="/sales/manifest.webmanifest">
+  <link rel="icon" href="/img/sickas-pwa-192.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/css/sales.css?v=20260921-3">
+  <script src="/js/image-lightbox.js?v=20260921-1" defer></script>
+  <script src="/js/image-upload-compressor.js?v=20260921-1" defer></script>
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('sales-theme')==='dark'?'dark':'light'}catch(_){document.documentElement.dataset.theme='light'}</script>
+  <% if(view==='new'){ %>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+    <script src="/js/sales-wizard.js?v=20260921-1" defer></script>
+  <% } %>
+</head>
+<body>
+<div class="sales-shell">
+  <div class="sales-loading-bar" aria-hidden="true"></div>
+  <header class="sales-header">
+    <a class="sales-ident" href="/sales" aria-label="Beranda Sales">
+      <span class="sales-avatar"><%= String(account.name || 'S').trim().slice(0,1).toUpperCase() %></span>
+      <span class="sales-profile-copy">
+        <small><%= view==='home'?'Halo,':'Sales SICKAS' %></small>
+        <strong><%= account.name %></strong>
+        <span>Sales SICKAS <i aria-hidden="true"></i> <b class="sales-online" data-connection>Online</b></span>
+      </span>
+    </a>
+    <div class="sales-head-side">
+      <% if(view==='home'){ %><time class="sales-date"><%= typeof headerDate!=='undefined'?headerDate:'' %></time><% } %>
+      <div class="sales-head-actions">
+        <a href="/sales/notifications" class="sales-icon <%= view==='notifications'?'is-active':'' %>" aria-label="Notifikasi" title="Notifikasi"><i class="bi bi-bell"></i><% if(unread){ %><span class="sales-dot"><%= unread %></span><% } %></a>
+        <button type="button" class="sales-icon" data-theme-toggle aria-label="Ganti tema" title="Ganti tema"><i class="bi bi-moon-stars"></i></button>
+      </div>
+    </div>
+  </header>
+  <main class="sales-main">
+    <% if(notice){ %><div class="sales-alert is-<%= notice.type==='success'?'success':'error' %>" role="alert"><%= notice.text %></div><% } %>
+    <%- include('partials/'+({home:'home',customers:'customers',prospects:'prospects','prospect-detail':'prospect-detail',new:'new',commissions:'commissions',collections:'collections','collection-settlements':'collection-settlements',notifications:'notifications',account:'account'}[view]||'home')) %>
+  </main>
+  <nav class="sales-bottom <%= Number(account.can_collect||0)===1?'has-collector':'' %>" aria-label="Navigasi Sales">
+    <a href="/sales" class="<%= view==='home'?'is-active':'' %>"><i class="bi bi-house"></i><span>Beranda</span></a>
+    <a href="/sales/customers" class="<%= ['customers','prospects','prospect-detail'].includes(view)?'is-active':'' %>"><i class="bi bi-people"></i><span>Pelanggan</span></a>
+    <a href="/sales/prospects/new" class="sales-add <%= view==='new'?'is-active':'' %>" aria-label="Tambah prospek"><i class="bi bi-plus-lg"></i><span>Tambah</span></a>
+    <a href="/sales/commissions" class="<%= view==='commissions'?'is-active':'' %>"><i class="bi bi-wallet2"></i><span>Komisi</span></a>
+    <% if(Number(account.can_collect||0)===1){ %><a href="/sales/collections" class="<%= ['collections','collection-settlements'].includes(view)?'is-active':'' %>"><i class="bi bi-receipt-cutoff"></i><span>Tagihan</span></a><% } %>
+    <a href="/sales/account" class="<%= view==='account'?'is-active':'' %>"><i class="bi bi-person"></i><span>Akun</span></a>
+  </nav>
+  <dialog class="sales-confirm" id="salesConfirmDialog" aria-labelledby="salesConfirmTitle">
+    <span class="sales-confirm-icon"><i class="bi bi-trash3"></i></span>
+    <h2 id="salesConfirmTitle">Buang draft?</h2>
+    <p>Data draft ini akan dihapus dan tidak dapat dilanjutkan kembali.</p>
+    <div><button type="button" class="sales-secondary" data-confirm-cancel>Batal</button><button type="button" class="sales-danger-button" data-confirm-accept>Buang Draft</button></div>
+  </dialog>
+</div>
+<script>window.salesPushAppId=<%- JSON.stringify(oneSignalAppId||'').replace(/</g,'\u003c') %>;window.salesExternalId=<%- JSON.stringify('sales-'+account.id) %>;</script>
+<script src="/js/sales.js?v=20260921-3" defer></script>
+</body>
+</html>

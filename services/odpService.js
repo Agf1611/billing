@@ -61,7 +61,7 @@ function getOdpPortUsage(odpId) {
   if (!odp) return null;
   const usedRaw = db.prepare("SELECT pon_port FROM customers WHERE odp_id = ? AND pon_port IS NOT NULL AND TRIM(pon_port) != ''").all(odpId);
   const usedPorts = Array.from(new Set(usedRaw.map(r => String(r.pon_port).trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'id-ID', { numeric: true }));
-  const capacity = Number(odp.port_capacity || 16) || 16;
+  const capacity = Number(odp.port_capacity ?? 16);
   const usedCount = usedPorts.length;
   const remaining = Math.max(0, capacity - usedCount);
   return { odpId: Number(odpId), capacity, usedCount, remaining, usedPorts };

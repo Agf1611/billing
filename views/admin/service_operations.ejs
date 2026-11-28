@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="<%= lang || 'id' %>">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <%- include('partials/theme_init') %>
+  <title><%= title %> | <%= company %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/css/admin.css">
+  <style>
+    .ops-page{display:grid;gap:14px}.ops-hero{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:20px;border:1px solid var(--border);border-radius:18px;background:linear-gradient(135deg,rgba(37,99,235,.12),rgba(14,165,233,.05) 48%,var(--bg2));overflow:hidden}.ops-kicker{display:flex;align-items:center;gap:7px;color:#2563eb;font-size:10px;font-weight:900;letter-spacing:.13em;text-transform:uppercase}.ops-hero h1{margin:5px 0 4px;color:var(--text);font-size:25px;letter-spacing:-.04em}.ops-hero p{margin:0;max-width:680px;color:var(--muted);font-size:12px;line-height:1.55}.ops-hero-actions{display:flex;gap:8px;flex-shrink:0}.ops-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}.ops-kpi{position:relative;padding:14px;border:1px solid var(--border);border-radius:13px;background:var(--bg2);overflow:hidden}.ops-kpi:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--tone,#2563eb)}.ops-kpi span{display:block;color:var(--muted);font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}.ops-kpi strong{display:block;margin-top:5px;color:var(--text);font-size:22px}.ops-kpi small{display:block;margin-top:3px;color:var(--muted);font-size:9px}.ops-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.ops-section-head p{margin:3px 0 0;color:var(--muted);font-size:10px}.ops-count{padding:5px 9px;border-radius:999px;background:rgba(37,99,235,.09);color:#2563eb;font-size:10px;font-weight:900}.ops-list{display:grid;gap:8px}.ops-item{display:grid;grid-template-columns:8px minmax(180px,1fr) minmax(200px,1.6fr) 150px auto;gap:12px;align-items:center;padding:11px;border:1px solid var(--border);border-radius:12px;background:var(--surface-soft)}.ops-item-tone{height:100%;min-height:48px;border-radius:999px;background:var(--severity,#f59e0b)}.ops-item-main{min-width:0}.ops-item-main strong{display:block;color:var(--text);font-size:12px}.ops-item-main span,.ops-item-message,.ops-meta{color:var(--muted);font-size:10px;line-height:1.45}.ops-item-message{min-width:0}.ops-item-message p{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ops-badges{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}.ops-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:999px;border:1px solid var(--border);font-size:9px;font-weight:800;color:var(--text);background:var(--bg2)}.ops-badge.critical{color:#dc2626;background:rgba(220,38,38,.08)}.ops-badge.warning{color:#d97706;background:rgba(245,158,11,.09)}.ops-badge.info{color:#2563eb;background:rgba(37,99,235,.08)}.ops-item-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px}.ops-item-actions form{margin:0;display:flex;align-items:center;gap:5px}.ops-workflow{display:grid;grid-template-columns:minmax(170px,1.2fr) 125px 135px 86px minmax(150px,1fr) auto;gap:10px;align-items:center;padding:10px 11px;border-bottom:1px solid var(--border)}.ops-workflow:last-child{border-bottom:0}.ops-workflow strong{color:var(--text);font-size:11px}.ops-workflow span{color:var(--muted);font-size:9px}.ops-status{display:inline-flex!important;width:max-content;padding:4px 7px;border-radius:999px;background:rgba(37,99,235,.08);color:#2563eb!important;font-weight:900;text-transform:uppercase}.ops-status.completed{background:rgba(16,185,129,.1);color:#059669!important}.ops-status.failed{background:rgba(220,38,38,.1);color:#dc2626!important}.ops-status.retry{background:rgba(245,158,11,.1);color:#d97706!important}.ops-empty{padding:34px 16px;text-align:center;color:var(--muted);font-size:12px}.ops-empty i{display:block;margin-bottom:8px;font-size:24px;color:#10b981}.ops-note-input{width:140px;height:32px;padding:0 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:var(--text);font-size:10px}.btn-xs{min-height:32px!important;padding:6px 9px!important;font-size:10px!important}.ops-guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.ops-guide article{padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-soft)}.ops-guide i{color:#2563eb;font-size:17px}.ops-guide strong{display:block;margin:7px 0 3px;color:var(--text);font-size:11px}.ops-guide p{margin:0;color:var(--muted);font-size:10px;line-height:1.45}
+    @media(max-width:1150px){.ops-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ops-item{grid-template-columns:8px minmax(160px,1fr) minmax(180px,1.3fr) auto}.ops-meta{display:none}.ops-workflow{grid-template-columns:minmax(160px,1fr) 120px 120px 80px auto}.ops-workflow>.ops-error{display:none}}
+    @media(max-width:720px){.ops-hero{align-items:flex-start;flex-direction:column;padding:16px}.ops-hero-actions{width:100%;display:grid;grid-template-columns:1fr 1fr}.ops-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-item{grid-template-columns:6px minmax(0,1fr);gap:9px}.ops-item-message,.ops-meta{grid-column:2}.ops-item-actions{grid-column:2;justify-content:flex-start;flex-wrap:wrap}.ops-workflow{grid-template-columns:minmax(0,1fr) auto;gap:7px}.ops-workflow>.ops-step,.ops-workflow>.ops-attempt,.ops-workflow>.ops-error{display:none}.ops-guide{grid-template-columns:1fr}}
+    .ops-item{grid-template-columns:6px minmax(150px,1fr) minmax(180px,1.4fr) 140px}.ops-item-actions{grid-column:2/-1;justify-content:flex-start;flex-wrap:wrap}.ops-item-actions form{flex-wrap:wrap}.ops-note-input{width:210px;max-width:100%}.ops-item-message p{display:block;overflow:visible;overflow-wrap:anywhere}.ops-guide a{color:inherit;text-decoration:underline}
+    @media(max-width:720px){.ops-item{grid-template-columns:6px minmax(0,1fr)}.ops-item-actions{grid-column:2}.ops-meta{display:block}.ops-workflow>.ops-error{display:block;grid-column:1/-1;overflow-wrap:anywhere}.ops-item-actions form{width:100%}.ops-hero-actions{grid-template-columns:1fr}.ops-hero h1{font-size:22px}}
+    .ops-layout>.topbar{position:relative;top:0;margin-bottom:14px}.ops-layout .page{padding-top:0}.ops-layout{min-height:100dvh}.ops-hero{background:var(--bg2)}
+    @media(max-width:768px){body.operations-page .sidebar#sidebar:not(.open){display:none!important}body.operations-page .sidebar#sidebar.open{display:flex!important;transform:translateX(0)!important;visibility:visible}}
+    .ops-item-actions .ops-resolve{display:grid;grid-template-columns:minmax(180px,260px) auto;align-items:end;gap:7px}.ops-note-field{display:grid;gap:4px;color:var(--text);font-size:11px}.ops-note-field input{width:100%;font-size:12px;height:36px}.ops-note-error{grid-column:1/-1;margin:0;color:#dc2626;font-size:12px}.ops-note-input[aria-invalid="true"]{border-color:#dc2626}.ops-feedback:focus{outline:2px solid #2563eb;outline-offset:3px}@media(max-width:720px){.ops-item-actions .ops-resolve{grid-template-columns:minmax(0,1fr);width:100%}.ops-resolve button{justify-self:start}}
+    .ops-bulk-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.ops-job-main{display:flex;align-items:flex-start;gap:9px;min-width:0}.ops-job-main input{width:17px;height:17px;flex-shrink:0;accent-color:#2563eb}.ops-bulk-list{list-style:none;margin:12px 0;padding:0;display:grid;gap:8px}.ops-bulk-list li{padding:12px;border:1px solid var(--border);border-radius:10px;overflow-wrap:anywhere;font-size:12px;line-height:1.6}.ops-bulk-list p{margin:4px 0 0;color:var(--muted)}.ops-bulk-warning{color:#b45309!important}.ops-bulk-form{margin-top:12px}.ops-bulk-form button{max-width:100%;white-space:normal}.ops-job-main label{cursor:pointer}.ops-bulk-preview{scroll-margin-top:16px}
+  </style>
+</head>
+<body class="operations-page">
+<%- include('partials/sidebar', { activePage: 'service_operations', company }) %>
+<%
+  const items = Array.isArray(actionItems) ? actionItems : [];
+  const jobs = Array.isArray(workflows) ? workflows : [];
+  const counts = overview?.workflowCounts || {};
+  const formatTime = typeof formatOperationTime === 'function' ? formatOperationTime : () => '-';
+  const severityColor = { critical:'#dc2626', warning:'#f59e0b', info:'#2563eb' };
+  const statusLabel = { pending:'Menunggu', processing:'Diproses', retry:'Dijadwalkan ulang', completed:'Selesai', failed:'Gagal' };
+  const stepLabel = { validate_payment:'Validasi pembayaran', restore_service:'Buka layanan', verify_network:'Verifikasi akses router',queue_network_sync:'Sinkron jaringan', refresh_acs:'Perbarui ACS', project_service_state:'Cocokkan status', completed:'Selesai' };
+%>
+<div class="mw ops-layout">
+  <div class="topbar">
+    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button><i class="bi bi-signpost-split"></i> Perlu Tindakan</div>
+    <div class="tb-right"><button type="button" class="btn btn-g btn-sm tb-theme-btn" data-theme-toggle><i class="bi bi-sun"></i><span>Terang</span></button><a href="/admin/logout" class="btn btn-g btn-sm" aria-label="Logout"><i class="bi bi-box-arrow-left"></i></a></div>
+  </div>
+  <main class="page ops-page">
+    <% if (msg) { %><div data-ops-feedback tabindex="-1" role="status" class="ops-feedback alert alert-<%= msg.type === 'error' ? 'd' : (msg.type === 'warning' ? 'w' : 's') %>"><i class="bi bi-<%= msg.type === 'error' ? 'exclamation-circle' : (msg.type === 'warning' ? 'exclamation-triangle' : 'check-circle') %>"></i><span><%= msg.text %></span></div><% } %>
+    <section class="ops-hero">
+      <div><div class="ops-kicker"><i class="bi bi-clipboard-check"></i> Operasional admin</div><h1>Masalah yang perlu diperiksa</h1><p>Mulai dari masalah kritis. Buka halaman terkait, periksa penyebabnya, lalu catat hasil penanganan. Tombol di sini tidak otomatis memperbaiki semua masalah.</p></div>
+      <div class="ops-hero-actions"><a class="btn btn-g" href="/admin/service-operations"><i class="bi bi-arrow-clockwise"></i> Segarkan</a><a class="btn btn-g" href="/admin/speed-boost">Speed Boost</a><a class="btn btn-g" href="/admin/customer-lifecycle">Pelanggan isolir lama</a></div>
+    </section>
+
+    <section class="ops-guide" aria-label="Cara menangani masalah">
+      <article><strong>1. Buka & periksa</strong><p>Buka rincian untuk memeriksa pembayaran, jaringan, pesan, atau tugas teknisi. Admin mengoordinasikan perbaikan dengan petugas terkait.</p></article>
+      <article><strong>2. Mulai tangani</strong><p>Mencatat bahwa admin sedang menangani masalah. Nama petugas tampil pada item; status pelanggan dan perangkat tidak berubah.</p></article>
+      <article><strong>3. Tutup dengan catatan</strong><p>Sesudah diperiksa dan ditangani, isi hasilnya lalu tutup. Kondisi yang sama tetap berada di riwayat setelah ditutup. Jika kondisi berubah atau muncul kembali setelah normal, item dibuka lagi.</p></article>
+    </section>
+
+    <section class="ops-grid">
+      <article class="ops-kpi" style="--tone:#2563eb"><span>Antrean aktif</span><strong><%= Number(overview?.activeWorkflows || 0) %></strong><small>Menunggu, retry, diproses</small></article>
+      <article class="ops-kpi" style="--tone:#dc2626"><span>Proses layanan gagal</span><strong><%= Number(overview?.failedWorkflows || 0) %></strong><small>Periksa penyebab sebelum ulangi</small></article>
+      <article class="ops-kpi" style="--tone:#f59e0b"><span>Perlu tindakan</span><strong><%= Number(overview?.openExceptions || 0) %></strong><small><%= Number(overview?.criticalExceptions || 0) %> kritis</small></article>
+      <article class="ops-kpi" style="--tone:#8b5cf6"><span>Status berbeda</span><strong><%= Number(overview?.stateMismatches || 0) %></strong><small>Target dan kondisi aktual</small></article>
+      <article class="ops-kpi" style="--tone:#0ea5e9"><span>Pembayaran tertahan</span><strong><%= Number(overview?.stalePayments || 0) %></strong><small>Data sumber, termasuk yang catatannya ditutup</small></article>
+      <article class="ops-kpi" style="--tone:#ec4899"><span>Notifikasi gagal</span><strong><%= Number(overview?.failedNotifications || 0) %></strong><small>Riwayat antrean pesan</small></article>
+    </section>
+
+    <section class="card">
+      <div class="card-hd ops-section-head"><div><h6><i class="bi bi-exclamation-diamond"></i> Masalah terbuka</h6><p>Kritis lebih dulu. Isi hasil penanganan sebelum menutup. Catatan pindah ke riwayat; tagihan dan layanan tetap mengikuti kondisi aslinya.</p></div><span class="ops-count"><%= items.length %> ditampilkan</span></div>
+      <div class="card-bd">
+        <% if (!items.length) { %><div class="ops-empty"><i class="bi bi-check-circle"></i>Tidak ada pengecualian operasional terbuka.</div><% } else { %><div class="ops-list">
+          <% items.forEach((item) => { %><article class="ops-item">
+            <span class="ops-item-tone" style="--severity:<%= severityColor[item.severity] || severityColor.warning %>"></span>
+            <div class="ops-item-main"><strong><%= item.title %></strong><span><%= item.customer_name || 'Sistem' %></span><div class="ops-badges"><span class="ops-badge <%= item.severity %>"><%= ({critical:'Kritis',warning:'Perlu diperiksa',info:'Informasi'})[item.severity] || 'Perlu diperiksa' %></span><span class="ops-badge"><%= item.status === 'acknowledged' ? 'Sedang ditangani' : 'Baru' %></span><% if (Number(item.occurrences || 0) > 1) { %><span class="ops-badge"><%= Number(item.occurrences) %> kali</span><% } %></div><% if (item.status === 'acknowledged') { %><span>Ditangani: <%= item.acknowledged_by || 'Admin' %></span><% } %></div>
+            <div class="ops-item-message"><p><%= item.message || '-' %></p></div>
+            <div class="ops-meta"><strong>Terakhir terlihat</strong><br><%= formatTime(item.last_seen_at) %></div>
+            <div class="ops-item-actions"><% if (item.action_url && /^\/admin\//.test(item.action_url)) { %><a class="btn btn-g btn-xs" href="<%= item.action_url %>"><i class="bi bi-box-arrow-up-right"></i> Buka rincian</a><% } %><% if (item.status === 'open') { %><form method="POST" action="/admin/service-operations/exceptions/<%= Number(item.id) %>/acknowledge"><button class="btn btn-g btn-xs" type="submit"><i class="bi bi-person-check"></i> Mulai tangani</button></form><% } %><form data-ops-resolve class="ops-resolve" method="POST" action="/admin/service-operations/exceptions/<%= Number(item.id) %>/resolve"><label class="ops-note-field" for="ops-note-<%= Number(item.id) %>">Hasil penanganan (wajib)<input id="ops-note-<%= Number(item.id) %>" class="ops-note-input" name="note" required pattern=".*\S.*" maxlength="500" aria-describedby="ops-error-<%= Number(item.id) %>" placeholder="Tulis hasil pemeriksaan"></label><button class="btn btn-p btn-xs" type="submit"><i class="bi bi-check2"></i> Tutup masalah</button><p id="ops-error-<%= Number(item.id) %>" data-ops-note-error class="ops-note-error" role="alert" hidden>Belum ditutup. Isi hasil penanganan terlebih dahulu.</p></form></div>
+          </article><% }) %>
+        </div><% } %>
+      </div>
+    </section>
+
+    <% const retryPreview = typeof workflowRetryPreview !== 'undefined' ? workflowRetryPreview : null; %>
+    <% if (retryPreview) { %>
+    <section id="workflow-bulk-preview" class="card ops-bulk-preview" aria-labelledby="workflow-bulk-title">
+      <div class="card-hd"><h6 id="workflow-bulk-title">Periksa pemulihan sebelum mengantrekan</h6></div>
+      <div class="card-bd">
+        <p><strong><%= retryPreview.eligible %> proses dapat diantrekan · <%= retryPreview.blocked %> dilewati</strong></p>
+        <p class="ops-meta">Antrean akan memulihkan layanan dan memeriksa hasilnya. Pembayaran serta komisi tidak dicatat ulang. Periksa router, akun, dan profil tujuan berikut.</p>
+        <% if(retryPreview.stale) { %><p class="ops-bulk-warning" role="alert">Data berubah sejak pratinjau. Pilih proses dan buat pratinjau baru sebelum melanjutkan.</p><% } %>
+        <ul class="ops-bulk-list"><% retryPreview.items.forEach(item => { %>
+          <li><strong><%= item.customerName %> · <%= item.customerCode || (item.customerId ? '#' + item.customerId : 'Pelanggan tidak tersedia') %></strong> · Invoice #<%= item.invoiceId || '-' %>
+            <p>Router: <strong><%= item.routerName %></strong> · Akun: <%= item.username || '-' %> · Profil tujuan: <strong><%= item.profile || '-' %></strong></p>
+            <% if(item.blocked) { %><p class="ops-bulk-warning">Dilewati: <%= item.blocked %></p><% } else { %><p><%= item.action %>. Status saat ini: <%= statusLabel[item.status] || item.status %>.</p><% } %>
+          </li>
+        <% }); %></ul>
+        <form data-ops-bulk-confirm class="ops-bulk-form ops-bulk-tools" method="POST" action="/admin/service-operations/workflows/retry-confirm">
+          <input type="hidden" name="preview_token" value="<%= retryPreview.token %>">
+          <button class="btn btn-p btn-sm" type="submit" <%= !retryPreview.eligible || retryPreview.stale ? 'disabled' : '' %>>Konfirmasi: antrekan <%= retryPreview.eligible %> proses</button>
+          <a class="btn btn-g btn-sm" href="/admin/service-operations">Batal, kembali ke daftar</a>
+        </form>
+      </div>
+    </section>
+    <% } %>
+
+    <section class="card">
+      <div class="card-hd ops-section-head"><div><h6><i class="bi bi-arrow-repeat"></i> Proses layanan otomatis</h6><p>Riwayat aktivasi sesudah pembayaran. Ulangi hanya setelah penyebab gagal diperbaiki; proses selesai tidak perlu diulang.</p></div><span class="ops-count"><%= jobs.length %> terbaru</span></div>
+      <div class="card-bd"><form method="POST" action="/admin/service-operations/process"><button class="btn btn-g btn-xs" type="submit"><i class="bi bi-play-fill"></i> Jalankan antrean yang siap</button></form><p class="ops-meta">Opsional: menjalankan maksimal 25 proses yang sudah jatuh jadwal. Tidak menjalankan ulang proses selesai atau memperbaiki semua masalah di atas.</p></div>
+      <% if(jobs.some(job => ['failed','retry'].includes(job.status) && job.workflow_type === 'payment_activation')) { %>
+      <div class="card-bd">
+        <form id="workflow-bulk-form" class="ops-bulk-tools" method="POST" action="/admin/service-operations/workflows/retry-preview">
+          <button type="button" class="btn btn-g btn-xs" data-ops-select="all">Pilih hingga 25 proses gagal</button>
+          <button type="button" class="btn btn-g btn-xs" data-ops-select="none">Kosongkan pilihan</button>
+          <span data-ops-selected class="ops-meta" aria-live="polite">Pilih proses yang ingin diperiksa</span>
+          <button type="submit" class="btn btn-p btn-xs" data-ops-bulk-preview>Periksa pilihan sebelum ulangi</button>
+        </form>
+      </div>
+      <% } %>
+      <div>
+        <% if (!jobs.length) { %><div class="ops-empty"><i class="bi bi-inboxes"></i>Workflow akan muncul saat ada pembayaran baru.</div><% } else { jobs.forEach((job) => { %><div class="ops-workflow">
+          <div class="ops-job-main"><% if(['failed','retry'].includes(job.status) && job.workflow_type === 'payment_activation') { %><input type="checkbox" id="workflow-select-<%= job.id %>" name="workflow_ids" value="<%= job.id %>" form="workflow-bulk-form" aria-label="Pilih proses <%= job.customer_name || '#' + job.customer_id %>, invoice <%= job.invoice_id %>"><% } %><div><label for="workflow-select-<%= job.id %>"><strong><%= job.customer_name || `Pelanggan #${job.customer_id || '-'}` %></strong></label><br><span>Invoice #<%= job.invoice_id || '-' %> · <%= formatTime(job.updated_at) %></span></div></div>
+          <div><span class="ops-status <%= job.status %>"><%= statusLabel[job.status] || job.status %></span></div>
+          <div class="ops-step"><strong><%= stepLabel[job.current_step] || job.current_step || '-' %></strong><br><span>Langkah terakhir</span></div>
+          <div class="ops-attempt"><strong><%= Number(job.attempts || 0) %>/<%= Number(job.max_attempts || 0) %></strong><br><span>Percobaan</span></div>
+          <div class="ops-error"><span><%= job.last_error || 'Tidak ada kesalahan' %></span></div>
+          <div><% if (['failed','retry'].includes(job.status)) { %><form method="POST" action="/admin/service-operations/workflows/<%= Number(job.id) %>/retry"><button class="btn btn-g btn-xs" type="submit"><i class="bi bi-arrow-counterclockwise"></i> Antrekan ulang</button></form><% } %></div>
+        </div><% }) } %>
+      </div>
+    </section>
+
+    <section class="ops-guide">
+      <article><i class="bi bi-info-circle"></i><strong>Status ditangani tetap diperiksa</strong><p>Jika masalah tetap ada, item tetap terbuka dengan nama petugas. Gunakan catatan hasil untuk menjelaskan tindakan yang sudah dilakukan.</p></article>
+      <article><i class="bi bi-person-pause"></i><strong>Untuk pelanggan isolir lama</strong><p>Gunakan <a href="/admin/customer-lifecycle">Tindak Lanjut Pelanggan</a> untuk verifikasi awal isolir, hasil menghubungi pelanggan, dan penundaan nonaktif.</p></article>
+      <article><i class="bi bi-journal-check"></i><strong>Dapat diaudit</strong><p>Setiap langkah, jumlah percobaan, pesan gagal, petugas, dan waktu penyelesaian tersimpan.</p></article>
+    </section>
+    <details class="card"><summary class="card-hd">Riwayat masalah ditutup · 30 terbaru</summary><div class="card-bd ops-list">
+      <% const closedItems = typeof resolvedItems !== 'undefined' && Array.isArray(resolvedItems) ? resolvedItems : []; %>
+      <% if(!closedItems.length){ %><p class="ops-meta">Belum ada masalah yang ditutup.</p><% } %>
+      <% closedItems.forEach(item => { %><article class="ops-guide"><div><strong><%= item.title %></strong><p><%= item.customer_name || 'Sistem' %></p></div><div><strong><%= item.resolved_by || 'Sistem' %></strong><p><%= formatTime(item.resolved_at) %></p></div><div><p><%= item.resolution_note || 'Kondisi kembali normal.' %></p><% if(item.condition_present){ %><p>Catatan ditutup; kondisi sumber masih terdeteksi.</p><% } %></div></article><% }); %>
+    </div></details>
+  </main>
+</div>
+<script src="/js/service-operations.js?v=20261117-2" defer></script>
+</body>
+</html>

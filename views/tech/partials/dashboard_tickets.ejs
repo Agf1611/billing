@@ -1,0 +1,32 @@
+<% if (tickets.length > 0) { %>
+<div class="dash-section-head">
+  <h2 class="dash-section-title">Tiket keluhan aktif (<%= tickets.length %>)</h2>
+  <a href="/tech/pool" class="dash-section-link">Tiket baru</a>
+</div>
+<% tickets.forEach(ticket => { %>
+  <% const ticketRouteHref = buildRouteHref(ticket.customer_lat, ticket.customer_lng, ticket.customer_address || ''); %>
+  <article class="t-card dash-ticket-card">
+    <div class="dash-ticket-top">
+      <span class="badge-status badge-<%= ticket.status %>"><%= ticket.status_label || taskStatusMap[ticket.status] || ticket.status %></span>
+      <time class="dash-ticket-time"><%= formatBillingDateTime(ticket.created_at) %></time>
+    </div>
+    <h3 class="dash-ticket-name"><%= ticket.subject %></h3>
+    <div class="dash-ticket-meta"><%= ticket.customer_name %> · <%= ticket.customer_address || 'Alamat belum dicantumkan' %></div>
+    <p class="dash-ticket-message"><%= ticket.message %></p>
+    <div class="dash-ticket-actions">
+      <a class="btn btn-outline-primary" href="/tech/tickets/<%= ticket.id %>">Detail</a>
+      <% if (ticket.customer_phone) { %>
+        <a class="btn btn-outline-success" href="<%= buildWhatsAppLink(ticket.customer_phone) %>"><i class="bi bi-whatsapp" aria-hidden="true"></i> WhatsApp</a>
+      <% } %>
+      <% if (ticketRouteHref) { %>
+        <a class="btn btn-outline-info" href="<%= ticketRouteHref %>" target="_blank" rel="noopener"><i class="bi bi-sign-turn-right" aria-hidden="true"></i> Rute</a>
+      <% } %>
+      <% if (ticket.status === 'assigned') { %>
+        <form method="POST" action="/tech/tickets/<%= ticket.id %>/depart"><button type="submit" class="btn btn-primary">Berangkat</button></form>
+      <% } else { %>
+        <a class="btn btn-primary" href="/tech/tickets/<%= ticket.id %>">Proses tiket</a>
+      <% } %>
+    </div>
+  </article>
+<% }) %>
+<% } %>

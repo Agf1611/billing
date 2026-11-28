@@ -1,0 +1,92 @@
+{
+  "version": "2026-11-billing-v2",
+  "sourceVersion": "2026-09-v1",
+  "sourceUrl": "https://billing.example.com/wifi/persyaratan/",
+  "sections": [
+    {
+      "items": [
+        "Pendaftaran merupakan permohonan pemasangan dan belum menjadi jaminan bahwa layanan dapat dipasang.",
+        "Calon pelanggan wajib memberikan identitas, nomor WhatsApp, alamat, dan informasi lokasi yang benar agar proses verifikasi dapat dilakukan.",
+        "Ketersediaan layanan ditentukan berdasarkan cakupan jaringan, kapasitas teknis, kondisi jalur, dan hasil pengecekan lokasi.",
+        "Jika lokasi belum terjangkau atau memerlukan pekerjaan tambahan, admin akan menyampaikan informasi lanjutan sebelum pemasangan."
+      ],
+      "paragraphs": [],
+      "title": "Kelayakan lokasi dan proses pendaftaran"
+    },
+    {
+      "items": [
+        "Jadwal pemasangan dikonfirmasi admin dan menyesuaikan antrean teknisi serta kesiapan jaringan.",
+        "Pelanggan perlu memberikan akses yang wajar kepada teknisi untuk melakukan pengecekan jalur, penarikan kabel, dan penempatan perangkat.",
+        "Posisi perangkat dan jalur instalasi disepakati berdasarkan kondisi teknis yang memungkinkan dan mempertimbangkan keamanan instalasi.",
+        "Pekerjaan tambahan di luar instalasi standar akan dikomunikasikan terlebih dahulu jika menimbulkan biaya atau kebutuhan material tambahan."
+      ],
+      "paragraphs": [],
+      "title": "Survei, pemasangan, dan jadwal teknisi"
+    },
+    {
+      "items": [
+        "Estimasi biaya pemasangan standar saat ini adalah Rp300.000. Nilai akhir dapat berubah sesuai hasil pengecekan lokasi, material, dan kondisi instalasi.",
+        "Pilihan paket dan tarif bulanan mengikuti paket yang tersedia pada formulir pendaftaran billing, kecuali terdapat program khusus yang diinformasikan secara resmi.",
+        "Pembayaran dilakukan melalui kanal pembayaran yang ditetapkan BUMDes SICKAS.",
+        "Pelanggan bertanggung jawab memastikan tagihan dibayar sesuai periode yang berlaku agar layanan tetap aktif."
+      ],
+      "paragraphs": [],
+      "title": "Biaya pemasangan dan tagihan layanan"
+    },
+    {
+      "items": [
+        "Modem/ONT dan perangkat pendukung tertentu yang disediakan oleh BUMDes dapat berstatus aset BUMDes yang dipinjamkan selama pelanggan menggunakan layanan.",
+        "Pelanggan wajib menjaga perangkat dan tidak memindahtangankan, membongkar, memodifikasi, atau memindahkan instalasi tanpa koordinasi dengan pengelola.",
+        "Kerusakan akibat penggunaan yang tidak semestinya, kehilangan, atau tindakan pelanggan dapat memerlukan pemeriksaan dan penyelesaian sesuai kondisi kejadian.",
+        "Ketika layanan dihentikan, perangkat milik BUMDes wajib dikembalikan sesuai ketentuan yang berlaku."
+      ],
+      "paragraphs": [],
+      "title": "Perangkat dan instalasi jaringan"
+    },
+    {
+      "items": [
+        "Kecepatan dan pengalaman penggunaan dapat dipengaruhi kondisi jaringan, WiFi di dalam rumah, perangkat pelanggan, server tujuan, gangguan listrik, cuaca, pemeliharaan, atau gangguan upstream.",
+        "Gangguan layanan sebaiknya dilaporkan melalui kanal resmi dengan menyertakan identitas pelanggan dan informasi kendala agar pengecekan lebih cepat.",
+        "Tim SICKAS akan melakukan penanganan sesuai tingkat gangguan, antrean pekerjaan, jam layanan, dan kondisi lapangan.",
+        "Pemeliharaan terencana atau gangguan massal dapat menyebabkan layanan sementara tidak tersedia."
+      ],
+      "paragraphs": [],
+      "title": "Kualitas layanan dan gangguan jaringan"
+    },
+    {
+      "items": [
+        "Pelanggan bertanggung jawab atas penggunaan koneksi pada jaringan rumah atau tempat usahanya.",
+        "Layanan tidak boleh digunakan untuk aktivitas yang melanggar hukum, mengganggu jaringan, merusak sistem, atau merugikan pelanggan maupun pihak lain.",
+        "Pelanggan perlu menjaga keamanan kata sandi WiFi dan perangkat pribadi yang terhubung.",
+        "Penggunaan yang menimbulkan gangguan teknis serius terhadap jaringan dapat ditindaklanjuti oleh pengelola setelah dilakukan pemeriksaan."
+      ],
+      "paragraphs": [],
+      "title": "Kewajiban dan penggunaan yang wajar"
+    },
+    {
+      "items": [
+        "Layanan dapat dinonaktifkan sementara apabila terdapat kewajiban pembayaran yang belum dipenuhi atau terdapat masalah administratif/teknis yang perlu diselesaikan.",
+        "Pelanggan yang ingin berhenti berlangganan sebaiknya menghubungi admin agar status layanan, tagihan, dan perangkat dapat diselesaikan dengan benar.",
+        "Perangkat yang merupakan aset BUMDes wajib dikembalikan ketika layanan berakhir."
+      ],
+      "paragraphs": [],
+      "title": "Penonaktifan dan berhenti berlangganan"
+    },
+    {
+      "items": [
+        "Data yang diberikan digunakan untuk verifikasi pendaftaran, pemasangan, administrasi pelanggan, dukungan teknis, dan komunikasi layanan.",
+        "Nomor WhatsApp dapat digunakan untuk konfirmasi pendaftaran, informasi pemasangan, tagihan, gangguan, dan pemberitahuan layanan yang relevan.",
+        "Pelanggan wajib menghubungi admin apabila terdapat perubahan data utama agar administrasi layanan tetap akurat."
+      ],
+      "paragraphs": [],
+      "title": "Data pelanggan dan komunikasi layanan"
+    },
+    {
+      "items": [],
+      "paragraphs": [
+        "Dengan melanjutkan pendaftaran, calon pelanggan menyatakan bahwa data yang diberikan akan diisi dengan benar, memahami bahwa pemasangan bergantung pada hasil verifikasi jaringan, dan bersedia mengikuti ketentuan layanan SICKAS WiFi yang berlaku."
+      ],
+      "title": "Persetujuan pelanggan"
+    }
+  ]
+}

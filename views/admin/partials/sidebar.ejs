@@ -3,8 +3,22 @@
   const sidebarLogoSrc =
     (typeof settings !== 'undefined' && settings && String(settings.company_logo_url || '').trim())
       ? String(settings.company_logo_url || '').trim()
-      : '/img/mss-logo.png';
+      : '/img/sickas-logo.png';
+  const sidebarSession = typeof session !== 'undefined' && session ? session : {};
+  const cashierOnly = Boolean(sidebarSession.isCashier && !sidebarSession.isAdmin);
+  const sidebarPage = String(typeof activePage !== 'undefined' ? activePage : 'dashboard');
+  const sidebarGroups = {
+    customers: ['app_invitations', 'sales', 'customers', 'customer_requests', 'packages', 'customer_masters', 'sales_accounts', 'sales_prospects', 'sales_incentives'],
+    finance: ['usage_audit', 'billing', 'bookkeeping', 'technician_payroll', 'reports', 'collector_payments', 'cashiers_reports'],
+    network: ['mikrotik', 'radius_vouchers', 'monitoring', 'olts', 'map'],
+    operations: ['security_watchdog', 'operational_ai', 'operations_workspace', 'service_operations', 'customer_lifecycle', 'tickets', 'whatsapp', 'customer_messages', 'announcements', 'webhook_logs', 'technician_tasks', 'inventory'],
+    team: ['accounts', 'agents', 'agents_reports'],
+    system: ['settings', 'backup', 'update', 'audit_logs']
+  };
+  const sidebarGroupOpen = (name) => (sidebarGroups[name] || []).includes(sidebarPage);
 %>
+<script src="/js/image-lightbox.js?v=20260921-1" defer></script>
+<script src="/js/image-upload-compressor.js?v=20260921-1" defer></script>
 <style id="admin-sidebar-unified-style">
   .sidebar{
     width:var(--sw,248px)!important;
@@ -342,6 +356,35 @@
   body .sidebar#sidebar .sb-item:hover{color:#fff!important;background:rgba(255,255,255,.12)!important}
   body .sidebar#sidebar .sb-item.active{color:#fff!important;background:rgba(255,255,255,.18)!important}
   body .sidebar#sidebar .sb-item.active i{color:#073dcc!important;background:#fff200!important}
+  .sidebar .sb-menu-search{position:relative!important;margin:0 10px 8px!important}
+  .sidebar .sb-menu-search>i{position:absolute!important;left:12px!important;top:50%!important;transform:translateY(-50%)!important;color:rgba(232,240,255,.68)!important;font-size:13px!important;pointer-events:none!important}
+  .sidebar .sb-menu-search input{width:100%!important;height:38px!important;padding:0 34px 0 36px!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:12px!important;outline:0!important;background:rgba(255,255,255,.10)!important;color:#fff!important;font:inherit!important;font-size:11px!important}
+  .sidebar .sb-menu-search input::placeholder{color:rgba(232,240,255,.62)!important}
+  .sidebar .sb-menu-search input:focus{border-color:rgba(255,255,255,.48)!important;background:rgba(255,255,255,.14)!important;box-shadow:0 0 0 3px rgba(255,255,255,.08)!important}
+  .sidebar .sb-menu-clear{position:absolute!important;right:5px!important;top:5px!important;width:28px!important;height:28px!important;display:none!important;place-items:center!important;border:0!important;border-radius:8px!important;background:transparent!important;color:rgba(255,255,255,.76)!important}
+  .sidebar .sb-menu-clear.show{display:grid!important}
+  .sidebar .sb-home{margin-bottom:6px!important}
+  .sidebar .sb-group{margin:3px 0!important;border:1px solid transparent!important;border-radius:14px!important;overflow:hidden!important}
+  .sidebar .sb-group[open]{border-color:rgba(255,255,255,.12)!important;background:rgba(0,20,90,.10)!important}
+  .sidebar .sb-group summary{list-style:none!important;min-height:42px!important;display:flex!important;align-items:center!important;gap:8px!important;padding:8px 9px!important;border-radius:13px!important;color:rgba(232,240,255,.78)!important;cursor:pointer!important;user-select:none!important;font-size:10px!important;font-weight:800!important;text-transform:uppercase!important;letter-spacing:.025em!important}
+  .sidebar .sb-group summary::-webkit-details-marker{display:none!important}
+  .sidebar .sb-group summary:hover{color:#fff!important;background:rgba(255,255,255,.09)!important}
+  .sidebar .sb-group[data-active="true"] summary{color:#fff!important}
+  .sidebar .sb-group summary>.sb-group-icon{width:26px!important;height:26px!important;display:grid!important;place-items:center!important;border-radius:8px!important;background:rgba(255,255,255,.10)!important;font-size:12px!important}
+  .sidebar .sb-group summary>.sb-group-label{min-width:0!important;flex:1!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+  .sidebar .sb-group summary>.sb-group-chevron{font-size:11px!important;transition:transform .18s ease!important}
+  .sidebar .sb-group[open] summary>.sb-group-chevron{transform:rotate(180deg)!important}
+  .sidebar .sb-group-panel{display:grid!important;gap:1px!important;padding:0 5px 6px 12px!important}
+  .sidebar .sb-group-panel .sb-item{min-height:38px!important;margin:0!important;padding:8px 10px!important;border-radius:11px!important;font-size:11.5px!important}
+  .sidebar .sb-group-panel .sb-item i{width:20px!important;height:20px!important;border-radius:7px!important;font-size:11px!important}
+  .sidebar .sb-group-panel .sb-item span:not(.sb-badge){min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+  .sidebar .sb-search-empty{display:none!important;margin:12px 10px!important;padding:14px 10px!important;border:1px dashed rgba(255,255,255,.22)!important;border-radius:12px!important;color:rgba(232,240,255,.72)!important;font-size:11px!important;line-height:1.4!important;text-align:center!important}
+  .sidebar .sb-search-empty.show{display:block!important}
+  .sidebar .sb-logout-wrap{margin-top:8px!important;padding-top:8px!important;border-top:1px solid rgba(255,255,255,.12)!important}
+  .sidebar .sb-item[hidden],.sidebar .sb-group[hidden],.sidebar .sb-logout-wrap[hidden]{display:none!important}
+  @media(max-width:768px){body.admin-sidebar-open .bottom-nav{opacity:0!important;pointer-events:none!important;transform:translateY(calc(100% + 18px))!important}}
+  .sidebar .sb-quickfind{display:flex;align-items:center;gap:9px;margin:2px 5px 10px;padding:11px 10px;border:1px solid rgba(255,255,255,.32);border-radius:12px;background:#fff;color:#073dcc;text-decoration:none;font-size:11px;font-weight:700;line-height:1.4}
+  .sidebar .sb-quickfind span{flex:1;min-width:0}.sidebar .sb-quickfind i{font-size:15px}.sidebar .sb-quickfind kbd{font:inherit;font-size:9px;white-space:nowrap;border:1px solid #dbe4fa;border-radius:5px;padding:2px 3px;color:#61739c}.sidebar .sb-quickfind:focus-visible{outline:3px solid #f6d431;outline-offset:2px}.sidebar .sb-menu-search{margin-top:0!important}
 </style>
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
 <aside class="sidebar" id="sidebar">
@@ -349,15 +392,12 @@
     <div class="sb-brand-stack">
       <div class="sb-brand-main">
         <div class="sb-icon">
-          <img src="<%= sidebarLogoSrc %>" alt="Logo <%= company %>" style="width:30px;height:30px;object-fit:contain" onerror="this.onerror=null;this.src='/img/mss-logo.png'">
+          <img src="<%= sidebarLogoSrc %>" alt="Logo <%= company %>" style="width:30px;height:30px;object-fit:contain" onerror="this.onerror=null;this.src='/img/sickas-logo.png'">
         </div>
         <div class="sb-brand-copy">
           <div class="sb-name"><%= company %></div>
           <div class="sb-sub"><%= t('admin.panel', 'Admin Panel') %></div>
         </div>
-      </div>
-      <div class="sb-brand-partner">
-        <%- include('../../partials/partner_brand_badge', { settings: (typeof settings !== 'undefined' ? settings : {}), variant: 'sidebar-brand', label: 'Mitra Resmi' }) %>
       </div>
     </div>
     <button class="sb-close btn btn-g btn-sm" onclick="toggleSidebar()"><i class="bi bi-x-lg"></i></button>
@@ -372,130 +412,97 @@
       <span>Gelap</span>
     </button>
   </div>
-  <nav class="sb-nav">
-    <div class="sb-section"><%= t('admin.section.main', 'UTAMA') %></div>
-    <a href="/admin" class="sb-item <%= (!activePage || activePage==='dashboard') ? 'active' : '' %>">
+  <nav class="sb-nav" aria-label="Navigasi admin">
+    <% if(sidebarSession.isAdmin || sidebarSession.isCashier){ %>
+    <a class="sb-quickfind" href="/admin/operations?tab=search" data-operations-search-open aria-label="Cari pelanggan atau tagihan" aria-haspopup="dialog"><i class="bi bi-search" aria-hidden="true"></i><span>Cari pelanggan / tagihan</span><kbd>Ctrl K</kbd></a>
+    <% } %>
+    <div class="sb-menu-search">
+      <i class="bi bi-search"></i>
+      <input id="adminMenuSearch" type="search" placeholder="Filter menu..." autocomplete="off" aria-label="Cari menu admin">
+      <button class="sb-menu-clear" id="adminMenuClear" type="button" aria-label="Hapus pencarian"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <a href="/admin" class="sb-item sb-home <%= (!sidebarPage || sidebarPage === 'dashboard') ? 'active' : '' %>">
       <i class="bi bi-speedometer2"></i><span><%= t('admin.nav.dashboard', 'Dashboard') %></span>
     </a>
-    <a href="/admin/customers" class="sb-item <%= activePage==='customers' ? 'active' : '' %>">
-      <i class="bi bi-people"></i><span><%= t('admin.nav.customers', 'Pelanggan') %></span>
-    </a>
-    <% if (typeof session !== 'undefined' && session.isAdmin) { %>
-    <a href="/admin/usage-audit" class="sb-item <%= activePage==='usage_audit' ? 'active' : '' %>">
-      <i class="bi bi-clipboard2-pulse"></i><span>Audit Usage</span>
-    </a>
-    <% } %>
-    <a href="/admin/billing" class="sb-item <%= activePage==='billing' ? 'active' : '' %>">
-      <i class="bi bi-receipt"></i><span><%= t('admin.nav.invoices', 'Tagihan') %></span>
-    </a>
-    <a href="/admin/bookkeeping" class="sb-item <%= activePage==='bookkeeping' ? 'active' : '' %>">
-      <i class="bi bi-cash-coin"></i><span>Pembukuan</span>
-    </a>
-    <a href="/admin/reports" class="sb-item <%= activePage==='reports' ? 'active' : '' %>">
-      <i class="bi bi-bar-chart-line"></i><span><%= t('admin.nav.finance_report', 'Laporan Keuangan') %></span>
-    </a>
 
-    <% const cashierOnly = typeof session !== 'undefined' && session.isCashier && !session.isAdmin; %>
+    <% if(cashierOnly){ %><a href="/admin/operations" class="sb-item <%= sidebarPage==='operations_workspace'?'active':'' %>"><i class="bi bi-clipboard-check"></i><span>Operasional Harian</span></a><a href="/admin/cashier-assistant" class="sb-item <%= sidebarPage==='operational_ai'?'active':'' %>"><i class="bi bi-chat-square-text"></i><span>Asisten Kasir</span></a><% } %>
+    <details class="sb-group" data-sidebar-group="customers" data-active="<%= sidebarGroupOpen('customers') %>" <%= sidebarGroupOpen('customers') ? 'open' : '' %>>
+      <summary><i class="bi bi-people sb-group-icon"></i><span class="sb-group-label">Pelanggan & Sales</span><i class="bi bi-chevron-down sb-group-chevron"></i></summary>
+      <div class="sb-group-panel">
+        <a href="/admin/customers" class="sb-item <%= ['customers','app_invitations'].includes(sidebarPage) ? 'active' : '' %>"><i class="bi bi-people"></i><span>Pelanggan</span></a>
+
+        <% if (sidebarSession.isAdmin) { %><a href="/admin/customer-requests" class="sb-item <%= sidebarPage === 'customer_requests' ? 'active' : '' %>"><i class="bi bi-person-check"></i><span>Approval Pelanggan</span><% if (Number(adminPendingCustomerRequests || 0) > 0) { %><span class="sb-badge"><%= Number(adminPendingCustomerRequests || 0) > 99 ? '99+' : Number(adminPendingCustomerRequests || 0) %></span><% } %></a><% } %>
+        <% if (!cashierOnly) { %><a href="/admin/packages" class="sb-item <%= sidebarPage === 'packages' ? 'active' : '' %>"><i class="bi bi-box-seam"></i><span>Paket Internet</span></a><% } %>
+        <% if (sidebarSession.isAdmin) { %>
+          <a href="/admin/sales" class="sb-item <%= ['sales','customer_masters','sales_accounts','sales_prospects','sales_incentives'].includes(sidebarPage) ? 'active' : '' %>"><i class="bi bi-people"></i><span>Sales</span><% if (typeof adminPendingSales !== 'undefined' && adminPendingSales > 0) { %><b class="sb-badge"><%= adminPendingSales %></b><% } %></a>
+        <% } %>
+      </div>
+    </details>
+
+    <details class="sb-group" data-sidebar-group="finance" data-active="<%= sidebarGroupOpen('finance') %>" <%= sidebarGroupOpen('finance') ? 'open' : '' %>>
+      <summary><i class="bi bi-cash-stack sb-group-icon"></i><span class="sb-group-label">Tagihan & Keuangan</span><i class="bi bi-chevron-down sb-group-chevron"></i></summary>
+      <div class="sb-group-panel">
+        <a href="/admin/billing" class="sb-item <%= sidebarPage === 'billing' ? 'active' : '' %>"><i class="bi bi-receipt"></i><span>Tagihan</span></a>
+        <a href="/admin/bookkeeping" class="sb-item <%= sidebarPage === 'bookkeeping' ? 'active' : '' %>"><i class="bi bi-cash-coin"></i><span>Pembukuan</span><% if (Number(typeof adminPendingSettlementRequests !== 'undefined' ? adminPendingSettlementRequests : 0) > 0) { %><span class="sb-badge"><%= Number(adminPendingSettlementRequests) > 99 ? '99+' : Number(adminPendingSettlementRequests) %></span><% } %></a>
+        <a href="/admin/technician-payroll" class="sb-item <%= sidebarPage === 'technician_payroll' ? 'active' : '' %>"><i class="bi bi-wallet2"></i><span>Gaji Teknisi</span></a>
+        <a href="/admin/reports" class="sb-item <%= sidebarPage === 'reports' ? 'active' : '' %>"><i class="bi bi-bar-chart-line"></i><span>Laporan Keuangan</span></a>
+        <% if (sidebarSession.isAdmin) { %><a href="/admin/usage-audit" class="sb-item <%= sidebarPage === 'usage_audit' ? 'active' : '' %>"><i class="bi bi-clipboard2-pulse"></i><span>Audit Usage</span></a><% } %>
+        <% if (!cashierOnly) { %><a href="/admin/collector-payments" class="sb-item <%= sidebarPage === 'collector_payments' ? 'active' : '' %>"><i class="bi bi-check2-square"></i><span>Approval Kolektor</span><% if (Number(adminPendingCollectorApprovals || 0) > 0) { %><span class="sb-badge"><%= Number(adminPendingCollectorApprovals || 0) > 99 ? '99+' : Number(adminPendingCollectorApprovals || 0) %></span><% } %></a><a href="/admin/cashiers/reports" class="sb-item <%= sidebarPage === 'cashiers_reports' ? 'active' : '' %>"><i class="bi bi-journal-text"></i><span>Laporan Kasir</span></a><% } %>
+      </div>
+    </details>
+
     <% if (!cashierOnly) { %>
-    <div class="sb-section">JARINGAN</div>
-    <a href="/admin/mikrotik" class="sb-item <%= activePage==='mikrotik' ? 'active' : '' %>">
-      <i class="bi bi-router"></i><span><%= t('admin.nav.mikrotik', 'MikroTik') %></span>
-    </a>
-    <% if (typeof session !== 'undefined' && session.isAdmin) { %>
-    <a href="/admin/monitoring" class="sb-item <%= activePage==='monitoring' ? 'active' : '' %>">
-      <i class="bi bi-broadcast-pin"></i><span>NOC & ONU</span>
-    </a>
-    <a href="/admin/olts" class="sb-item <%= activePage==='olts' ? 'active' : '' %>">
-      <i class="bi bi-hdd-rack"></i><span><%= t('admin.nav.olt_management', 'Manajemen OLT') %></span>
-    </a>
-    <% } %>
-    <a href="/admin/map" class="sb-item <%= activePage==='map' ? 'active' : '' %>">
-      <i class="bi bi-map"></i><span><%= t('admin.nav.network_map', 'Peta Jaringan') %></span>
-    </a>
+    <details class="sb-group" data-sidebar-group="network" data-active="<%= sidebarGroupOpen('network') %>" <%= sidebarGroupOpen('network') ? 'open' : '' %>>
+      <summary><i class="bi bi-diagram-3 sb-group-icon"></i><span class="sb-group-label">Jaringan</span><i class="bi bi-chevron-down sb-group-chevron"></i></summary>
+      <div class="sb-group-panel">
+        <a href="/admin/mikrotik" class="sb-item <%= sidebarPage === 'mikrotik' ? 'active' : '' %>"><i class="bi bi-router"></i><span>MikroTik</span></a>
+        <% if (sidebarSession.isAdmin) { %><a href="/admin/radius-vouchers" class="sb-item <%= sidebarPage === 'radius_vouchers' ? 'active' : '' %>"><i class="bi bi-shield-check"></i><span>RADIUS</span></a><% } %>
+        <% if (sidebarSession.isAdmin) { %><a href="/admin/monitoring" class="sb-item <%= sidebarPage === 'monitoring' ? 'active' : '' %>"><i class="bi bi-broadcast-pin"></i><span>NOC & ONU</span></a><a href="/admin/olts" class="sb-item <%= sidebarPage === 'olts' ? 'active' : '' %>"><i class="bi bi-hdd-rack"></i><span>Manajemen OLT</span></a><% } %>
+        <a href="/admin/map" class="sb-item <%= sidebarPage === 'map' ? 'active' : '' %>"><i class="bi bi-map"></i><span>Peta Jaringan</span></a>
+      </div>
+    </details>
 
-    <div class="sb-section">OPERASIONAL</div>
-    <a href="/admin/tickets" class="sb-item <%= activePage==='tickets' ? 'active' : '' %>">
-      <i class="bi bi-headset"></i><span>Gangguan</span>
-    </a>
-    <a href="/admin/whatsapp" class="sb-item <%= activePage==='whatsapp' ? 'active' : '' %>">
-      <i class="bi bi-megaphone"></i><span><%= t('admin.nav.whatsapp', 'WA & Pengumuman') %></span>
-    </a>
-    <% if (typeof session !== 'undefined' && session.isAdmin) { %>
-    <a href="/admin/settings#settings-monitoring" class="sb-item <%= activePage==='webhook_logs' ? 'active' : '' %>">
-      <i class="bi bi-activity"></i><span>Webhook Log</span>
-    </a>
-    <% } %>
-    <% if (typeof session !== 'undefined' && session.isAdmin) { %>
-    <a href="/admin/technician-tasks" class="sb-item <%= activePage==='technician_tasks' ? 'active' : '' %>">
-      <i class="bi bi-clipboard-check"></i><span>Tugas Teknisi</span>
-      <% if (Number(adminPendingTechnicianCustomerRequests || 0) > 0) { %>
-        <span class="sb-badge"><%= Number(adminPendingTechnicianCustomerRequests || 0) > 99 ? '99+' : Number(adminPendingTechnicianCustomerRequests || 0) %></span>
-      <% } %>
-    </a>
-    <a href="/admin/customer-requests" class="sb-item <%= activePage==='customer_requests' ? 'active' : '' %>">
-      <i class="bi bi-person-check"></i><span>Approval Pelanggan</span>
-      <% if (Number(adminPendingCustomerRequests || 0) > 0) { %>
-        <span class="sb-badge"><%= Number(adminPendingCustomerRequests || 0) > 99 ? '99+' : Number(adminPendingCustomerRequests || 0) %></span>
-      <% } %>
-    </a>
-    <% } %>
-    <a href="/admin/collector-payments" class="sb-item <%= activePage==='collector_payments' ? 'active' : '' %>">
-      <i class="bi bi-check2-square"></i><span>Approval Kolektor</span>
-      <% if (Number(adminPendingCollectorApprovals || 0) > 0) { %>
-        <span class="sb-badge"><%= Number(adminPendingCollectorApprovals || 0) > 99 ? '99+' : Number(adminPendingCollectorApprovals || 0) %></span>
-      <% } %>
-    </a>
-
-    <div class="sb-section">LAINNYA</div>
-    <a href="/admin/packages" class="sb-item <%= activePage==='packages' ? 'active' : '' %>">
-      <i class="bi bi-box-seam"></i><span><%= t('admin.nav.internet_packages', 'Paket Internet') %></span>
-    </a>
-    <a href="/admin/inventory" class="sb-item <%= activePage==='inventory' ? 'active' : '' %>">
-      <i class="bi bi-boxes"></i><span>Inventaris (Stok)</span>
-    </a>
-    <a href="/admin/cashiers/reports" class="sb-item <%= activePage==='cashiers_reports' ? 'active' : '' %>">
-      <i class="bi bi-journal-text"></i><span>Laporan Kasir</span>
-    </a>
+    <details class="sb-group" data-sidebar-group="operations" data-active="<%= sidebarGroupOpen('operations') %>" <%= sidebarGroupOpen('operations') ? 'open' : '' %>>
+      <summary><i class="bi bi-clipboard2-check sb-group-icon"></i><span class="sb-group-label">Operasional</span><i class="bi bi-chevron-down sb-group-chevron"></i></summary>
+      <div class="sb-group-panel">
+        <% if(sidebarSession.isAdmin || sidebarSession.isCashier){ %><a href="/admin/operations" class="sb-item <%= sidebarPage==='operations_workspace'?'active':'' %>"><i class="bi bi-clipboard-check"></i><span>Operasional Harian</span></a><% } %>
+    <% if(sidebarSession.isAdmin){ %><a href="/admin/operational-ai" class="sb-item <%= sidebarPage==='operational_ai'?'active':'' %>"><i class="bi bi-chat-square-text"></i><span>Asisten Operasional</span></a><% } %>
+        <% if (sidebarSession.isAdmin) { %><a href="/admin/security" class="sb-item <%= sidebarPage === 'security_watchdog' ? 'active' : '' %>"><i class="bi bi-shield-check"></i><span>Keamanan</span></a><a href="/admin/service-operations" class="sb-item <%= sidebarPage === 'service_operations' ? 'active' : '' %>"><i class="bi bi-signpost-split"></i><span>Perlu Tindakan</span></a><a href="/admin/customer-lifecycle" class="sb-item <%= sidebarPage === 'customer_lifecycle' ? 'active' : '' %>"><i class="bi bi-person-pause"></i><span>Tindak Lanjut Pelanggan</span></a><% } %>
+        <a href="/admin/tickets" class="sb-item <%= sidebarPage === 'tickets' ? 'active' : '' %>"><i class="bi bi-headset"></i><span>Gangguan</span><% if (Number(typeof adminUnreadTickets !== 'undefined' ? adminUnreadTickets : 0) > 0) { %><span class="sb-badge"><%= Number(adminUnreadTickets) > 99 ? '99+' : Number(adminUnreadTickets) %></span><% } %></a>
+        <% if (sidebarSession.isAdmin) { %><a href="/admin/technician-tasks" class="sb-item <%= sidebarPage === 'technician_tasks' ? 'active' : '' %>"><i class="bi bi-clipboard-check"></i><span>Tugas Teknisi</span><% if (Number(adminPendingTechnicianCustomerRequests || 0) > 0) { %><span class="sb-badge"><%= Number(adminPendingTechnicianCustomerRequests || 0) > 99 ? '99+' : Number(adminPendingTechnicianCustomerRequests || 0) %></span><% } %></a><% } %>
+        <% if(sidebarSession.isAdmin){ %><a href="/admin/announcements" class="sb-item <%= sidebarPage==='announcements'?'active':'' %>"><i class="bi bi-megaphone"></i><span>Pengumuman Pelanggan</span></a><% } %>
+        <a href="/admin/whatsapp" class="sb-item <%= sidebarPage === 'whatsapp' ? 'active' : '' %>"><i class="bi bi-megaphone"></i><span>WA & Pengumuman</span></a>
+        <% if (sidebarSession.isAdmin) { %><a href="/admin/customer-messages" class="sb-item <%= sidebarPage === 'customer_messages' ? 'active' : '' %>"><i class="bi bi-inbox"></i><span>Pusat Pesan</span></a><a href="/admin/settings#settings-monitoring" class="sb-item <%= sidebarPage === 'webhook_logs' ? 'active' : '' %>"><i class="bi bi-activity"></i><span>Webhook Log</span></a><% } %>
+        <a href="/admin/inventory" class="sb-item <%= sidebarPage === 'inventory' ? 'active' : '' %>"><i class="bi bi-boxes"></i><span>Inventaris</span></a>
+      </div>
+    </details>
     <% } %>
 
-    <% if (typeof session !=='undefined' && (session.isAdmin || session.isCashier)) { %>
-      <div class="sb-section">MANAJEMEN USER</div>
-      <% if (session.isAdmin) { %>
-      <a href="/admin/accounts" class="sb-item <%= activePage==='accounts' ? 'active' : '' %>">
-        <i class="bi bi-people"></i><span>Pengelolaan Akun</span>
-      </a>
-      <% } %>
-      <a href="/admin/agents" class="sb-item <%= activePage==='agents' ? 'active' : '' %>">
-        <i class="bi bi-person-badge"></i><span><%= t('admin.nav.agents', 'Agent') %></span>
-      </a>
-      <% if (session.isAdmin) { %>
-        <a href="/admin/agents/reports" class="sb-item <%= activePage==='agents_reports' ? 'active' : '' %>">
-          <i class="bi bi-journal-text"></i><span><%= t('admin.nav.agent_reports', 'Laporan Agent') %></span>
-        </a>
-        <a href="/admin/settings" class="sb-item <%= activePage==='settings' ? 'active' : '' %>">
-          <i class="bi bi-gear"></i><span><%= t('admin.nav.settings', 'Pengaturan') %></span>
-        </a>
-      <% } %>
+    <% if (sidebarSession.isAdmin || sidebarSession.isCashier) { %>
+    <details class="sb-group" data-sidebar-group="team" data-active="<%= sidebarGroupOpen('team') %>" <%= sidebarGroupOpen('team') ? 'open' : '' %>>
+      <summary><i class="bi bi-person-gear sb-group-icon"></i><span class="sb-group-label">Tim & Akses</span><i class="bi bi-chevron-down sb-group-chevron"></i></summary>
+      <div class="sb-group-panel">
+        <% if (sidebarSession.isAdmin) { %><a href="/admin/accounts" class="sb-item <%= sidebarPage === 'accounts' ? 'active' : '' %>"><i class="bi bi-wallet2"></i><span>Petugas & Kas</span><% if (Number(typeof adminPendingSettlementRequests !== 'undefined' ? adminPendingSettlementRequests : 0) > 0) { %><span class="sb-badge"><%= Number(adminPendingSettlementRequests) > 99 ? '99+' : Number(adminPendingSettlementRequests) %></span><% } %></a><% } %>
+        <a href="/admin/agents" class="sb-item <%= sidebarPage === 'agents' ? 'active' : '' %>"><i class="bi bi-person-badge"></i><span>Agent</span></a>
+        <% if (sidebarSession.isAdmin) { %><a href="/admin/agents/reports" class="sb-item <%= sidebarPage === 'agents_reports' ? 'active' : '' %>"><i class="bi bi-journal-text"></i><span>Laporan Agent</span></a><% } %>
+      </div>
+    </details>
     <% } %>
 
-        <% if (typeof session !=='undefined' && session.isAdmin) { %>
-          <div class="sb-section">SISTEM</div>
-          <a href="/admin/backup" class="sb-item <%= activePage==='backup' ? 'active' : '' %>">
-            <i class="bi bi-hdd-stack"></i><span>Backup & Recovery</span>
-          </a>
-          <% if (typeof selfUpdateEnabled === 'undefined' || selfUpdateEnabled) { %>
-            <a href="/admin/update" class="sb-item <%= activePage==='update' ? 'active' : '' %>">
-              <i class="bi bi-cloud-arrow-down"></i><span>Update Aplikasi</span>
-            </a>
-          <% } %>
-          <a href="/admin/audit-logs" class="sb-item <%= activePage==='audit_logs' ? 'active' : '' %>">
-            <i class="bi bi-shield-lock"></i><span>Log Aktivitas</span>
-          </a>
+    <% if (sidebarSession.isAdmin) { %>
+    <details class="sb-group" data-sidebar-group="system" data-active="<%= sidebarGroupOpen('system') %>" <%= sidebarGroupOpen('system') ? 'open' : '' %>>
+      <summary><i class="bi bi-gear sb-group-icon"></i><span class="sb-group-label">Pengaturan Sistem</span><i class="bi bi-chevron-down sb-group-chevron"></i></summary>
+      <div class="sb-group-panel">
+        <a href="/admin/settings" class="sb-item <%= sidebarPage === 'settings' ? 'active' : '' %>"><i class="bi bi-sliders"></i><span>Pengaturan</span></a>
+        <a href="/admin/backup" class="sb-item <%= sidebarPage === 'backup' ? 'active' : '' %>"><i class="bi bi-hdd-stack"></i><span>Backup & Recovery</span></a>
+        <% if (typeof selfUpdateEnabled === 'undefined' || selfUpdateEnabled) { %><a href="/admin/update" class="sb-item <%= sidebarPage === 'update' ? 'active' : '' %>"><i class="bi bi-cloud-arrow-down"></i><span>Update Aplikasi</span></a><% } %>
+        <a href="/admin/audit-logs" class="sb-item <%= sidebarPage === 'audit_logs' ? 'active' : '' %>"><i class="bi bi-shield-lock"></i><span>Log Aktivitas</span></a>
+      </div>
+    </details>
+    <% } %>
 
-          <% } %>
-            <a href="/admin/logout" class="sb-item logout">
-              <i class="bi bi-box-arrow-left"></i><span><%= t('common.logout', 'Logout') %></span>
-            </a>
+    <div class="sb-search-empty" id="adminMenuEmpty">Menu tidak ditemukan. Coba kata lain.</div>
+    <div class="sb-logout-wrap"><a href="/admin/logout" class="sb-item logout"><i class="bi bi-box-arrow-left"></i><span><%= t('common.logout', 'Logout') %></span></a></div>
   </nav>
   <div class="sb-footer">
     <div>
@@ -520,7 +527,94 @@
     const ov = document.getElementById('sidebarOverlay');
     sb.classList.toggle('open');
     ov.classList.toggle('show');
+    document.body.classList.toggle('admin-sidebar-open', sb.classList.contains('open'));
   }
+
+  (function initAdminSidebarNavigation() {
+    const nav = document.querySelector('#sidebar .sb-nav');
+    const search = document.getElementById('adminMenuSearch');
+    const clear = document.getElementById('adminMenuClear');
+    const empty = document.getElementById('adminMenuEmpty');
+    if (!nav || !search || !clear || !empty) return;
+
+    const storageKey = 'admin-sidebar-group';
+    const groups = Array.from(nav.querySelectorAll('.sb-group'));
+    const home = nav.querySelector('.sb-home');
+    const logout = nav.querySelector('.sb-logout-wrap');
+    const activeGroup = groups.find((group) => group.dataset.active === 'true');
+    let syncing = false;
+    let searching = false;
+    let savedGroup = '';
+    try { savedGroup = localStorage.getItem(storageKey) || ''; } catch (_) {}
+
+    const openNormalGroup = () => {
+      const selected = activeGroup || groups.find((group) => group.dataset.sidebarGroup === savedGroup);
+      syncing = true;
+      groups.forEach((group) => { group.open = group === selected; });
+      syncing = false;
+      const activeItem = nav.querySelector('.sb-item.active');
+      if (activeItem) requestAnimationFrame(() => activeItem.scrollIntoView({ block: 'nearest' }));
+    };
+
+    groups.forEach((group) => group.addEventListener('toggle', () => {
+      if (syncing || searching || !group.open) return;
+      syncing = true;
+      groups.forEach((other) => { if (other !== group) other.open = false; });
+      syncing = false;
+      try { localStorage.setItem(storageKey, group.dataset.sidebarGroup || ''); } catch (_) {}
+    }));
+
+    const runSearch = () => {
+      const term = String(search.value || '').trim().toLocaleLowerCase('id-ID');
+      searching = Boolean(term);
+      clear.classList.toggle('show', searching);
+      let matches = 0;
+
+      if (!searching) {
+        if (home) home.hidden = false;
+        if (logout) logout.hidden = false;
+        groups.forEach((group) => {
+          group.hidden = false;
+          group.querySelectorAll('.sb-item').forEach((item) => { item.hidden = false; });
+        });
+        empty.classList.remove('show');
+        openNormalGroup();
+        return;
+      }
+
+      if (logout) logout.hidden = true;
+      if (home) {
+        home.hidden = !home.textContent.toLocaleLowerCase('id-ID').includes(term);
+        if (!home.hidden) matches += 1;
+      }
+      groups.forEach((group) => {
+        let groupMatches = 0;
+        group.querySelectorAll('.sb-item').forEach((item) => {
+          const isMatch = item.textContent.toLocaleLowerCase('id-ID').includes(term);
+          item.hidden = !isMatch;
+          if (isMatch) groupMatches += 1;
+        });
+        group.hidden = groupMatches === 0;
+        group.open = groupMatches > 0;
+        matches += groupMatches;
+      });
+      empty.classList.toggle('show', matches === 0);
+    };
+
+    search.addEventListener('input', runSearch);
+    search.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      search.value = '';
+      runSearch();
+      search.blur();
+    });
+    clear.addEventListener('click', () => {
+      search.value = '';
+      runSearch();
+      search.focus();
+    });
+    openNormalGroup();
+  })();
 
   function syncThemeButtons(theme) {
     document.documentElement.dataset.adminTheme = theme;
@@ -672,11 +766,14 @@
   })();
 </script>
 <% if (typeof adminPushEnabled !== 'undefined' && adminPushEnabled && adminOneSignalAppId && adminPushExternalId) { %>
+<% if (!(typeof nativeAdminApp !== 'undefined' && nativeAdminApp)) { %>
 <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer data-onesignal-admin-sdk="true"></script>
+<% } %>
 <script>
   window.OneSignalDeferred = window.OneSignalDeferred || [];
   window.__ADMIN_ONESIGNAL_APP_ID = <%- JSON.stringify(adminOneSignalAppId) %>;
   window.__ADMIN_ONESIGNAL_EXTERNAL_ID = <%- JSON.stringify(adminPushExternalId) %>;
+  <% if (!(typeof nativeAdminApp !== 'undefined' && nativeAdminApp)) { %>
   OneSignalDeferred.push(async function(OneSignal) {
     try {
       await OneSignal.init({
@@ -699,6 +796,7 @@
       console.warn('OneSignal admin gagal dipasang:', error);
     }
   });
+  <% } %>
 </script>
 <% } %>
 <%- include('../../partials/employee_location_tracker', {
@@ -730,3 +828,8 @@
     <span><%= t('common.menu', 'Menu') %></span>
   </button>
 </nav>
+
+<%- include('operations_quick_search',{sidebarSession}) %>
+<% if(sidebarSession.isAdmin===true||sidebarSession.isCashier===true){ %><%- include('../../partials/operational_ai_launcher',{launcherRole:sidebarSession.isAdmin?'admin':'cashier'}) %><% } %>
+
+<%- include('reporting_period') %>

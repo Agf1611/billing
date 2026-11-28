@@ -11,7 +11,8 @@ const customerSvc = require('./services/customerService');
 const whatsappGateway = require('./services/whatsappGatewayService');
 const { normalizePhoneDigits, formatPhoneDisplay, buildWhatsAppLink } = require('./services/phoneService');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
-const { loginRateLimiter } = require('./middleware/loginRateLimiter');
+const { loginRateLimiter, agentLoginRateLimiter } = require('./middleware/loginRateLimiter');
+const { createReportOnlyCsp } = require('./middleware/reportOnlyCsp');
 const {
   csrfProtection,
   ensureCsrfToken,
@@ -22,7 +23,8 @@ const { getCriticalSecurityIssues, isStrongAdminApiKey } = require('./config/sec
 const {
   installSafeRedirectMiddleware,
   getRuntimeConfigurationWarnings,
-  isSelfUpdateEnabled
+  isSelfUpdateEnabled,
+  isUsablePaymentNotifSecret
 } = require('./config/runtimeSafety');
 
 // Prefer IPv4 to avoid AggregateError (IPv6 timeouts) on some servers
@@ -46,10 +48,19 @@ process.on('uncaughtException', (err) => {
 // Settings Management
 const session = require('express-session');
 const { getSetting, getSettingsWithCache } = require('./config/settingsManager');
+const {
+  DEFAULT_OPERATOR_LOGO,
+  DEFAULT_PWA_LOGO,
+  resolveBranding,
+  backfillBrandingSnapshots
+} = require('./services/brandingService');
 const { SUPPORTED_LANGS, FALLBACK_LANG, normalizeLang, t } = require('./config/i18n');
 const { createSqliteSessionStore } = require('./config/sqliteSessionStore');
 const billingSvc = require('./services/billingService');
 const agentSvc = require('./services/agentService');
+const paymentAttemptSvc = require('./services/paymentAttemptService');
+const paymentAmountSvc = require('./services/paymentAmountService');
+const operationalAlertWebhookSvc = require('./services/operationalAlertWebhookService');
 const {
   buildCustomerCheckBillingLink,
   buildCustomerPortalLoginLink,
@@ -61,19 +72,30 @@ const {
   ensureDueDateLine,
   resolveRequestBaseUrl
 } = require('./services/publicLinkService');
+const {
+  buildAiKnowledge,
+  buildAiKnowledgeText
+} = require('./services/aiKnowledgeService');
 
 // Inisialisasi aplikasi Express
 const app = express();
+app.locals.formatBillingDateTime = require('./services/timeZoneService').formatBillingDateTime;
+app.locals.parseBillingTimestamp = require('./services/timeZoneService').parseBillingTimestamp;
+app.locals.invoiceBreakdown = require('./services/invoiceAmountPresentationService').invoiceBreakdown;
+
+backfillBrandingSnapshots(db, getSettingsWithCache());
 
 function buildPortalManifest(portalKey = 'customer') {
   const settings = getSettingsWithCache();
-  const companyName = String(settings.company_header || 'PT Media Solusi Sukses').trim() || 'PT Media Solusi Sukses';
-  const logoSrc = String(settings.pwa_logo_url || settings.company_logo_url || '/img/mss-logo.png').trim() || '/img/mss-logo.png';
+  const branding = resolveBranding(settings);
+  const companyName = branding.operator.brandName;
+  const logoSrc = branding.operator.pwaLogoUrl || DEFAULT_PWA_LOGO;
+  const logo192 = logoSrc === DEFAULT_PWA_LOGO ? '/img/sickas-pwa-192.png' : logoSrc;
   const portalMap = {
     customer: {
       id: '/pwa/customer',
-      name: 'Portal Pelanggan',
-      shortName: 'Pelanggan',
+      name: 'SICKAS Pelanggan',
+      shortName: 'SICKAS',
       startUrl: '/customer/login?source=pwa',
       scope: '/customer/',
       themeColor: '#073dcc',
@@ -81,8 +103,8 @@ function buildPortalManifest(portalKey = 'customer') {
     },
     admin: {
       id: '/pwa/admin',
-      name: 'Admin',
-      shortName: 'Admin',
+      name: 'SICKAS Admin',
+      shortName: 'SICKAS',
       startUrl: '/admin?source=pwa',
       scope: '/admin/',
       themeColor: '#073dcc',
@@ -90,7 +112,7 @@ function buildPortalManifest(portalKey = 'customer') {
     },
     tech: {
       id: '/pwa/tech',
-      name: 'Portal Teknisi',
+      name: 'SICKAS Teknisi',
       shortName: 'Teknisi',
       startUrl: '/tech/login?source=pwa',
       scope: '/tech/',
@@ -99,8 +121,8 @@ function buildPortalManifest(portalKey = 'customer') {
     },
     agent: {
       id: '/pwa/agent',
-      name: 'Portal Agent',
-      shortName: 'Agent',
+      name: 'SICKAS Agen',
+      shortName: 'Agen',
       startUrl: '/agent/login?source=pwa',
       scope: '/agent/',
       themeColor: '#073dcc',
@@ -108,10 +130,19 @@ function buildPortalManifest(portalKey = 'customer') {
     },
     collector: {
       id: '/pwa/collector',
-      name: 'Portal Kolektor',
+      name: 'SICKAS Kolektor',
       shortName: 'Kolektor',
       startUrl: '/collector/login?source=pwa',
       scope: '/collector/',
+      themeColor: '#073dcc',
+      backgroundColor: '#f5f8ff'
+    },
+    sales: {
+      id: '/pwa/sales',
+      name: 'SICKAS Sales',
+      shortName: 'Sales',
+      startUrl: '/sales/login?source=pwa',
+      scope: '/sales/',
       themeColor: '#073dcc',
       backgroundColor: '#f5f8ff'
     }
@@ -121,7 +152,7 @@ function buildPortalManifest(portalKey = 'customer') {
     id: portal.id,
     name: portal.name,
     short_name: portal.shortName,
-    description: `${portal.name} ${companyName}`,
+    description: portal.name.includes(companyName) ? portal.name : `${portal.name} ${companyName}`,
     start_url: portal.startUrl,
     scope: portal.scope,
     display: 'standalone',
@@ -133,7 +164,7 @@ function buildPortalManifest(portalKey = 'customer') {
     background_color: portal.backgroundColor,
     theme_color: portal.themeColor,
     icons: [
-      { src: logoSrc, sizes: '192x192', purpose: 'any maskable' },
+      { src: logo192, sizes: '192x192', purpose: 'any maskable' },
       { src: logoSrc, sizes: '512x512', purpose: 'any maskable' },
       { src: '/img/pwa-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
     ]
@@ -147,7 +178,8 @@ app.use((req, res, next) => {
     '/admin/manifest.webmanifest': 'admin',
     '/tech/manifest.webmanifest': 'tech',
     '/agent/manifest.webmanifest': 'agent',
-    '/collector/manifest.webmanifest': 'collector'
+    '/collector/manifest.webmanifest': 'collector',
+    '/sales/manifest.webmanifest': 'sales'
   };
   const portalKey = manifestMap[req.path];
   if (!portalKey) return next();
@@ -166,10 +198,13 @@ if (bootSecurityIssues.length) {
 
 const isProduction = process.env.NODE_ENV === 'production';
 const cookieSecure = getSetting('cookie_secure', isProduction);
-const trustProxy = getSetting('trust_proxy', false);
+// Produksi berjalan di belakang reverse proxy lokal (Nginx). Memercayai hanya
+// loopback membuat req.ip membaca IP pelanggan tanpa menerima spoofing dari
+// koneksi publik langsung.
+const trustProxy = getSetting('trust_proxy', isProduction ? 'loopback' : false);
 const DEFAULT_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const REMEMBER_ME_SESSION_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
-const CUSTOMER_PERSISTENT_SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+const CUSTOMER_PERSISTENT_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const sessionCookieName = String(getSetting('session_cookie_name', 'billing.sid') || 'billing.sid').trim() || 'billing.sid';
 const sessionCookieDomain = String(getSetting('session_cookie_domain', '') || '').trim();
 const rawSessionCookieSameSite = String(getSetting('session_cookie_same_site', 'lax') || 'lax').trim().toLowerCase();
@@ -191,7 +226,7 @@ function applySessionLifetime(sessionState) {
 }
 
 if (trustProxy) {
-  app.set('trust proxy', 1);
+  app.set('trust proxy', trustProxy === true ? 1 : trustProxy);
 }
 
 installSafeRedirectMiddleware(app);
@@ -202,6 +237,7 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
+app.use(createReportOnlyCsp());
 app.use(express.json({
   limit: '1mb',
   verify: (req, res, buf) => {
@@ -237,9 +273,9 @@ app.use([
   '/customer/login',
   '/customer/login-otp',
   '/tech/login',
-  '/agent/login',
   '/collector/login'
 ], loginRateLimiter);
+app.use('/agent/login', agentLoginRateLimiter);
 app.use(csrfProtection);
 
 app.get('/api/csrf-token', (req, res) => {
@@ -252,13 +288,37 @@ app.get('/api/csrf-token', (req, res) => {
   });
 });
 
+app.post('/api/ops/v1/uptime-webhook', (req, res) => {
+  const configuredSecret = operationalAlertWebhookSvc.getConfiguredSecret();
+  if (!configuredSecret) {
+    return res.status(503).json({ success: false, error: 'ops_webhook_not_configured' });
+  }
+  const providedSecret = String(
+    req.get('x-sickas-ops-token') ||
+    String(req.get('authorization') || '').replace(/^Bearer\s+/i, '') ||
+    ''
+  );
+  if (!operationalAlertWebhookSvc.verifyWebhookSecret(providedSecret)) {
+    return res.status(401).json({ success: false, error: 'invalid_ops_webhook_token' });
+  }
+  try {
+    const result = operationalAlertWebhookSvc.dispatchUptimeAlert(req.body);
+    return res.status(result.ignored ? 202 : 200).json({ success: true, ...result });
+  } catch (error) {
+    logger.error(`[OpsWebhook] Gagal memproses alert Uptime Kuma: ${error.stack || error.message || error}`);
+    return res.status(500).json({ success: false, error: 'ops_webhook_failed' });
+  }
+});
+
 app.use((req, res, next) => {
   const settings = getSettingsWithCache();
+  const branding = resolveBranding(settings);
   res.locals.settings = settings;
+  res.locals.branding = branding;
   res.locals.runtimeWarnings = getRuntimeConfigurationWarnings(settings, process.env);
   res.locals.selfUpdateEnabled = isSelfUpdateEnabled(settings, process.env);
-  res.locals.companyLogoUrl = String(settings.company_logo_url || '/img/mss-logo.png').trim() || '/img/mss-logo.png';
-  res.locals.pwaLogoUrl = String(settings.pwa_logo_url || settings.company_logo_url || '/img/mss-logo.png').trim() || '/img/mss-logo.png';
+  res.locals.companyLogoUrl = branding.operator.logoUrl || DEFAULT_OPERATOR_LOGO;
+  res.locals.pwaLogoUrl = branding.operator.pwaLogoUrl || DEFAULT_PWA_LOGO;
   res.locals.normalizePhoneDigits = normalizePhoneDigits;
   res.locals.formatPhoneDisplay = formatPhoneDisplay;
   res.locals.buildWhatsAppLink = buildWhatsAppLink;
@@ -475,7 +535,7 @@ function formatRupiah(value) {
 
 function buildIncomingWhatsappReply({ customer, text, settings, req }) {
   const normalized = String(text || '').trim().toLowerCase();
-  const companyName = settings?.company_header || 'PT Media Solusi Sukses';
+  const companyName = settings?.company_header || 'SICKAS';
   const wantsMenu = !normalized || ['menu', 'halo', 'hallo', 'hai', 'hi', 'hello', 'bantuan', 'help'].includes(normalized);
   if (wantsMenu) {
     return [
@@ -582,14 +642,14 @@ const updateWebhookPaymentNotifAgentTopupMatch = db.prepare(`
 `);
 
 const selectRecentDuplicateWebhookMatched = db.prepare(`
-  SELECT id, matched_invoice_id, matched_agent_topup_id, created_at
+  SELECT id, matched_invoice_id, matched_agent_topup_id, matched_speed_boost_id, matched_voucher_order_id, created_at
   FROM webhook_payment_notifs
   WHERE service = ?
     AND content = ?
     AND parsed_amount = ?
     AND id != ?
     AND created_at >= datetime('now', '-2 day')
-    AND (matched_invoice_id IS NOT NULL OR matched_agent_topup_id IS NOT NULL)
+    AND (matched_invoice_id IS NOT NULL OR matched_agent_topup_id IS NOT NULL OR matched_speed_boost_id IS NOT NULL OR matched_voucher_order_id IS NOT NULL)
   ORDER BY id DESC
   LIMIT 1
 `);
@@ -601,7 +661,7 @@ const selectInvoiceByUniqueAmount = db.prepare(`
   JOIN customers c ON c.id = i.customer_id
   WHERE i.status = 'unpaid' AND i.qris_amount_unique = ?
   ORDER BY i.id DESC
-  LIMIT 2
+  LIMIT 20
 `);
 
 const updateInvoiceQrisPaidNotif = db.prepare(`
@@ -839,20 +899,88 @@ function parseRupiahAmountsFromNotification(content) {
   return amounts;
 }
 
-function findUniqueQrisInvoiceMatch(amounts = []) {
+function resolvePaymentNotificationMatch(amounts = []) {
+  const owners = new Map();
   const checked = [];
-  const ambiguous = [];
-  for (const amount of Array.isArray(amounts) ? amounts : []) {
-    const candidates = selectInvoiceByUniqueAmount.all(amount);
-    checked.push({ amount, count: candidates.length, ids: candidates.map((row) => row.id) });
-    if (candidates.length === 1) {
-      return { amount, invoice: candidates[0], checked, ambiguous };
+  const addCandidate = (ownerKey, candidate) => {
+    const key = ownerKey || `${candidate.kind}:${candidate.id}`;
+    if (!owners.has(key)) owners.set(key, { ownerKey: key, candidates: [] });
+    const group = owners.get(key);
+    if (!group.candidates.some((item) => item.kind === candidate.kind && item.id === candidate.id)) {
+      group.candidates.push(candidate);
     }
-    if (candidates.length > 1) {
-      ambiguous.push({ amount, ids: candidates.map((row) => row.id) });
+  };
+
+  for (const amount of Array.isArray(amounts) ? amounts : []) {
+    const invoices = selectInvoiceByUniqueAmount.all(amount);
+    const attempts = paymentAttemptSvc.findOpenExactAmountAttempts(amount);
+    const topups = agentSvc.listPendingAgentTopupsByPayAmount(amount);
+    const boosts = require('./services/customerSpeedBoostService').findPending(amount);
+    const vouchers = require('./services/publicVoucherStaticPaymentService').findPending(amount);
+    for (const voucher of vouchers) addCandidate(`public-voucher:${voucher.id}`, {kind:'public_voucher',id:Number(voucher.id),amount,row:voucher});
+    for (const boost of boosts) addCandidate(`speed-boost:${boost.id}`, {kind:'speed_boost',id:Number(boost.id),amount,row:boost});
+    checked.push({
+      amount,
+      invoices: invoices.map((row) => Number(row.id)),
+      attempts: attempts.map((row) => Number(row.id)),
+      topups: topups.map((row) => Number(row.id))
+    });
+    for (const invoice of invoices) {
+      addCandidate(paymentAmountSvc.invoiceOwnerKey(invoice.customer_id, [invoice.id]), {
+        kind: 'invoice', id: Number(invoice.id), amount, row: invoice
+      });
+    }
+    for (const attempt of attempts) {
+      addCandidate(paymentAmountSvc.invoiceOwnerKey(attempt.customer_id, attempt.invoiceIds), {
+        kind: 'attempt', id: Number(attempt.id), amount, row: attempt
+      });
+    }
+    for (const topup of topups) {
+      addCandidate(paymentAmountSvc.agentTopupOwnerKey(topup.id), {
+        kind: 'agent_topup', id: Number(topup.id), amount, row: topup
+      });
     }
   }
-  return { amount: null, invoice: null, checked, ambiguous };
+
+  const groups = [...owners.values()];
+  if (groups.length !== 1) {
+    return {
+      amount: null,
+      attempt: null,
+      invoice: null,
+      agentTopup: null,
+      checked,
+      ambiguous: groups.length > 1 ? groups : []
+    };
+  }
+
+  const candidates = groups[0].candidates;
+  const selected = candidates.find((item) => item.kind === 'attempt')
+    || candidates.find((item) => item.kind === 'invoice')
+    || candidates.find((item) => item.kind === 'agent_topup')
+    || candidates.find((item) => item.kind === 'speed_boost')
+    || candidates.find((item) => item.kind === 'public_voucher');
+  const conflictingClaims = paymentAmountSvc.getConflictingAmountClaims(selected?.amount, groups[0].ownerKey);
+  if (conflictingClaims.length) {
+    return {
+      amount: null,
+      attempt: null,
+      invoice: null,
+      agentTopup: null,
+      checked,
+      ambiguous: [groups[0], ...conflictingClaims.map((claim) => ({ ownerKey: claim.ownerKey || `${claim.source}:${claim.id}` }))]
+    };
+  }
+  return {
+    amount: Number(selected?.amount || 0) || null,
+    attempt: selected?.kind === 'attempt' ? selected.row : null,
+    invoice: selected?.kind === 'invoice' ? selected.row : null,
+    agentTopup: selected?.kind === 'agent_topup' ? selected.row : null,
+    speedBoost: selected?.kind === 'speed_boost' ? selected.row : null,
+    publicVoucher: selected?.kind === 'public_voucher' ? selected.row : null,
+    checked,
+    ambiguous: []
+  };
 }
 
 function appendInvoiceNote(existingNotes, noteLine) {
@@ -933,12 +1061,16 @@ app.post('/api/webhook/v1/payment-notif', async (req, res) => {
     ''
   ).trim();
 
-  if (!expected || typeof expected !== 'string' || expected.length < 8) {
-    logger.error('[WEBHOOK][payment-notif] payment_notif_secret / MY_WEBHOOK_SECRET belum diset (minimal 8 karakter). Request ditolak.');
+  if (!isUsablePaymentNotifSecret(expected)) {
+    logger.error('[WEBHOOK][payment-notif] payment_notif_secret / MY_WEBHOOK_SECRET belum valid. Request ditolak.');
     return res.status(403).send('Forbidden');
   }
 
-  if (providedSecret !== expected) {
+  const providedSecretBuffer = Buffer.from(String(providedSecret || ''), 'utf8');
+  const expectedSecretBuffer = Buffer.from(expected, 'utf8');
+  const secretMatches = providedSecretBuffer.length === expectedSecretBuffer.length
+    && crypto.timingSafeEqual(providedSecretBuffer, expectedSecretBuffer);
+  if (!secretMatches) {
     logger.warn(`[WEBHOOK][payment-notif] Forbidden: secret_key mismatch. service=${String(service || '-')}`);
     return res.status(403).send('Forbidden');
   }
@@ -949,11 +1081,15 @@ app.post('/api/webhook/v1/payment-notif', async (req, res) => {
   try {
     const ignoredOutgoing = isLikelyOutgoingPaymentNotification(rawText);
     const amountCandidates = parseRupiahAmountsFromNotification(rawText);
-    const qrisMatch = ignoredOutgoing ? { amount: null, invoice: null, checked: [], ambiguous: [] } : findUniqueQrisInvoiceMatch(amountCandidates);
-    const agentTopupMatch = ignoredOutgoing || qrisMatch.invoice
-      ? { amount: null, order: null, checked: [], ambiguous: [] }
-      : agentSvc.findPendingAgentTopupByPayAmounts(amountCandidates);
-    const amount = qrisMatch.amount || agentTopupMatch.amount || amountCandidates[0] || null;
+    const paymentMatch = ignoredOutgoing
+      ? { amount: null, attempt: null, invoice: null, agentTopup: null, checked: [], ambiguous: [] }
+      : resolvePaymentNotificationMatch(amountCandidates);
+    const paymentAttemptMatch = paymentMatch.attempt;
+    const qrisInvoiceMatch = paymentMatch.invoice;
+    const agentTopupOrderMatch = paymentMatch.agentTopup;
+    const speedBoostMatch = paymentMatch.speedBoost;
+    const publicVoucherMatch = paymentMatch.publicVoucher;
+    const amount = paymentMatch.amount || amountCandidates[0] || null;
     const ip = String((req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim() || req.ip || '');
     const ua = String(req.get('user-agent') || '');
     let notifId = null;
@@ -973,14 +1109,33 @@ app.post('/api/webhook/v1/payment-notif', async (req, res) => {
 
     let matchedInvoiceId = null;
     let matchedAgentTopupId = null;
+    let matchedSpeedBoostId = null;
+    let matchedVoucherOrderId = null;
     if (amount != null) {
       try {
         const normalizedService = String(service || '');
-        const duplicateMatched = notifId
+        if (paymentMatch.ambiguous.length) {
+          logger.error(`[WEBHOOK][payment-notif] AMBIGUOUS blocked amounts=${amountCandidates.join(',')} owners=${paymentMatch.ambiguous.map((item) => item.ownerKey).join(' | ')}`);
+          return res.status(200).json({
+            status: 'processed', parsed: true, amount, amounts: amountCandidates,
+            matched_invoice_id: null, matched_agent_topup_id: null, ambiguous: true
+          });
+        }
+        const duplicateCandidate = notifId
           ? amountCandidates
               .map((candidateAmount) => selectRecentDuplicateWebhookMatched.get(normalizedService, rawText, candidateAmount, notifId))
               .find(Boolean)
           : null;
+        const duplicateMatched = paymentAmountSvc.shouldTreatNotificationAsDuplicate(
+          duplicateCandidate,
+          paymentMatch
+        ) ? duplicateCandidate : null;
+
+        if (duplicateCandidate && !duplicateMatched) {
+          logger.warn(
+            `[WEBHOOK][payment-notif] Repeated amount belongs to a new active owner; processing service=${normalizedService || '-'} amount=${amount} prior_notif=${duplicateCandidate.id || '-'}`
+          );
+        }
 
         const duplicateMatchedInvoiceId = duplicateMatched
           ? (Number(duplicateMatched.matched_invoice_id || 0) || null)
@@ -989,6 +1144,10 @@ app.post('/api/webhook/v1/payment-notif', async (req, res) => {
           ? (Number(duplicateMatched.matched_agent_topup_id || 0) || null)
           : null;
         if (duplicateMatched) {
+          matchedVoucherOrderId = Number(duplicateMatched.matched_voucher_order_id || 0) || null;
+          if (notifId && matchedVoucherOrderId) db.prepare('UPDATE webhook_payment_notifs SET matched_voucher_order_id=? WHERE id=?').run(matchedVoucherOrderId,notifId);
+          matchedSpeedBoostId = Number(duplicateMatched.matched_speed_boost_id || 0) || null;
+          if (notifId && matchedSpeedBoostId) db.prepare('UPDATE webhook_payment_notifs SET matched_speed_boost_id=? WHERE id=?').run(matchedSpeedBoostId,notifId);
           matchedInvoiceId = duplicateMatchedInvoiceId;
           matchedAgentTopupId = duplicateMatchedAgentTopupId;
           if (notifId && matchedInvoiceId) {
@@ -1007,48 +1166,70 @@ app.post('/api/webhook/v1/payment-notif', async (req, res) => {
             amounts: amountCandidates,
             matched_invoice_id: matchedInvoiceId,
             matched_agent_topup_id: matchedAgentTopupId,
+            matched_voucher_order_id: matchedVoucherOrderId,
             duplicate: true
           });
         }
         if (ignoredOutgoing) {
           logger.warn(`[WEBHOOK][payment-notif] IGNORED outgoing/debit notification service=${normalizedService || '-'} amount=${amount || '-'} content="${rawText.replace(/\r?\n/g, ' ').slice(0, 240)}"`);
-        } else if (qrisMatch.invoice) {
-          const inv = qrisMatch.invoice;
+        } else if (paymentAttemptMatch) {
+          const isDynamicQris = String(paymentAttemptMatch.gateway || '').toLowerCase() === 'static';
+          const settled = await paymentAttemptSvc.settleAttempt(paymentAttemptMatch.id, {
+            paidBy: isDynamicQris ? 'QRIS Dinamis' : String(service || 'Transfer Bank').toUpperCase(),
+            note: `${isDynamicQris ? 'AUTO-QRIS DINAMIS' : 'AUTO-TRANSFER'}: cocok nominal unik Rp ${amount} (service=${String(service || '-')}, notif=${notifId || '-'})`,
+            actor: {
+              type: 'system', id: null, name: isDynamicQris ? 'Webhook QRIS Dinamis' : 'Webhook Transfer Manual', ip, userAgent: ua
+            },
+            message: isDynamicQris
+              ? 'Pembayaran QRIS dinamis berhasil diverifikasi otomatis.'
+              : 'Transfer berhasil terdeteksi dan diverifikasi otomatis.',
+            payload: payload
+          });
+          matchedInvoiceId = Number(settled?.invoiceIds?.[0] || 0) || null;
+          if (notifId && matchedInvoiceId) {
+            try { updateWebhookPaymentNotifMatch.run(matchedInvoiceId, notifId); } catch {}
+          }
+          logger.info(`[WEBHOOK][payment-notif] MATCH payment_attempt=${paymentAttemptMatch.id} gateway=${paymentAttemptMatch.gateway} amount=${amount}`);
+        } else if (qrisInvoiceMatch) {
+          const inv = qrisInvoiceMatch;
           const invId = Number(inv.id || 0);
           const custId = Number(inv.customer_id || 0);
           if (invId > 0) {
             const noteLine = `AUTO-QRIS: cocok nominal unik Rp ${amount} (service=${String(service || '-')}, notif=${notifId || '-'})`;
             const nextNotes = appendInvoiceNote(inv.notes, noteLine);
-            billingSvc.markAsPaid(invId, 'QRIS', nextNotes, {
+            const paidOutcome = billingSvc.markAsPaid(invId, 'QRIS', nextNotes, {
               type: 'system',
               id: null,
               name: 'Webhook QRIS',
               ip,
               userAgent: ua
             });
-            if (notifId) updateInvoiceQrisPaidNotif.run(notifId, invId);
             matchedInvoiceId = invId;
 
             if (notifId) {
               try { updateWebhookPaymentNotifMatch.run(invId, notifId); } catch {}
             }
+            if (paidOutcome?.changes === 1) {
+              if (notifId) updateInvoiceQrisPaidNotif.run(notifId, invId);
+              await trySendWebhookPaidWhatsapp(req, custId, invId, String(service || 'QRIS').toUpperCase());
 
-            await trySendWebhookPaidWhatsapp(req, custId, invId, String(service || 'QRIS').toUpperCase());
-
-            if (custId > 0 && ['suspended', 'inactive'].includes(String(inv.customer_status || '').toLowerCase())) {
-              const cnt = countUnpaidInvoicesForCustomer.get(custId);
-              const unpaid = Number(cnt?.c || 0);
-              if (unpaid === 0) {
-                try { await customerSvc.activateCustomer(custId); } catch (e) {
-                  logger.error(`[WEBHOOK][payment-notif] Activate customer failed: ${e && e.message ? e.message : String(e)}`);
+              if (custId > 0 && ['suspended', 'inactive'].includes(String(inv.customer_status || '').toLowerCase())) {
+                const cnt = countUnpaidInvoicesForCustomer.get(custId);
+                const unpaid = Number(cnt?.c || 0);
+                if (unpaid === 0) {
+                  try { await customerSvc.activateCustomer(custId); } catch (e) {
+                    logger.error(`[WEBHOOK][payment-notif] Activate customer failed: ${e && e.message ? e.message : String(e)}`);
+                  }
                 }
               }
+            } else {
+              logger.warn(`[WEBHOOK][payment-notif] DUPLICATE invoice already paid invoice=${invId} amount=${amount}`);
             }
 
             logger.info(`[WEBHOOK][payment-notif] MATCH invoice=${invId} amount=${amount}`);
           }
-        } else if (agentTopupMatch.order) {
-          const order = agentTopupMatch.order;
+        } else if (agentTopupOrderMatch) {
+          const order = agentTopupOrderMatch;
           const orderId = Number(order.id || 0);
           if (orderId > 0) {
             const completed = agentSvc.completeAgentTopupOrder(orderId, notifId, String(service || 'QRIS').toUpperCase());
@@ -1057,15 +1238,28 @@ app.post('/api/webhook/v1/payment-notif', async (req, res) => {
               try { updateWebhookPaymentNotifAgentTopupMatch.run(orderId, notifId); } catch {}
             }
             logger.info(
-              `[WEBHOOK][payment-notif] MATCH agent_topup=${orderId} agent=${order.agent_id || '-'} amount=${amount} credited=${Number(completed?.order?.amount || order.amount || 0)}`
+              `[WEBHOOK][payment-notif] MATCH agent_topup=${orderId} agent=${order.agent_id || '-'} amount=${amount} credited=${Number(completed?.creditedAmount || 0)}`
             );
           }
-        } else if (qrisMatch.ambiguous.length) {
-          logger.error(`[WEBHOOK][payment-notif] MATCH ambiguous: ${qrisMatch.ambiguous.map((item) => `amount=${item.amount} candidates=${item.ids.join(',')}`).join(' | ')}`);
-        } else if (agentTopupMatch.ambiguous.length) {
-          logger.error(`[WEBHOOK][payment-notif] TOPUP ambiguous: ${agentTopupMatch.ambiguous.map((item) => `amount=${item.amount} candidates=${item.ids.join(',')}`).join(' | ')}`);
+        } else if (speedBoostMatch) {
+          require('./services/customerSpeedBoostService').settle(Number(speedBoostMatch.id),notifId);
+          matchedSpeedBoostId = Number(speedBoostMatch.id);
+        } else if (publicVoucherMatch) {
+          await require('./services/publicVoucherStaticPaymentService').settle(publicVoucherMatch.id, notifId);
+          matchedVoucherOrderId = Number(publicVoucherMatch.id);
         } else if (amountCandidates.length) {
-          logger.warn(`[WEBHOOK][payment-notif] Tidak ada invoice/topup pending dengan nominal unik: ${amountCandidates.join(', ')}`);
+          const reconciledPaid = paymentAmountSvc.findRecentlyPaidInvoiceByNotification(amountCandidates, rawText);
+          if (reconciledPaid.invoice) {
+            matchedInvoiceId = Number(reconciledPaid.invoice.id || 0) || null;
+            if (notifId && matchedInvoiceId) {
+              try { updateWebhookPaymentNotifMatch.run(matchedInvoiceId, notifId); } catch {}
+            }
+            logger.info(
+              `[WEBHOOK][payment-notif] RECONCILED already-paid invoice=${matchedInvoiceId} customer=${reconciledPaid.invoice.customer_id || '-'} amount=${amount}`
+            );
+          } else {
+            logger.warn(`[WEBHOOK][payment-notif] Tidak ada invoice/topup pending atau invoice lunas terverifikasi nama+nominal: ${amountCandidates.join(', ')}`);
+          }
         }
       } catch (e) {
         logger.error(`[WEBHOOK][payment-notif] MATCH error: ${e && e.message ? e.message : String(e)}`);
@@ -1081,6 +1275,8 @@ app.post('/api/webhook/v1/payment-notif', async (req, res) => {
         amounts: amountCandidates,
         matched_invoice_id: matchedInvoiceId,
         matched_agent_topup_id: matchedAgentTopupId,
+        matched_speed_boost_id: matchedSpeedBoostId,
+        matched_voucher_order_id: matchedVoucherOrderId,
         ignored: ignoredOutgoing ? 'outgoing_payment' : false
       });
     }
@@ -1216,7 +1412,7 @@ global.appSettings = {
   genieacsUrl: getSetting('genieacs_url', 'http://localhost:7557'),
   genieacsUsername: getSetting('genieacs_username', ''),
   genieacsPassword: getSetting('genieacs_password', ''),
-  companyHeader: getSetting('company_header', 'PT Media Solusi Sukses'),
+  companyHeader: getSetting('company_header', 'SICKAS'),
   footerInfo: getSetting('footer_info', ''),
 };
 
@@ -1251,7 +1447,7 @@ app.get('/isolated', (req, res) => {
   const normalizedStatus = String(profile?.status || 'suspended').trim().toLowerCase();
   const isInactive = normalizedStatus === 'inactive';
   res.render('isolated', {
-    company: settings.company_header || 'PT Media Solusi Sukses',
+    company: settings.company_header || 'SICKAS',
     adminPhone: settings.company_phone || '',
     address: settings.company_address || '',
     accountState: isInactive ? 'inactive' : 'suspended',
@@ -1269,6 +1465,37 @@ app.get('/isolated', (req, res) => {
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 
+function getPublicAiKnowledge(req) {
+  return buildAiKnowledge(getSettingsWithCache(), {
+    baseUrl: resolveRequestBaseUrl(req),
+    now: new Date()
+  });
+}
+
+app.get(['/ai-knowledge', '/ai/knowledge'], (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
+    res.set('Content-Language', 'id');
+    res.set('X-Robots-Tag', 'noindex, noarchive');
+    return res.render('ai_knowledge', { knowledge: getPublicAiKnowledge(req) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get(['/ai-knowledge.txt', '/ai/knowledge.txt'], (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
+    res.set('Content-Language', 'id');
+    res.set('X-Robots-Tag', 'noindex, noarchive');
+    res.type('text/plain; charset=utf-8');
+    return res.send(buildAiKnowledgeText(getPublicAiKnowledge(req)));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.use('/unduh', require('./routes/customerDownload').createRouter());
 app.use(express.static(path.join(__dirname, 'public')));
 // Mount customer portal
 const customerPortal = require('./routes/customerPortal');
@@ -1281,6 +1508,9 @@ app.get(/^\/i\/([A-Za-z0-9-]+)$/i, (req, res) => {
 });
 
 // Mount admin portal
+app.use('/admin', require('./middleware/adminReportingPeriod').reportingPeriod);
+const salesAdminPortal = require('./routes/salesAdminPortal');
+app.use('/admin', salesAdminPortal);
 const adminPortal = require('./routes/adminPortal');
 app.use('/admin', adminPortal);
 
@@ -1296,13 +1526,17 @@ app.use('/agent', agentPortal);
 const collectorPortal = require('./routes/collectorPortal');
 app.use('/collector', collectorPortal);
 
+const salesPortal = require('./routes/salesPortal');
+app.use('/sales', salesPortal);
+
 // Fungsi untuk memulai server dengan penanganan port yang sudah digunakan
 function startServer(portToUse) {
     logger.info(`Mencoba memulai server pada port ${portToUse}...`);
+    const hostToUse = String(global.appSettings?.host || '').trim() || undefined;
     
     // Coba port alternatif jika port utama tidak tersedia
     try {
-        const server = app.listen(portToUse, () => {
+        const server = app.listen(portToUse, hostToUse, () => {
             logger.info(`Server berhasil berjalan pada port ${portToUse}`);
             logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
             // Update global.appSettings.port dengan port yang berhasil digunakan
@@ -1315,7 +1549,7 @@ function startServer(portToUse) {
                 logger.info(`Mencoba port alternatif: ${alternativePort}`);
                 
                 // Buat server baru dengan port alternatif
-                const alternativeServer = app.listen(alternativePort, () => {
+                const alternativeServer = app.listen(alternativePort, hostToUse, () => {
                     logger.info(`Server berhasil berjalan pada port alternatif ${alternativePort}`);
                     logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
                     // Update global.appSettings.port dengan port yang berhasil digunakan
@@ -1369,8 +1603,49 @@ function shouldRunWhatsappWorker() {
   return true;
 }
 
+function shouldRunNotificationWorkers() {
+  const explicit =
+    parseEnvFlag(process.env.BILLING_NOTIFICATION_WORKER) ??
+    parseEnvFlag(process.env.RUN_NOTIFICATION_JOBS);
+  // Antrean notifikasi dan rekonsiliasi status pembayaran tersimpan di database
+  // masing-masing deployment. Keduanya harus tetap berjalan meskipun cron berat
+  // (billing/monitoring) sengaja dimatikan pada sebuah instance.
+  return explicit !== null ? explicit : true;
+}
+
 const backgroundWorkersEnabled = shouldRunBackgroundWorkers();
+// Paid boost belongs to this database even when the heavy billing cron is disabled.
+require('./services/customerSpeedBoostService').startWorker();
+require('./services/publicVoucherFulfillmentService').startWorker();
 const whatsappWorkerEnabled = shouldRunWhatsappWorker();
+const notificationWorkersEnabled = shouldRunNotificationWorkers();
+const configuredServicePort = Number(global.appSettings?.port || process.env.PORT || 0);
+const isPort3001 = configuredServicePort === 3001;
+if (!backgroundWorkersEnabled && isPort3001) {
+  require('./services/cronService').startCronJobs({ billingOnly: true });
+}
+if (!backgroundWorkersEnabled && parseEnvFlag(process.env.BILLING_SERVICE_WORKER) !== false) {
+  require('./services/serviceOrchestratorService').startWorker({ startDelayMs: 30000 });
+}
+
+function delayUntilSecondOfMinute(targetSecond, minimumDelayMs = 1000) {
+  const targetMs = Math.max(0, Math.min(59, Number(targetSecond) || 0)) * 1000;
+  const now = new Date();
+  const elapsedMs = (now.getSeconds() * 1000) + now.getMilliseconds();
+  let delayMs = targetMs - elapsedMs;
+  if (delayMs < minimumDelayMs) delayMs += 60000;
+  return delayMs;
+}
+
+// Penggunaan data harus dibaca oleh setiap instance billing. Collector ini
+// terpisah dari cron tagihan agar port 3001 tidak menjalankan penagihan ganda.
+// Kedua deployment dapat mengakses router yang sama. Fase berbeda mencegah
+// polling lintas proses terjadi pada detik yang sama, termasuk jika hanya satu
+// proses PM2 yang direstart. Usage menyusul sesudah monitoring dan memakai cache.
+const usageCollectorStartDelayMs = delayUntilSecondOfMinute(isPort3001 ? 45 : 15);
+require('./services/usageCollectorService').startCollectorService({
+  startDelayMs: usageCollectorStartDelayMs
+});
 
 if (whatsappWorkerEnabled && getSetting('whatsapp_enabled', false) && whatsappGateway.getProvider() === 'local') {
   import('./services/whatsappBot.mjs')
@@ -1382,10 +1657,31 @@ if (whatsappWorkerEnabled && getSetting('whatsapp_enabled', false) && whatsappGa
   logger.info('[WA] Provider MPWA aktif, worker bot lokal tidak dijalankan.');
 }
 
-if (backgroundWorkersEnabled) {
+if (notificationWorkersEnabled) {
   const notificationQueueSvc = require('./services/notificationQueueService');
   notificationQueueSvc.startWorker();
+  require('./services/dokuPaymentService').startWorker();
+} else {
+  logger.info(`[Notification] Worker antrean dan pembayaran dinonaktifkan untuk port ${global.appSettings?.port || process.env.PORT || '-'}.`);
+}
 
+// Rekonsiliasi voucher ringan berjalan pada setiap deployment karena database
+// 3001 dan 3002 terpisah. Hanya voucher hilang/berbeda yang dikirim ulang.
+require('./services/networkIntegrationService').startRadiusReconciliationWorker({
+  startDelayMs: isPort3001 ? 90000 : 120000,
+  intervalMs: 15 * 60 * 1000
+});
+
+// Each instance has its own login events and database, including secondary web instances.
+require('./services/securityWatchdogWorker').start({startDelayMs: isPort3001 ? 75000 : 45000});
+// Router observations belong to each deployment's own customer database.
+// Keep them fresh even when that deployment's billing cron is disabled.
+if (parseEnvFlag(process.env.BILLING_MONITORING_WORKER) !== false) {
+  require('./services/monitoringCollectorService').startCollectorService({
+    startDelayMs: delayUntilSecondOfMinute(isPort3001 ? 35 : 5)
+  });
+}
+if (backgroundWorkersEnabled) {
   if (getSetting('telegram_enabled', false)) {
     const { initTelegram } = require('./services/telegramBot');
     initTelegram();
@@ -1393,17 +1689,28 @@ if (backgroundWorkersEnabled) {
 
   // Mulai cron jobs (generate tagihan otomatis, dll)
   const { startCronJobs } = require('./services/cronService');
-  startCronJobs();
+  startCronJobs({
+    startupDelayMs: delayUntilSecondOfMinute(isPort3001 ? 20 : 50),
+    // Profil PPPoE menangani address-list secara native. Watchdog adalah
+    // pengaman rekonsiliasi, jadi tiap 10 menit cukup dan jauh lebih ringan
+    // bagi router yang dipakai bersama dua deployment.
+    isolationWatchdogSchedule: isPort3001 ? '9-59/10 * * * *' : '2-59/10 * * * *'
+  });
 
-  // Mulai collector snapshot MikroTik agar dashboard memakai sumber data yang konsisten.
-  const monitoringCollectorSvc = require('./services/monitoringCollectorService');
-  monitoringCollectorSvc.startCollectorService();
+  // Pemantauan jalur ISP ringan: satu koneksi RouterOS per menit dan quorum
+  // beberapa target. Hanya worker utama yang mencatat insiden agar tidak ganda.
+  require('./services/ispMonitoringService').startService({
+    startDelayMs: delayUntilSecondOfMinute(isPort3001 ? 25 : 55),
+    intervalMs: 60 * 1000
+  });
 
-  // Mulai auto backup
-  scheduleAutoBackup();
 } else {
   logger.info(`[Background] Worker dinonaktifkan untuk port ${global.appSettings?.port || process.env.PORT || '-'}. Web tetap berjalan.`);
 }
+
+// Setiap deployment memiliki database sendiri, sehingga backup harus tetap
+// berjalan meskipun worker penagihan instance tersebut sengaja dinonaktifkan.
+scheduleAutoBackup();
 
 // Error handling middleware (harus di akhir setelah semua routes)
 app.use(notFoundHandler);

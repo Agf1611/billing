@@ -141,8 +141,16 @@ async function diagnoseCustomer(customerId) {
     try {
       const device = await customerDevice.getCustomerDeviceData(customer.genieacs_tag || customer.pppoe_username, { timeoutMs: 5000 });
       report.genieacs = device
-        ? { status: 'online', signal: device.rxPower || null, lastInform: device.lastInform || null }
-        : { status: 'not_found', signal: null };
+        ? {
+            status: ['online', 'offline'].includes(String(device.status || '').toLowerCase()) ? String(device.status).toLowerCase() : 'unknown',
+            signal: device.rxPower ?? null,
+            lastInform: device.lastInform || null,
+            lastInformAt: device.lastInformAt || null,
+            connectedDevices: Number.isFinite(Number(device.totalAssociations))
+              ? Number(device.totalAssociations)
+              : null
+          }
+        : { status: 'not_found', signal: null, connectedDevices: null };
     } catch (error) {
       report.genieacs = { status: 'error', signal: null, error: error.message };
     }

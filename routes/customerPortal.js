@@ -1,26 +1,62 @@
-﻿const express = require('express');
+const express = require('express');
 const router = express.Router();
+const rateLimit = require('express-rate-limit');
 const customerDevice = require('../services/customerDeviceService');
+const { listConnectedDevices, filterCustomerDevices } = require('../services/connectedDeviceService');
+const { presentPackage } = require('../services/packagePresentationService');
+router.use((_req, res, next) => { res.locals.presentPackage = presentPackage; next(); });
 const { getSettingsWithCache } = require('../config/settingsManager');
 const billingSvc = require('../services/billingService');
 const paymentSvc = require('../services/paymentService');
 const paymentIntegritySvc = require('../services/paymentIntegrityService');
+const paymentAttemptSvc = require('../services/paymentAttemptService');
+const customerPaymentProgressSvc = require('../services/customerPaymentProgressService');
+const gatewayPolicy = require('../services/paymentGatewayPolicy');
+const dokuAdapter = require('../services/dokuCheckoutAdapter');
+const dokuPayments = require('../services/dokuPaymentService');
+require('./customer/registerDokuPaymentRoutes')(router);
+const invoicePdfSvc = require('../services/invoicePdfService');
 const customerSvc = require('../services/customerService');
+require('./customer/registerSpeedBoostRoutes')(router, { getCustomer: req => getSessionCustomer(req) });
+require('./customer/registerPaymentCancellationRoutes')(router, {getCustomer:req=>getSessionCustomer(req),paymentAttemptSvc,verifyPublicToken,getSettingsWithCache});
+const customerMessageSvc = require('../services/customerMessageService');
 const whatsappGateway = require('../services/whatsappGatewayService');
 const whatsappTemplateMedia = require('../services/whatsappTemplateMediaService');
 const packageChangeSvc = require('../services/packageChangeService');
 const mikrotikService = require('../services/mikrotikService');
 const voucherCodeSvc = require('../services/voucherCodeService');
-const { buildHotspotVoucherUser } = require('../services/mikhmonVoucherService');
+const publicVoucherSvc = require('../services/publicVoucherService');
+const networkIntegrationSvc = require('../services/networkIntegrationService');
 const customerDetailSvc = require('../services/customerDetailService');
 const { logger } = require('../config/logger');
 const ticketSvc = require('../services/ticketService');
+const supportAssistantSvc = require('../services/supportAssistantService');
 const techSvc = require('../services/techService');
 const usageSvc = require('../services/usageService');
+const { getCustomerPackagePeriod } = require('../services/customerPackagePeriodService');
 const crypto = require('crypto');
 const multer = require('multer');
 const path = require('path');
 const db = require('../config/database');
+const { createPortalAcsService } = require('../services/customerPortalAcsService');
+const portalAcs = createPortalAcsService({
+  db,
+  axios: require('axios'),
+  getCatalog: () => require('../services/customerDeviceService').getIdentityCatalog({ timeoutMs: 6000 }),
+  getConfig: () => {
+    const settings = getSettingsWithCache();
+    return {
+      baseURL: String(settings.genieacs_url || process.env.GENIEACS_URL || '').trim(),
+      username: String(settings.genieacs_username || process.env.GENIEACS_USERNAME || '').trim(),
+      password: String(settings.genieacs_password || process.env.GENIEACS_PASSWORD || '').trim()
+    };
+  },
+  audit: ({ customerId, deviceId, kind, status, actor }) => require('../services/auditTrailService').logAuditTrail({
+    action: 'PORTAL_WIFI_' + kind.toUpperCase(), entity_type: 'customer', entity_id: String(customerId),
+    actor_type: 'customer', actor_id: String(customerId), actor_name: actor?.name,
+    details: { device_id: deviceId, status }, ip_address: actor?.ip, user_agent: actor?.userAgent
+  })
+});
 const { isStrongXenditCallbackToken } = require('../config/security');
 const { normalizePhoneDigits } = require('../services/phoneService');
 const {
@@ -44,15 +80,19 @@ const {
 const {
   buildDynamicQrisPayload,
   buildDynamicQrisDataUrl,
-  hasStaticQrisEnabled: resolveStaticQrisEnabled
+  isStaticQrisPaymentReady,
+  getStaticQrisHours,
+  assertStaticQrisOpen
 } = require('../services/qrisService');
 const {
   notifyApprovalRequired,
-  notifyTicketCreated
+  notifyTicketCreated,
+  notifyTicketReply
 } = require('../services/adminPaymentNotificationService');
 const { registerPublicPortalRoutes } = require('./customer/registerPublicPortalRoutes');
 const { registerMobileAppRoutes } = require('./customer/registerMobileAppRoutes');
-const CUSTOMER_PERSISTENT_SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+const { notifyPaymentVerification } = require('../services/telegramBot');
+const CUSTOMER_PERSISTENT_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const LOGIN_GENIE_PREFETCH_MAX_WAIT_MS = 1200;
 const LOGIN_GENIE_PREFETCH_INTERVAL_MS = 500;
 const LOGIN_GENIE_PREFETCH_REQUEST_TIMEOUT_MS = 900;
@@ -63,6 +103,9 @@ const DASHBOARD_GENIE_FOLLOWUP_MAX_WAIT_MS = 3000;
 const DASHBOARD_GENIE_FOLLOWUP_INTERVAL_MS = 1200;
 const DASHBOARD_GENIE_FOLLOWUP_REQUEST_TIMEOUT_MS = 3000;
 const DASHBOARD_PPPOE_SNAPSHOT_CACHE_MAX_AGE_MS = 60 * 1000;
+const DASHBOARD_PPPOE_MONITORING_MAX_AGE_MS = 5 * 60 * 1000;
+const CUSTOMER_ROUTER_REBOOT_COOLDOWN_MS = 5 * 60 * 1000;
+const CUSTOMER_ROUTER_ACS_SYNC_COOLDOWN_MS = 60 * 1000;
 const DASHBOARD_PAYMENT_CHANNELS_TIMEOUT_MS = 1800;
 const CUSTOMER_PAYMENT_CHANNELS_CACHE_TTL_MS = 5 * 60 * 1000;
 let customerPaymentChannelsCache = {
@@ -71,6 +114,8 @@ let customerPaymentChannelsCache = {
   value: []
 };
 const packageChangeAttemptStore = new Map();
+const customerRouterRebootStore = new Map();
+const customerBulkPaymentLocks = new Set();
 const PACKAGE_CHANGE_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const PACKAGE_CHANGE_RATE_LIMIT_MAX_ATTEMPTS = 6;
 const TICKET_IMAGE_MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
@@ -84,6 +129,28 @@ const ticketUpload = multer({
     if (!extOk || !mimeOk) return cb(new Error('Format gambar harus JPG, PNG, atau WebP.'));
     cb(null, true);
   }
+});
+
+const supportAssistantLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 45,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'Terlalu banyak permintaan bantuan. Tunggu beberapa menit lalu coba lagi.' }
+});
+
+const publicVoucherPurchaseLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const forwardedAddress = String(req.headers['cf-connecting-ip'] || req.headers['x-real-ip'] || req.socket.remoteAddress || '')
+      .split(',')[0]
+      .trim();
+    return `${rateLimit.ipKeyGenerator(forwardedAddress)}:${normalizeBuyerPhone(req.body?.buyer_phone) || 'unknown'}`;
+  },
+  handler: (req, res) => res.redirect('/customer/voucher?err=' + encodeURIComponent('Terlalu banyak percobaan pembelian. Tunggu 15 menit lalu coba lagi.'))
 });
 
 function isAjaxRequest(req) {
@@ -274,8 +341,9 @@ function buildPaidWhatsappMessage(customer, invoice, gateway, settings, baseUrl)
   const receiptLink = buildPublicInvoiceReceiptLink(invoice, customer, 48 * 60 * 60 * 1000, { baseUrl });
   const paymentProofLink = receiptLink || invoiceLink || billingLink;
   const dueDateText = formatInvoiceDueDate(invoice, customer);
-  return ensureDueDateLine(fillWhatsappTemplate(template, {
+  return fillWhatsappTemplate(template, {
     nama: customer?.name || 'Pelanggan',
+    id_pelanggan: require('../services/publicLinkService').customerMessageCode(customer),
     paket: String(customer?.package_name || invoice?.package_name || '-').trim() || '-',
     tagihan: Number(invoice?.amount || 0).toLocaleString('id-ID'),
     rincian: `${invoice?.period_month || '-'}/${invoice?.period_year || '-'}`,
@@ -292,7 +360,7 @@ function buildPaidWhatsappMessage(customer, invoice, gateway, settings, baseUrl)
     company: settings?.company_header || 'ISP',
     paid_by: String(gateway || '-').trim() || '-',
     paid_at: new Date().toLocaleString('id-ID')
-  }), dueDateText);
+  });
 }
 
 async function trySendGatewayPaidWhatsapp(req, customer, invoice, gatewayLabel, settings) {
@@ -450,18 +518,37 @@ function extractBulkPaymentMetadata(payload) {
   };
 }
 
-function parseMikhmonOnLogin(script) {
-  if (!script) return null;
-  const m = String(script).match(/\",rem,.*?,(.*?),(.*?),.*?\"/);
-  if (!m) return null;
-  const validity = String(m[1] || '').trim();
-  const price = Number(String(m[2] || '').replace(/[^\d]/g, '')) || 0;
-  return { validity, price };
-}
-
 function normalizeBuyerPhone(input) {
   const digits = normalizePhoneDigits(input);
   return digits.length < 8 ? '' : digits;
+}
+
+function normalizeBuyerName(input) {
+  return String(input || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+}
+
+function rememberPublicVoucherOrder(req, orderId, token) {
+  const id = Number(orderId || 0);
+  const signedToken = String(token || '').trim();
+  if (!req.session || !id || !signedToken) return;
+  const previous = Array.isArray(req.session.publicVoucherHistory) ? req.session.publicVoucherHistory : [];
+  req.session.publicVoucherHistory = [
+    { id, token: signedToken },
+    ...previous.filter((item) => Number(item?.id || 0) !== id)
+  ].slice(0, 8);
+}
+
+function findPublicVoucherOrderByGatewayRefs(gatewayOrderId, gatewayReferenceId) {
+  const lookupValues = getGatewayOrderLookupValues(gatewayOrderId, gatewayReferenceId);
+  if (!lookupValues.length) return null;
+  return db.prepare(`
+    SELECT *
+    FROM public_voucher_orders
+    WHERE payment_order_id IN (${lookupValues.map(() => '?').join(',')})
+       OR payment_reference IN (${lookupValues.map(() => '?').join(',')})
+    ORDER BY id ASC
+    LIMIT 1
+  `).get(...lookupValues, ...lookupValues) || null;
 }
 
 function isEnabledFlag(v) {
@@ -480,68 +567,55 @@ function hasTripayCredentials(settings = {}) {
   );
 }
 
-function resolveTripayFallbackQrisCode(settings = {}) {
-  return String(settings.tripay_qris_method || settings.tripay_default_qris_method || process.env.TRIPAY_QRIS_METHOD || 'QRIS2')
-    .trim()
-    .toUpperCase() || 'QRIS2';
-}
-
-function buildTripayQrisFallbackChannel(settings = {}, note = '') {
-  return {
-    code: resolveTripayFallbackQrisCode(settings),
-    name: 'Bayar Online Tripay',
-    group: 'QRIS',
-    active: true,
-    source: 'tripay',
-    fallback: true,
-    note: note || 'Bayar online dari Tripay'
-  };
-}
-
 function isQrisPaymentCode(code) {
   return String(code || '').trim().toUpperCase().startsWith('QRIS');
 }
 
-function getPaymentChannelRank(channel = {}) {
+function getPaymentChannelRank(channel = {}, settings = {}) {
   const code = String(channel.code || '').toUpperCase();
   const source = String(channel.source || '').toLowerCase();
-  const group = String(channel.group || '').trim();
+  const group = String(channel.group || '').trim().toLowerCase();
+  const selectedGateway = gatewayPolicy.selected(settings);
+  const isSelectedGateway = source === selectedGateway || (
+    selectedGateway === 'static' && code === 'STATICQRIS'
+  );
 
-  if (source === 'tripay' && isQrisPaymentCode(code)) return 1;
-  if (isQrisPaymentCode(code)) return 2;
-  if (group === 'E-Wallet') return 10;
-  if (group === 'Virtual Account') return 20;
-  if (group === 'Convenience Store') return 30;
-  if (code === 'STATICQRIS') return 90;
-  return 80;
+  if (isSelectedGateway) {
+    if (code === 'DOKU_CHECKOUT') return 1;
+    if (isQrisPaymentCode(code)) return 2;
+    if (group === 'e-wallet') return 3;
+    if (group === 'virtual account') return 4;
+    if (group === 'convenience store') return 5;
+    return 6;
+  }
+  if (code === 'STATICQRIS' && source === 'internal') return 20;
+  if (isQrisPaymentCode(code) && source === 'tripay') return 30;
+  if (group === 'e-wallet') return 40;
+  if (group === 'virtual account') return 50;
+  if (group === 'convenience store') return 60;
+  if (code === 'MANUAL_TRANSFER') return 90;
+  return 70;
 }
 
-function sortCustomerPaymentChannels(channels = []) {
+function sortCustomerPaymentChannels(channels = [], settings = {}) {
   return [...channels].sort((a, b) => {
-    const ra = getPaymentChannelRank(a);
-    const rb = getPaymentChannelRank(b);
+    const ra = getPaymentChannelRank(a, settings);
+    const rb = getPaymentChannelRank(b, settings);
     if (ra !== rb) return ra - rb;
     return normalizePaymentMethodLabel(a).localeCompare(normalizePaymentMethodLabel(b), 'id');
   });
 }
 
 function choosePreferredCustomerPaymentMethod(channels = [], settings = {}) {
-  const activeChannels = (Array.isArray(channels) ? channels : []).filter((channel) => channel && channel.active);
-  const tripayQris = activeChannels.find((channel) => (
-    String(channel.source || '').toLowerCase() === 'tripay' &&
-    isQrisPaymentCode(channel.code)
-  ));
-  if (tripayQris) return String(tripayQris.code || 'QRIS').toUpperCase();
-  if (isTripayEnabled(settings) && hasTripayCredentials(settings)) return resolveTripayFallbackQrisCode(settings);
-  return String(activeChannels[0]?.code || (hasStaticQrisEnabled(settings) ? 'STATICQRIS' : 'QRIS')).toUpperCase();
+  const activeChannels = sortCustomerPaymentChannels(
+    (Array.isArray(channels) ? channels : []).filter((channel) => channel && channel.active),
+    settings
+  );
+  return String(activeChannels[0]?.code || '').toUpperCase();
 }
 
 function canFallbackToStaticQris(gateway, method, settings = {}) {
-  return (
-    String(gateway || '').toLowerCase() === 'tripay' &&
-    isQrisPaymentCode(method) &&
-    hasStaticQrisEnabled(settings)
-  );
+  return false;
 }
 
 function resolvePaymentExpiresAt(gateway, result) {
@@ -623,17 +697,29 @@ function canReuseInvoicePaymentLink(invoice = {}, gateway = '', method = '') {
   return storedGateway === requestedGateway && storedMethod === requestedMethod;
 }
 
-function hasStaticQrisEnabled(settings) {
-  return resolveStaticQrisEnabled(settings);
+function isInternalQrisReady(settings = {}) {
+  return isStaticQrisPaymentReady(settings);
+}
+
+function getOrReserveStaticPayment(input) {
+  assertStaticQrisOpen();
+  if (isInternalQrisReady(getSettingsWithCache())) return paymentAttemptSvc.reserveStaticQrisAttempt(input);
+  const ids = paymentAttemptSvc.normalizeInvoiceIds(input.invoiceIds);
+  const existing = db.prepare(`SELECT id FROM payment_attempts WHERE customer_id=? AND invoice_ids=? AND gateway='static'
+    AND status IN ('pending','unknown','verifying') AND datetime(expires_at)>datetime('now') ORDER BY id DESC LIMIT 1`)
+    .get(Number(input.customerId), JSON.stringify(ids));
+  if (!existing) throw new Error('QRIS internal tidak menerima transaksi baru. Silakan pilih gateway aktif.');
+  return paymentAttemptSvc.getAttemptById(existing.id);
 }
 
 function normalizePaymentMethodLabel(channel = {}) {
   const code = String(channel.code || '').toUpperCase();
   const rawName = String(channel.name || '').trim();
   const map = {
-    STATICQRIS: 'Bayar Online Cadangan',
-    QRIS: 'Bayar Online Tripay',
-    QRIS2: 'Bayar Online Tripay',
+    MANUAL_TRANSFER: 'Transfer Bank Manual',
+    STATICQRIS: 'QRIS Dinamis SICKAS',
+    QRIS: 'QRIS Tripay',
+    QRIS2: 'QRIS Tripay',
     BCAVA: 'BCA Virtual Account',
     BNIVA: 'BNI Virtual Account',
     BRIVA: 'BRI Virtual Account',
@@ -647,7 +733,13 @@ function normalizePaymentMethodLabel(channel = {}) {
 
 function getCustomerPaymentChannelsCacheKey(settings = {}) {
   return JSON.stringify({
-    staticQris: hasStaticQrisEnabled(settings),
+    gateway: gatewayPolicy.selected(settings),
+    dokuReady: dokuAdapter.ready(settings),
+    dokuEnvironment: settings.doku_environment,
+    staticQris: isInternalQrisReady(settings),
+    staticQrisOpen: getStaticQrisHours().open,
+    manualBank: String(settings.manual_payment_bank || '').trim(),
+    manualAccount: String(settings.manual_payment_account_number || '').trim(),
     tripayEnabled: isTripayEnabled(settings),
     tripayReady: hasTripayCredentials(settings),
     tripayMode: String(settings.tripay_mode || '').trim().toLowerCase()
@@ -756,7 +848,15 @@ async function getCustomerPaymentChannels(settings = {}) {
   if (cached) return cached;
 
   const channels = [];
+  const selectedGateway = gatewayPolicy.selected(settings);
   const tripayReady = isTripayEnabled(settings) && hasTripayCredentials(settings);
+
+  if (selectedGateway === 'doku' && dokuAdapter.ready(settings)) {
+    channels.push({ code: 'DOKU_CHECKOUT', name: 'Bayar Online - QRIS, VA, E-Wallet', group: 'Pembayaran Online', active: true, source: 'doku', note: 'Melalui halaman resmi DOKU' });
+  }
+  if (['midtrans', 'xendit', 'duitku'].includes(selectedGateway) && isEnabledFlag(settings[`${selectedGateway}_enabled`])) {
+    channels.push({ code: selectedGateway.toUpperCase(), name: 'Bayar Online', group: 'Pembayaran Online', active: true, source: selectedGateway, note: `Melalui ${selectedGateway}` });
+  }
 
   if (tripayReady) {
     let tripayActiveChannels = [];
@@ -769,41 +869,49 @@ async function getCustomerPaymentChannels(settings = {}) {
           name: normalizePaymentMethodLabel(channel),
           source: 'tripay'
         }));
-      tripayActiveChannels.forEach((channel) => channels.push(channel));
+      tripayActiveChannels
+        .filter((channel) => selectedGateway === 'tripay' || isQrisPaymentCode(channel.code))
+        .forEach((channel) => channels.push(channel));
     } catch (error) {
       logger.warn(`[Payment] Gagal menyiapkan channel Tripay: ${error.message}`);
     }
 
-    const hasTripayQris = tripayActiveChannels.some((channel) => isQrisPaymentCode(channel.code));
-    if (!tripayActiveChannels.length || !hasTripayQris) {
-      channels.push(buildTripayQrisFallbackChannel(settings,
-        tripayActiveChannels.length
-          ? 'Bayar Online Tripay dijadikan default pembayaran'
-          : 'Daftar channel Tripay belum terbaca, Bayar Online tetap disiapkan'
-      ));
-    }
   }
 
-  if (hasStaticQrisEnabled(settings)) {
+  if (isInternalQrisReady(settings)) {
     channels.push({
       code: 'STATICQRIS',
-      name: 'Bayar Online Cadangan',
-      group: 'QRIS',
+      closed: !getStaticQrisHours().open,
+      name: 'QRIS Dinamis SICKAS',
+      group: 'QRIS Dinamis',
       active: true,
       source: 'internal',
-      note: 'Cadangan bayar online internal dengan nominal otomatis'
+      note: 'Pilihan kedua setelah payment gateway; nominal dan status dipantau otomatis oleh SICKAS'
+    });
+  }
+
+  if (String(settings.manual_payment_bank || '').trim() && String(settings.manual_payment_account_number || '').trim()) {
+    channels.push({
+      code: 'MANUAL_TRANSFER',
+      name: 'Transfer Bank Manual',
+      group: 'Transfer Bank',
+      active: true,
+      source: 'internal-manual',
+      note: 'Nominal unik dengan verifikasi otomatis atau admin'
     });
   }
 
   const seen = new Set();
   const priority = {
-    STATICQRIS: 1,
-    QRIS: 2,
-    DANA: 3,
-    OVO: 4,
-    SHOPEEPAY: 5,
-    GOPAY: 6,
-    LINKAJA: 7
+    QRIS: 10,
+    QRIS2: 11,
+    DANA: 20,
+    OVO: 21,
+    SHOPEEPAY: 22,
+    GOPAY: 23,
+    LINKAJA: 24,
+    STATICQRIS: 80,
+    MANUAL_TRANSFER: 99
   };
 
   const normalizedChannels = channels
@@ -814,8 +922,8 @@ async function getCustomerPaymentChannels(settings = {}) {
       return true;
     })
     .sort((a, b) => {
-      const ra = getPaymentChannelRank(a);
-      const rb = getPaymentChannelRank(b);
+      const ra = getPaymentChannelRank(a, settings);
+      const rb = getPaymentChannelRank(b, settings);
       if (ra !== rb) return ra - rb;
       const codeA = String(a.code || '').toUpperCase();
       const codeB = String(b.code || '').toUpperCase();
@@ -830,22 +938,30 @@ async function getCustomerPaymentChannels(settings = {}) {
 
 async function resolveCustomerPaymentGateway(settings, method) {
   const chosen = String(method || '').trim().toUpperCase();
+  const channels = await getCustomerPaymentChannels(settings);
+  const channel = channels.find((item) => item.active && String(item.code).toUpperCase() === chosen);
+  if (!channel) throw new Error('Metode pembayaran tidak tersedia.');
+  if (chosen === 'MANUAL_TRANSFER') return 'manual';
   if (chosen === 'STATICQRIS') return 'static';
-  if (isTripayEnabled(settings) && hasTripayCredentials(settings)) {
-    if (isQrisPaymentCode(chosen)) return 'tripay';
-    try {
-      const channels = await paymentSvc.getTripayChannels();
-      const allowed = new Set((Array.isArray(channels) ? channels : []).filter((c) => c && c.active).map((c) => String(c.code || '').toUpperCase()));
-      if (allowed.has(chosen)) return 'tripay';
-    } catch {
-      // ignore and fallback
-    }
-  }
-  return String(settings.default_gateway || 'tripay').toLowerCase();
+  return String(channel.source || gatewayPolicy.selected(settings)).trim().toLowerCase();
 }
 
-function ensureStaticQrisInvoice(invoiceId) {
-  return billingSvc.assignUniqueQrisForInvoice(invoiceId);
+function resolveDynamicQrisExpiryMinutes(settings = {}) {
+  return Math.max(5, Math.min(1440, Number.parseInt(settings.qris_dynamic_expiry_minutes, 10) || 30));
+}
+
+function buildRequiredDynamicQrisPayload(settings, exactAmount) {
+  const payload = buildDynamicQrisPayload(String(settings.qris_static_payload || '').trim(), exactAmount);
+  if (!payload) {
+    throw new Error('QRIS dinamis belum siap. Admin perlu menyimpan payload QRIS merchant, bukan hanya gambar QR.');
+  }
+  return payload;
+}
+
+function sameInvoiceIdList(left, right) {
+  const a = normalizeInvoiceIdList(left).sort((x, y) => x - y);
+  const b = normalizeInvoiceIdList(right).sort((x, y) => x - y);
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 const pppoeTrafficSamples = new Map();
@@ -909,7 +1025,7 @@ function mergeCustomerDashboardData(baseCustomer, pppoeSnapshot) {
     pppoeSessionId: pickFirstUsable(base.pppoeSessionId, pppoeSnapshot.sessionId, '-'),
     pppoeDisabled: Boolean(pppoeSnapshot.disabled),
     pppoeOnline: Boolean(pppoeSnapshot.online),
-    pppoeStatusText: pickFirstUsable(base.pppoeStatusText, pppoeSnapshot.statusText, '-')
+    pppoeStatusText: pickFirstUsable(pppoeSnapshot.statusText, base.pppoeStatusText, '-')
   };
 }
 
@@ -1020,6 +1136,8 @@ function enrichPortalNotification(item, fallback = {}) {
   return {
     id: sourceId ? `inbox-${sourceId}` : String(fallback.id || `${kind}-${createdMs || Date.now()}`),
     sourceId,
+    priority:Math.max(0,Math.min(2,Number(item?.priority||payload.priority||0))),
+    expiresAt:item?.expires_at||payload.expiresAt||null,
     kind,
     payload,
     senderName: String(payload.sender_name || payload.senderName || payload.sender || fallback.senderName || sender.name || 'Sistem').trim() || sender.name,
@@ -1050,32 +1168,19 @@ function buildCustomerNotifications({ invoices = [], tickets = [], appNotif = nu
     });
   }
 
-  const hasIsolationInbox = inboxItems.some((item) => ['suspension', 'reactivation'].includes(String(item?.kind || '').trim()));
-  if (profile && String(profile.status || '').toLowerCase() === 'suspended' && !hasIsolationInbox) {
-    notifications.push({
-      ...enrichPortalNotification(null, {
-        id: 'status-suspension',
-        kind: 'suspension',
-        tab: 'billing',
-        title: 'Layanan dinonaktifkan sementara',
-        body: 'Masih ada tagihan yang belum lunas. Silakan cek tagihan atau hubungi admin.',
-        time: Date.now()
-      }),
-      unread: true
-    });
-  }
-
   inboxItems
     .filter((item) => String(item?.kind || '').trim() !== 'wifi-offline')
     .forEach((item) => {
       const enriched = enrichPortalNotification(item);
       notifications.push({
         ...enriched,
-        unread: Number(enriched.time || 0) > seenMs
+        unread: typeof item?.unread === 'boolean'
+          ? item.unread
+          : (item?.read_at ? false : Number(enriched.time || 0) > seenMs)
       });
     });
 
-  notifications.sort((a, b) => Number(b.time || 0) - Number(a.time || 0));
+  notifications.sort((a, b) => Number(b.priority||0)-Number(a.priority||0) || Number(b.time || 0) - Number(a.time || 0));
 
   return {
     items: notifications,
@@ -1087,15 +1192,16 @@ function getCustomerNotificationPayload(profile, { appNotif = null } = {}) {
   if (!profile?.id) return { items: [], unreadCount: 0 };
   const invoices = billingSvc.getInvoicesByAny(resolveCustomerSessionLoginId(profile) || String(profile.id));
   const tickets = ticketSvc.getTicketsByCustomerId(profile.id);
-  const inboxItems = customerSvc.getPortalNotifications(profile.id, 24);
-  return buildCustomerNotifications({
+  const inbox = customerMessageSvc.listCustomerMessages(profile.id, { limit: 20 });
+  const result = buildCustomerNotifications({
     invoices: invoices || [],
     tickets: tickets || [],
     appNotif,
     seenAt: profile.portal_notifications_seen_at || null,
     profile,
-    inboxItems
+    inboxItems: inbox.items
   });
+  return { ...result, counts: inbox.counts, hasMore: inbox.hasMore, nextCursor: inbox.nextCursor };
 }
 
 function getPortalAccountStateLabel(status) {
@@ -1117,24 +1223,19 @@ async function invokeRouterOsMenuCommand(menu, command, args) {
   return null;
 }
 
-const {
-  findDeviceByTag,
-  findDeviceByPppoe,
-  getCustomerDeviceData,
-  waitForCustomerDeviceData,
-  fallbackCustomer,
-  updateSSID,
-  updatePassword,
-  requestReboot,
-  updateCustomerTag
-} = customerDevice;
+const { fallbackCustomer } = customerDevice;
 const {
   resolveCandidateRouterIds,
   resolvePppoeTrafficLive
 } = customerDetailSvc;
 
+function portalDeviceOwnerKey(profile) {
+  return JSON.stringify([Number(profile?.id || 0), profile?.pppoe_username || '', profile?.device_serial_number || '', profile?.genieacs_tag || '']);
+}
 function getPortalDeviceCache(req) {
+  const profile = getSessionCustomer(req);
   const cached = req?.session?.portalDeviceCache;
+  if (!profile?.id || req?.session?.portalDeviceOwnerKey !== portalDeviceOwnerKey(profile)) return null;
   return cached && typeof cached === 'object' ? cached : null;
 }
 
@@ -1150,6 +1251,7 @@ function setPortalDeviceCache(req, deviceData) {
   if (!req?.session) return;
   req.session.portalDeviceCache = deviceData && typeof deviceData === 'object' ? deviceData : null;
   req.session.portalDeviceCachedAt = Date.now();
+  req.session.portalDeviceOwnerKey = portalDeviceOwnerKey(getSessionCustomer(req));
 }
 
 function setPortalPppoeSnapshotCache(req, snapshot) {
@@ -1158,54 +1260,182 @@ function setPortalPppoeSnapshotCache(req, snapshot) {
   req.session.portalPppoeSnapshotCachedAt = Date.now();
 }
 
+function getPortalPppoeMonitoringSnapshot(profile) {
+  const username = String(profile?.pppoe_username || '').trim();
+  if (!username) return null;
+
+  const preferredRouterId = Number(profile?.router_id || 0) > 0 ? Number(profile.router_id) : null;
+  try {
+    const row = db.prepare(`
+      SELECT username, is_online, profile_name, remote_address, session_uptime,
+             last_online_at, offline_since, updated_at, router_id
+      FROM pppoe_monitoring_state
+      WHERE lower(username) = lower(?)
+      ORDER BY
+        CASE WHEN ? > 0 AND router_id = ? THEN 0 ELSE 1 END,
+        datetime(updated_at) DESC,
+        is_online DESC
+      LIMIT 1
+    `).get(username, preferredRouterId || 0, preferredRouterId || -1);
+    if (!row) return null;
+
+    const updatedAtMs = new Date(row.updated_at || row.last_online_at || 0).getTime();
+    if (!Number.isFinite(updatedAtMs) || (Date.now() - updatedAtMs) > DASHBOARD_PPPOE_MONITORING_MAX_AGE_MS) {
+      return null;
+    }
+
+    const online = Number(row.is_online || 0) === 1;
+    return {
+      username: row.username || username,
+      online,
+      statusText: online ? 'Online' : 'Offline',
+      profile: row.profile_name || '',
+      remoteAddress: row.remote_address || '',
+      pppoeIp: row.remote_address || '',
+      uptime: row.session_uptime || '',
+      routerId: Number(row.router_id || 0) || preferredRouterId,
+      monitoredAt: row.updated_at || row.last_online_at || ''
+    };
+  } catch (error) {
+    logger.warn(`[Portal] Status monitoring PPPoE ${username} gagal dibaca: ${error.message}`);
+    return null;
+  }
+}
+
 function patchPortalDeviceCache(req, partialData = {}) {
   if (!req?.session) return;
   const current = getPortalDeviceCache(req) || {};
   setPortalDeviceCache(req, { ...current, ...partialData });
 }
 
-async function primePortalDeviceCache(req, loginId) {
-  if (!req?.session || !loginId) return null;
+function sanitizePortalConnectedDevices(customerId, deviceData) {
+  return listConnectedDevices(filterCustomerDevices(deviceData?.connectedUsers, getSettingsWithCache().acs_customer_excluded_subnets));
+}
+
+function getPortalAcsState(deviceData) {
+  if (!deviceData || typeof deviceData !== 'object') {
+    return { status: 'unknown', label: 'Belum Terbaca', lastInformAt: null };
+  }
+  const lastInformAt = String(deviceData.lastInformAt || '').trim() || null;
+  const lastInformMs = lastInformAt ? new Date(lastInformAt).getTime() : 0;
+  if (Number.isFinite(lastInformMs) && lastInformMs > 0) {
+    const fresh = (Date.now() - lastInformMs) <= 15 * 60 * 1000;
+    return {
+      status: fresh ? 'connected' : 'stale',
+      label: fresh ? 'Terhubung' : 'Terlambat Sinkron',
+      lastInformAt
+    };
+  }
+  const rawStatus = String(deviceData.status || '').trim().toLowerCase();
+  if (rawStatus === 'online') return { status: 'connected', label: 'Terhubung', lastInformAt: null };
+  if (rawStatus === 'offline') return { status: 'stale', label: 'Terlambat Sinkron', lastInformAt: null };
+  return { status: 'unknown', label: 'Belum Terbaca', lastInformAt: null };
+}
+
+function getPortalPasswordState(profile) {
+  const status = String(profile?.wifi_password_sync_status || '').trim().toLowerCase();
+  const normalized = status === 'synced' ? 'synced' : ['pending', 'failed'].includes(status) ? status : 'none';
+  return {
+    status: normalized,
+    label: normalized === 'synced'
+      ? 'Tersinkron'
+      : normalized === 'pending'
+        ? 'Menunggu Perangkat'
+        : normalized === 'failed'
+          ? 'Gagal'
+          : 'Belum Ada Perubahan',
+    message: String(profile?.wifi_password_sync_message || '').trim(),
+    requestedAt: profile?.wifi_password_requested_at || null,
+    syncedAt: profile?.wifi_password_synced_at || null
+  };
+}
+
+function buildPortalRouterDeviceState(req, profile, deviceData = null) {
+  const data = deviceData || getPortalDeviceCache(req) || {};
+  const devices = sanitizePortalConnectedDevices(profile?.id, data);
+  return {
+    account: {
+      status: normalizePortalAccountStatus(profile?.status),
+      label: getPortalAccountStateLabel(profile?.status),
+      actionsLocked: isPortalServiceActionRestricted(profile)
+    },
+    acs: getPortalAcsState(data),
+    device: {
+      routerName: String(profile?.router_name || data.model || data.productClass || '-').trim().slice(0, 100) || '-',
+      ssid: String(data.ssid || '-').trim().slice(0, 64) || '-',
+      rxPower: String(data.rxPower || '-').trim().slice(0, 40) || '-',
+      onlineCount: devices.filter((item) => item.status === 'online').length,
+      totalCount: devices.length,
+      cachedAt: Number(req?.session?.portalDeviceCachedAt || 0) || null
+    },
+    password: getPortalPasswordState(profile),
+    devices
+  };
+}
+
+function getCustomerRouterRebootCooldown(customerId) {
+  const id = Number(customerId || 0);
+  const lastRebootAt = Number(customerRouterRebootStore.get(id) || 0);
+  const remainingMs = Math.max(0, CUSTOMER_ROUTER_REBOOT_COOLDOWN_MS - (Date.now() - lastRebootAt));
+  if (!remainingMs && lastRebootAt) customerRouterRebootStore.delete(id);
+  return {
+    active: remainingMs > 0,
+    retryAfter: Math.ceil(remainingMs / 1000),
+    availableAt: remainingMs > 0 ? new Date(Date.now() + remainingMs).toISOString() : null
+  };
+}
+
+function getPortalCustomerActor(req, profile) {
+  return {
+    type: 'customer',
+    id: Number(profile?.id || 0) || null,
+    name: String(profile?.name || 'Pelanggan').trim() || 'Pelanggan',
+    ip: req.ip || null,
+    userAgent: req.get('user-agent') || null
+  };
+}
+
+function respondPortalRouterAction(req, res, payload, options = {}) {
+  const fallbackStatus = payload?.ok ? 200 : 400;
+  const statusCode = Number(options.statusCode || fallbackStatus) || fallbackStatus;
+  if (isAjaxRequest(req)) return res.status(statusCode).json(payload);
+  if (req.session) {
+    req.session._msg = {
+      type: payload?.ok ? 'success' : (statusCode >= 500 ? 'danger' : 'warning'),
+      text: payload?.message || (payload?.ok ? 'Aksi berhasil.' : 'Aksi gagal.'),
+      ...(options.target ? { target: options.target } : {})
+    };
+  }
+  return res.redirect('/customer/dashboard#settings');
+}
+
+async function primePortalDeviceCache(req, _loginId, options = {}) {
+  if (!req?.session) return null;
   try {
-    const genieResult = await waitForCustomerDeviceData(loginId, {
-      maxWaitMs: LOGIN_GENIE_PREFETCH_MAX_WAIT_MS,
-      intervalMs: LOGIN_GENIE_PREFETCH_INTERVAL_MS,
-      timeoutMs: LOGIN_GENIE_PREFETCH_REQUEST_TIMEOUT_MS,
-      requestRefresh: true
-    });
-    const deviceData = genieResult?.data || null;
-    if (deviceData) setPortalDeviceCache(req, deviceData);
-    req.session.genieSyncPending = false;
-    req.session.genieSyncLastAttemptAt = Date.now();
+    const profile = getSessionCustomer(req);
+    const result = profile?.id ? await withTimeout(portalAcs.read(profile), Number(options.maxWaitMs) || LOGIN_GENIE_PREFETCH_MAX_WAIT_MS, 'portal owned modem read', null) : null;
+    const deviceData = result?.ok ? customerDevice.mapDeviceData(result.device, profile.pppoe_username || '') : null;
+    // Never retain a previous/ambiguous modem after ownership cannot be verified.
+    setPortalDeviceCache(req, deviceData);
     return deviceData;
   } catch {
+    setPortalDeviceCache(req, null);
+    return null;
+  } finally {
     req.session.genieSyncPending = false;
     req.session.genieSyncLastAttemptAt = Date.now();
-    return null;
   }
 }
 
-async function syncPendingPortalWifiPassword(req, profile, loginId) {
-  const customer = profile?.id ? (customerSvc.getCustomerById(profile.id) || profile) : profile;
-  const lastPassword = String(customer?.wifi_password_last || '').trim();
-  const syncStatus = String(customer?.wifi_password_sync_status || '').trim().toLowerCase();
-  if (!customer?.id || !lastPassword || !['pending', 'failed'].includes(syncStatus)) {
-    return { attempted: false, ok: false };
+async function syncPendingPortalWifiPassword(req, profile) {
+  // Read back existing work only; refreshing a page never sends another password.
+  const result = await portalAcs.inspect(profile, 'password');
+  if (!result) return { attempted: false, ok: false };
+  const customer = customerSvc.getCustomerById(profile.id) || profile;
+  if (result.confirmed && !result.networkId && customer.wifi_password_sync_status !== 'synced') {
+    customerSvc.updateCustomerWifiPasswordState(customer.id, { status: 'synced', message: result.message });
   }
-
-  const target = resolveCustomerSessionLoginId(customer) || loginId;
-  const ok = await updatePassword(target, lastPassword);
-  customerSvc.updateCustomerWifiPasswordState(customer.id, {
-    password: lastPassword,
-    status: ok ? 'synced' : 'pending',
-    message: ok
-      ? 'Password berhasil disinkronkan ke perangkat.'
-      : 'Perangkat belum merespons ACS. Silakan coba perbarui lagi saat perangkat online.'
-  });
-  if (ok) {
-    patchPortalDeviceCache(req, { wifiPasswordSyncedAt: new Date().toISOString() });
-  }
-  return { attempted: true, ok };
+  return { ...result, attempted: true };
 }
 
 registerPublicPortalRoutes(router, {
@@ -1214,32 +1444,39 @@ registerPublicPortalRoutes(router, {
   billingSvc,
   getCustomerPaymentChannels,
   signPublicToken,
-  verifyPublicToken
+  verifyPublicToken,
+  paymentAttemptSvc
+});
+
+router.all('/voucher/voucher.php', (req, res) => res.redirect(303, '/customer/voucher'));
+router.get('/voucher/cek-pembayaran.php', (req, res) => {
+  const phone = normalizeBuyerPhone(req.query.phone);
+  const suffix = phone ? `?phone=${encodeURIComponent(phone)}` : '';
+  res.redirect(302, `/customer/voucher${suffix}#riwayat`);
 });
 
 router.get('/voucher', async (req, res) => {
   const settings = getSettingsWithCache();
   const error = String(req.query.err || '').trim() || null;
   const info = String(req.query.info || '').trim() || null;
+  const profiles = publicVoucherSvc.listPackages();
+  const previewTokens = {};
+  const previewCodes = profiles.reduce((result, profile) => {
+    const code = voucherCodeSvc.generateCode(10, 'numbers');
+    result[profile.name] = code;
+    previewTokens[profile.name] = signPublicToken({
+      scope: 'voucher_preview',
+      code,
+      profileName: profile.name,
+      exp: Date.now() + 60 * 60 * 1000
+    }, settings.session_secret || '');
+    return result;
+  }, {});
+  const phoneLookup = normalizeBuyerPhone(req.query.phone);
 
-  let profiles = [];
-  try {
-    const raw = await mikrotikService.getHotspotUserProfiles(null);
-    profiles = (Array.isArray(raw) ? raw : [])
-      .map(p => {
-        const meta = parseMikhmonOnLogin(p.onLogin || p['on-login']);
-        if (!meta || !meta.validity) return null;
-        const price = Number(meta.price || 0) || 0;
-        if (price <= 0) return null;
-        return { name: p.name, validity: meta.validity, price };
-      })
-      .filter(Boolean)
-      .sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
-  } catch {
-    profiles = [];
-  }
-
-  let paymentChannels = await getCustomerPaymentChannels(settings);
+  const selectedGateway = gatewayPolicy.selected(settings);
+  const paymentChannels = (await getCustomerPaymentChannels(settings))
+    .filter((channel) => publicVoucherSvc.isPaymentChannelAvailable(channel, selectedGateway));
 
   let order = null;
   const orderId = Number(req.query.order || 0);
@@ -1248,83 +1485,163 @@ router.get('/voucher', async (req, res) => {
     const payload = verifyPublicToken(req.query.t, secret);
     if (payload && Number(payload.voucherOrderId) === orderId) {
       order = db.prepare('SELECT * FROM public_voucher_orders WHERE id = ?').get(orderId) || null;
+      if (order) rememberPublicVoucherOrder(req, orderId, req.query.t);
     }
   }
+
+  if (order && order.status === 'pending' && order.payment_expires_at) {
+    const exp = new Date(order.payment_expires_at).getTime();
+    if (exp > 0 && Date.now() > exp) {
+      db.prepare("UPDATE public_voucher_orders SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(order.id);
+      order.status = 'expired';
+      order.updated_at = new Date().toISOString();
+    }
+  }
+
+  const sessionHistoryOrders = (Array.isArray(req.session?.publicVoucherHistory) ? req.session.publicVoucherHistory : [])
+    .map((entry) => {
+      const payload = verifyPublicToken(entry?.token, settings.session_secret || '');
+      const id = Number(entry?.id || 0);
+      if (!payload || Number(payload.voucherOrderId) !== id) return null;
+      const row = db.prepare('SELECT * FROM public_voucher_orders WHERE id = ?').get(id);
+      return row ? { ...row, status_token: entry.token } : null;
+    })
+    .filter(Boolean);
+  const phoneHistoryOrders = phoneLookup
+    ? db.prepare(`
+        SELECT * FROM public_voucher_orders
+        WHERE buyer_phone = ?
+        ORDER BY id DESC
+        LIMIT 30
+      `).all(phoneLookup).map((row) => ({
+        ...row,
+        status_token: signPublicToken({
+          voucherOrderId: Number(row.id),
+          exp: Date.now() + 24 * 60 * 60 * 1000
+        }, settings.session_secret || '')
+      }))
+    : [];
+  const historyOrders = Array.from(new Map(
+    [...phoneHistoryOrders, ...sessionHistoryOrders].map((row) => [Number(row.id), row])
+  ).values());
 
   res.render('public_voucher', {
     settings,
     profiles,
+    previewCodes,
+    previewTokens,
     paymentChannels,
     order,
+    orderStatusToken: order ? String(req.query.t || '') : '',
+    orderLoginUrl: order && String(order.status) === 'fulfilled'
+      ? publicVoucherSvc.buildHotspotLoginUrl(settings, order.voucher_code, order.voucher_password || order.voucher_code)
+      : '',
+    historyOrders,
+    voucherQrisDataUrl: '',
+    phoneLookup,
     error,
     info
   });
 });
 
-router.post('/public/voucher/create-payment', async (req, res) => {
+router.get('/public/voucher/status', (req, res) => {
+  const settings = getSettingsWithCache();
+  const orderId = Number(req.query.order || 0);
+  const payload = verifyPublicToken(req.query.t, settings.session_secret || '');
+  if (!orderId || !payload || Number(payload.voucherOrderId) !== orderId) {
+    return res.status(403).json({ success: false, message: 'Tautan status voucher tidak valid atau sudah kedaluwarsa.' });
+  }
+
+  let order = db.prepare('SELECT * FROM public_voucher_orders WHERE id = ?').get(orderId) || null;
+  if (!order) return res.status(404).json({ success: false, message: 'Pesanan voucher tidak ditemukan.' });
+
+  if (String(order.status) === 'pending' && order.payment_expires_at) {
+    const expiresAt = new Date(order.payment_expires_at).getTime();
+    if (expiresAt > 0 && Date.now() > expiresAt) {
+      db.prepare("UPDATE public_voucher_orders SET status='expired', updated_at=CURRENT_TIMESTAMP WHERE id=?").run(orderId);
+      order = { ...order, status: 'expired', updated_at: new Date().toISOString() };
+    }
+  }
+
+  res.set('Cache-Control', 'no-store');
+  return res.json(publicVoucherSvc.buildVoucherStatusPayload(order, settings));
+});
+
+router.post('/public/voucher/create-payment', publicVoucherPurchaseLimiter, async (req, res) => {
   const settings = getSettingsWithCache();
 
+  const buyerName = normalizeBuyerName(req.body.buyer_name);
   const buyerPhone = normalizeBuyerPhone(req.body.buyer_phone);
   const profileName = String(req.body.profile_name || '').trim();
   const tosChecked = req.body.tos === 'on' || req.body.tos === '1' || req.body.tos === true || req.body.tos === 'true';
 
+  if (buyerName.length < 2) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Nama pembeli wajib diisi minimal 2 karakter'));
   if (!buyerPhone) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Nomor WhatsApp tidak valid'));
   if (!profileName) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Pilih paket voucher terlebih dahulu'));
   if (!tosChecked) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Harap centang persetujuan Syarat & Ketentuan (TOS) untuk melanjutkan.'));
-
-  let selected = null;
-  try {
-    const raw = await mikrotikService.getHotspotUserProfiles(null);
-    const list = Array.isArray(raw) ? raw : [];
-    const found = list.find(p => String(p.name || '') === profileName);
-    if (found) {
-      const meta = parseMikhmonOnLogin(found.onLogin || found['on-login']);
-      if (meta && meta.validity) {
-        const price = Number(meta.price || 0) || 0;
-        if (price > 0) {
-          selected = { name: profileName, validity: meta.validity, price };
-        }
-      }
-    }
-  } catch {
-    selected = null;
+  if (String(req.body.method || '').trim().toUpperCase() === 'STATICQRIS') {
+    return res.redirect('/customer/voucher?err=' + encodeURIComponent('QRIS statis voucher dinonaktifkan. Silakan pilih pembayaran melalui gateway.'));
   }
 
-  if (!selected) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Profile voucher tidak ditemukan'));
+  const selected = publicVoucherSvc.getPackage(profileName);
+
+  if (!selected) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Paket voucher tidak ditemukan'));
   if (!Number.isFinite(selected.price) || selected.price <= 0) return res.redirect('/customer/voucher?err=' + encodeURIComponent('Harga voucher tidak valid'));
 
+  let createdOrderId = null;
+  let createdOrderToken = '';
   try {
     const ins = db.prepare(`
-      INSERT INTO public_voucher_orders (router_id, profile_name, validity, price, buyer_phone, status)
-      VALUES (NULL, ?, ?, ?, ?, 'pending')
-    `).run(selected.name, selected.validity || '', Math.floor(selected.price), buyerPhone);
+      INSERT INTO public_voucher_orders (router_id, profile_name, validity, price, buyer_name, buyer_phone, status)
+      VALUES (NULL, ?, ?, ?, ?, ?, 'pending')
+    `).run(selected.name, selected.validity || '', Math.floor(selected.price), buyerName, buyerPhone);
     const orderId = Number(ins.lastInsertRowid);
+    createdOrderId = orderId;
+    createdOrderToken = signPublicToken({ voucherOrderId: orderId, exp: Date.now() + 24 * 60 * 60 * 1000 }, settings.session_secret || '');
+    const previewPayload = verifyPublicToken(req.body.voucher_token, settings.session_secret || '');
+    const requestedCode = previewPayload?.scope === 'voucher_preview'
+      && String(previewPayload.profileName || '') === selected.name
+      ? String(previewPayload.code || '').trim()
+      : '';
+    let voucherReservation = /^\d{6,12}$/.test(requestedCode)
+      ? voucherCodeSvc.reserveCode(requestedCode, {
+          source: 'public-order-reserved',
+          sourceId: orderId,
+          routerId: null
+        })
+      : null;
+    if (!voucherReservation) {
+      voucherReservation = voucherCodeSvc.createReservedCode({
+        length: 10,
+        charset: 'numbers',
+        source: 'public-order-reserved',
+        sourceId: orderId,
+        routerId: null
+      });
+    }
+    voucherCodeSvc.finalizeReservation(voucherReservation, {
+      source: 'public-order-reserved',
+      sourceId: orderId,
+      routerId: null
+    });
+    db.prepare(`
+      UPDATE public_voucher_orders
+      SET voucher_code=?, voucher_password=?, voucher_comment=?, updated_at=CURRENT_TIMESTAMP
+      WHERE id=?
+    `).run(voucherReservation.code, voucherReservation.code, `pub-reserved-${orderId}`, orderId);
 
     const appUrl = resolveRequestBaseUrl(req);
 
-    const enabled = {
-      tripay: isEnabledFlag(settings.tripay_enabled),
-      midtrans: isEnabledFlag(settings.midtrans_enabled),
-      xendit: isEnabledFlag(settings.xendit_enabled),
-      duitku: isEnabledFlag(settings.duitku_enabled)
-    };
-    let gateway = String(settings.default_gateway || 'tripay').toLowerCase();
-    if (!enabled[gateway]) {
-      gateway =
-        enabled.tripay ? 'tripay' :
-        enabled.midtrans ? 'midtrans' :
-        enabled.xendit ? 'xendit' :
-        enabled.duitku ? 'duitku' :
-        'tripay';
-    }
-
-    const paymentChannels = await getCustomerPaymentChannels(settings);
+    const selectedGateway = gatewayPolicy.selected(settings);
+    const paymentChannels = (await getCustomerPaymentChannels(settings))
+      .filter((channel) => publicVoucherSvc.isPaymentChannelAvailable(channel, selectedGateway));
+    if (!paymentChannels.length) throw new Error('Gateway aktif dan QRIS dinamis belum tersedia.');
     let method = String(req.body.method || choosePreferredCustomerPaymentMethod(paymentChannels, settings)).trim().toUpperCase();
     if (!method) method = choosePreferredCustomerPaymentMethod(paymentChannels, settings);
-    gateway = await resolveCustomerPaymentGateway(settings, method);
-    if (method === 'STATICQRIS' && hasStaticQrisEnabled(settings)) {
-      return res.redirect(`/customer/public/payment/static/${encodeURIComponent(String(inv.id))}?t=${encodeURIComponent(String(req.body.token || ''))}`);
+    if (!paymentChannels.some(channel => String(channel.code || '').toUpperCase() === method)) {
+      throw new Error('Metode pembayaran voucher tidak tersedia.');
     }
+    const gateway = await resolveCustomerPaymentGateway(settings, method);
     if (gateway === 'tripay') {
       try {
         const channels = await paymentSvc.getTripayChannels();
@@ -1341,10 +1658,9 @@ router.post('/public/voucher/create-payment', async (req, res) => {
       item_name: `Voucher Hotspot ${selected.name} (${selected.validity})`,
       sku: `VOUCHER-${orderId}`
     };
-    const buyer = { name: 'Pembeli Voucher', phone: buyerPhone, email: '' };
+    const buyer = { name: buyerName, phone: buyerPhone, email: '' };
 
-    const secret = settings.session_secret || '';
-    const token = signPublicToken({ voucherOrderId: orderId, exp: Date.now() + 24 * 60 * 60 * 1000 }, secret);
+    const token = createdOrderToken;
     const returnPath = `/customer/voucher?order=${encodeURIComponent(String(orderId))}&t=${encodeURIComponent(token)}`;
 
     let result;
@@ -1355,14 +1671,16 @@ router.post('/public/voucher/create-payment', async (req, res) => {
     } else if (gateway === 'duitku') {
       result = await paymentSvc.createDuitkuTransaction(invoiceLike, buyer, method, appUrl, { returnPath, itemName: invoiceLike.item_name });
     } else {
-      try {
-        result = await paymentSvc.createTripayTransaction(invoiceLike, buyer, method, appUrl, { returnPath, itemName: invoiceLike.item_name, sku: invoiceLike.sku });
-      } catch (error) {
-        if (isQrisPaymentCode(method)) {
-          return res.redirect('/customer/voucher?err=' + encodeURIComponent('Tripay sedang gangguan. Silakan coba lagi beberapa saat lagi atau hubungi admin.'));
-        }
-        throw error;
-      }
+      const merchantRef = `VC-${voucherReservation.code}`;
+      // Persist before sending: a late signed callback must still find this order after a timeout.
+      db.prepare('UPDATE public_voucher_orders SET payment_gateway=?,payment_method=?,payment_order_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?')
+        .run('tripay', method, merchantRef, orderId);
+      result = await paymentSvc.createTripayTransaction(invoiceLike, buyer, method, appUrl, {
+        returnPath,
+        itemName: invoiceLike.item_name,
+        sku: invoiceLike.sku,
+        merchantRef
+      });
     }
 
     if (!result.success) throw new Error(result.message || 'Gagal membuat transaksi');
@@ -1370,6 +1688,7 @@ router.post('/public/voucher/create-payment', async (req, res) => {
     db.prepare(`
       UPDATE public_voucher_orders SET
         payment_gateway = ?,
+        payment_method = ?,
         payment_order_id = ?,
         payment_link = ?,
         payment_reference = ?,
@@ -1379,6 +1698,7 @@ router.post('/public/voucher/create-payment', async (req, res) => {
       WHERE id = ?
     `).run(
       gateway,
+      method,
       result.order_id || '',
       result.link || '',
       result.reference || '',
@@ -1387,53 +1707,108 @@ router.post('/public/voucher/create-payment', async (req, res) => {
       orderId
     );
 
+    if (settings.whatsapp_enabled) {
+      try {
+        const ready = await whatsappGateway.ensureReady(15000);
+        if (!ready) throw new Error('WhatsApp belum terhubung');
+        const statusLink = `${String(appUrl || '').replace(/\/$/, '')}${returnPath}`;
+        const message = publicVoucherSvc.buildPaymentLinkMessage({
+          orderId,
+          buyerName,
+          packageInfo: selected,
+          gateway,
+          method,
+          voucherCode: voucherReservation.code,
+          invoiceNumber: result.order_id,
+          paymentLink: result.link,
+          statusLink
+        });
+        await whatsappGateway.sendText(buyerPhone, message);
+        db.prepare(`
+          UPDATE public_voucher_orders
+          SET payment_wa_sent=1, payment_wa_sent_at=CURRENT_TIMESTAMP, payment_wa_error='', updated_at=CURRENT_TIMESTAMP
+          WHERE id=?
+        `).run(orderId);
+      } catch (waError) {
+        db.prepare(`
+          UPDATE public_voucher_orders
+          SET payment_wa_sent=0, payment_wa_error=?, updated_at=CURRENT_TIMESTAMP
+          WHERE id=?
+        `).run(String(waError?.message || waError || ''), orderId);
+        logger.warn(`[PublicVoucher] Link pembayaran order #${orderId} gagal dikirim ke WhatsApp: ${waError?.message || waError}`);
+      }
+    }
+
+    rememberPublicVoucherOrder(req, orderId, token);
+    if (req.session && typeof req.session.save === 'function') {
+      await new Promise((resolve) => req.session.save((sessionError) => {
+        if (sessionError) logger.warn(`[PublicVoucher] Gagal menyimpan histori sesi order #${orderId}: ${sessionError.message}`);
+        resolve();
+      }));
+    }
+
     return res.redirect(result.link);
   } catch (e) {
     logger.error('[PublicVoucher] Create payment error: ' + (e?.message || e));
+    if (createdOrderId && createdOrderToken) {
+      rememberPublicVoucherOrder(req, createdOrderId, createdOrderToken);
+      return res.redirect(`/customer/voucher?order=${createdOrderId}&t=${encodeURIComponent(createdOrderToken)}&err=${encodeURIComponent('Pembayaran belum berhasil dibuat. Jika saldo sudah terpotong, jangan membayar lagi; hubungi admin dengan nomor pesanan dan referensi pembayaran.') }#statusOrder`);
+    }
     return res.redirect('/customer/voucher?err=' + encodeURIComponent('Gagal membuat pembayaran. Silakan coba lagi.'));
   }
 });
 
-// â”€â”€â”€ REGISTRATION / PENDAFTARAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── REGISTRATION / PENDAFTARAN ─────────────────────────────────────────────
+const registrationTerms = require('../config/customerRegistrationTerms.json');
+router.get('/register/form.pdf', (req, res, next) => {
+  const institution = req.query.type === 'institution';
+  return require('../services/customerRegistrationPdfService').sendPdf(res, {
+    customer: {customer_code: institution ? 'lembaga-kosong' : 'perorangan-kosong'},
+    settings: getSettingsWithCache(), blank: true, institution
+  }, next);
+});
+
 router.get('/register', (req, res) => {
   const settings = getSettingsWithCache();
-  const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-  res.render('register', { error: null, success: null, settings, packages });
+  const packages = customerSvc.getAllPackages().filter(p => Number(p.is_active) === 1 && Number(p.show_in_portal) === 1);
+  res.render('register', { error: null, success: null, settings, packages, terms: registrationTerms, form: {registration_type: req.query.type === 'institution' ? 'institution' : 'individual'} });
 });
 
 router.post('/register', async (req, res) => {
   const settings = getSettingsWithCache();
-  const packages = customerSvc.getAllPackages().filter(p => p.is_active !== 0);
-  const { name, phone, email, address, package_id, lat, lng } = req.body;
+  const packages = customerSvc.getAllPackages().filter(p => Number(p.is_active) === 1 && Number(p.show_in_portal) === 1);
+  let name, phone, email, address, package_id, lat, lng, npwp, institution;
 
   try {
-    if (!name || !phone || !address || !package_id) {
-      throw new Error('Semua field wajib diisi.');
-    }
+    ({name,phone,email,address,package_id,lat,lng,npwp,institution} = require('../services/publicRegistrationValidation').validatePublicRegistration(req.body, packages));
 
-    // Buat pelanggan dengan status inactive (menunggu survei/pemasangan)
-    customerSvc.createCustomer({
+    // Store an application only: no customer, account, or invoice before approval.
+    const application = require('../services/publicCustomerRequestService').submit({
       name,
       phone,
       email,
       address,
       package_id,
+      package_name: packages.find(pkg => String(pkg.id) === String(package_id))?.name || '',
       lat: String(lat || '').trim(),
       lng: String(lng || '').trim(),
-      status: 'inactive',
-      notes: 'Pendaftar Baru via Online'
+      registration_type: institution ? 'institution' : 'individual',
+      ...(institution || {}),
+      npwp,
+      notes: (institution ? '[Lembaga] ' + JSON.stringify(institution) + '\n' : '') + 'Pendaftar Baru via Online | Persetujuan ketentuan ' + registrationTerms.version + ' | ' + new Date().toISOString() + ' | ' + registrationTerms.sourceUrl
     });
 
-    // Kirim notifikasi ke Admin
-    if (settings.whatsapp_enabled && settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) {
+    const requestId = application.id;
+    // Notify once: repeat submissions keep the original application.
+    if (!application.duplicate && settings.whatsapp_enabled && settings.whatsapp_admin_numbers && settings.whatsapp_admin_numbers.length > 0) {
       const selectedPkg = packages.find(p => p.id.toString() === package_id.toString());
       const pkgName = selectedPkg ? selectedPkg.name : 'Tidak diketahui';
       
-      const adminMsg = `ðŸ”” *PENDAFTARAN BARU*\n\nAda calon pelanggan baru yang mendaftar via web:\n\nðŸ‘¤ *Nama:* ${name}\nðŸ“ž *WA:* ${phone}\nðŸ“ *Alamat:* ${address}\nðŸ“¦ *Paket:* ${pkgName}\n\nSilakan cek di panel Admin untuk menindaklanjuti.`;
+      const adminMsg = `🔔 *PENGAJUAN PEMASANGAN #${requestId}*\n\nMenunggu persetujuan admin, belum menjadi pelanggan:\n\n👤 *Nama:* ${name}\n📞 *WA:* ${phone}\n📍 *Alamat:* ${address}\n📦 *Paket:* ${pkgName}\n\nSilakan buka menu Persetujuan pelanggan untuk melengkapi dan menyetujui.`;
       const latStr = String(lat || '').trim();
       const lngStr = String(lng || '').trim();
-      const mapLine = (latStr && lngStr) ? `\nðŸ—ºï¸ *Lokasi:* https://maps.google.com/?q=${encodeURIComponent(latStr)},${encodeURIComponent(lngStr)}` : '';
-      const finalAdminMsg = adminMsg + mapLine;
+      const mapLine = (latStr && lngStr) ? `\n🗺️ *Lokasi:* https://maps.google.com/?q=${encodeURIComponent(latStr)},${encodeURIComponent(lngStr)}` : '';
+      const finalAdminMsg = adminMsg + mapLine + (institution ? `\n🏢 *Jenis:* ${institution.kind}\n*PIC:* ${institution.pic_name} (${institution.pic_role})` : '');
       
       const seen = new Set();
       for (const adminPhone of settings.whatsapp_admin_numbers) {
@@ -1448,11 +1823,11 @@ router.post('/register', async (req, res) => {
 
     res.render('register', { 
       error: null, 
-      success: 'Pendaftaran berhasil! Tim kami akan segera menghubungi Anda melalui WhatsApp.', 
-      settings, packages 
+      success: `Pengajuan #${requestId} diterima dan menunggu persetujuan admin. Anda belum terdaftar sebagai pelanggan dan belum memiliki tagihan. Tim kami akan menghubungi Anda melalui WhatsApp.`,
+      settings, packages, terms: registrationTerms 
     });
   } catch (err) {
-    res.render('register', { error: err.message, success: null, settings, packages });
+    res.render('register', { error: err.message, success: null, settings, packages, terms: registrationTerms, form: req.body });
   }
 });
 
@@ -1473,8 +1848,15 @@ router.post('/login', async (req, res) => {
     return renderLoginError('ID pelanggan wajib diisi.');
   }
 
-  const matchedCustomer = customerSvc.findCustomerByAny(phone);
+  const loginMatches = customerSvc.findCustomerLoginMatches(phone);
+  if (loginMatches.length > 1) {
+    logger.warn(`[Login] Ditolak: identitas cocok dengan ${loginMatches.length} akun pelanggan.`);
+    return renderLoginError('Nomor WhatsApp terhubung ke lebih dari satu akun. Gunakan ID pelanggan yang unik atau hubungi admin.');
+  }
+
+  const matchedCustomer = loginMatches[0] || null;
   if (!matchedCustomer) {
+    require('../services/securityWatchdogService').recordLogin(req);
     logger.warn('[Login] Gagal: pelanggan tidak ditemukan di billing DB.');
     return renderLoginError('Data pelanggan tidak ditemukan. Pastikan nomor WhatsApp sudah benar.');
   }
@@ -1485,6 +1867,7 @@ router.post('/login', async (req, res) => {
   }
 
   if (!settings.login_otp_enabled) {
+    require('../services/customerAppInvitationService').recordAccess(matchedCustomer.id, 'portal-login');
     req.session.phone = loginTag;
     req.session.customerId = Number(matchedCustomer.id);
     keepCustomerSessionPersistent(req);
@@ -1507,36 +1890,37 @@ router.post('/login', async (req, res) => {
     return renderLoginError('Login pelanggan sekarang mewajibkan OTP WhatsApp. Aktifkan WhatsApp bot terlebih dahulu.');
   }
 
-  const loginOtp = Math.floor(1000 + Math.random() * 9000).toString();
-  const loginExpiry = Date.now() + 5 * 60 * 1000;
-
-  req.session.pending_login = {
-    customerId: Number(matchedCustomer.id),
-    phone: deliveryPhone,
-    effectiveTag: loginTag,
-    rememberMe: true,
-    otp: loginOtp,
-    expiry: loginExpiry
-  };
-
-  logger.info(`[Login] OTP dibuat untuk customerId=${matchedCustomer.id || '-'}.`);
-
+  const otpGuard = require('../services/customerLoginOtpGuard');
   try {
-    const ready = await whatsappGateway.ensureReady(15000);
-
-    if (!ready) {
-      throw new Error('Sistem WhatsApp sedang tidak aktif. Silakan hubungi Admin.');
-    }
-
-    const msg = `*KODE VERIFIKASI (OTP)*\n\nKode Anda adalah: *${loginOtp}*\n\nJangan berikan kode ini kepada siapapun. Kode berlaku selama 5 menit.`;
-    const sent = await whatsappGateway.sendText(deliveryPhone, msg);
-
-    if (!sent) {
-      throw new Error('Gagal mengirim kode OTP melalui WhatsApp. Pastikan nomor Anda terdaftar di WhatsApp.');
-    }
-
-    logger.info('[Login] OTP dikirim via WhatsApp.');
-    return res.redirect('/customer/login-otp');
+    req.session.pending_login = await otpGuard.request({
+      sessionId: req.sessionID,
+      customerId: matchedCustomer.id,
+      phone: deliveryPhone,
+      pending: req.session.pending_login,
+      send: async () => {
+        const ready = await whatsappGateway.ensureReady(15000);
+        if (!ready) throw new Error('Sistem WhatsApp sedang tidak aktif. Silakan hubungi Admin.');
+        const loginOtp = require('crypto').randomInt(1000, 10000).toString();
+        const pendingLogin = {
+          customerId: Number(matchedCustomer.id), phone: deliveryPhone,
+          effectiveTag: loginTag, rememberMe: true,
+          otp: loginOtp, expiry: Date.now() + 5 * 60 * 1000
+        };
+        const msg = `*KODE VERIFIKASI (OTP)*\n\nKode Anda adalah: *${loginOtp}*\n\nJangan berikan kode ini kepada siapapun. Kode berlaku selama 5 menit.`;
+        const sent = await whatsappGateway.sendText(deliveryPhone, msg);
+        if (!sent) throw new Error('Gagal mengirim kode OTP melalui WhatsApp. Pastikan nomor Anda terdaftar di WhatsApp.');
+        require('../services/customerAppInvitationService').recordAccess(matchedCustomer.id, 'portal-otp');
+        logger.info('[Login] OTP dikirim via WhatsApp.');
+        return pendingLogin;
+      }
+    });
+    return req.session.save(error => {
+      if (error) {
+        logger.error('[Login] Gagal menyimpan sesi OTP.');
+        return renderLoginError('Sesi login belum tersimpan. Silakan coba kembali.');
+      }
+      return res.redirect('/customer/login-otp');
+    });
   } catch (e) {
     logger.error(`[Login] Gagal kirim OTP via WhatsApp: ${e.message}`);
     delete req.session.pending_login;
@@ -1623,6 +2007,7 @@ router.post('/login-otp', async (req, res) => {
 
   if (otp === pending.otp) {
     logger.info('[Login] OTP berhasil diverifikasi.');
+    require('../services/customerLoginOtpGuard').clear(req.sessionID, pending.customerId);
     const customer = customerSvc.getCustomerById(pending.customerId);
     if (!customer) {
       delete req.session.pending_login;
@@ -1640,6 +2025,7 @@ router.post('/login-otp', async (req, res) => {
       return res.redirect('/customer/dashboard');
     });
   } else {
+    require('../services/securityWatchdogService').recordLogin(req);
     return res.render('login_otp', { error: 'Kode OTP salah. Silakan coba lagi.', settings, phone: pending.phone });
   }
 });
@@ -1647,6 +2033,35 @@ router.post('/login-otp', async (req, res) => {
 // Pelanggan nonaktif / terisolir tetap boleh masuk portal untuk melihat tagihan dan melakukan pembayaran.
 router.use((req, res, next) => {
   next();
+});
+
+router.post('/package/renew', (req,res) => {
+  const customer=getSessionCustomer(req);
+  if(!customer)return res.redirect('/customer/login');
+  try {
+    require('../services/prepaidPackageService').createOrder(customer.id);
+  } catch(error) {
+    req.session._msg={type:'danger',text:error.message};
+  }
+  return res.redirect('/customer/dashboard');
+});
+
+router.get('/subscription', (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.redirect('/customer/login');
+  const customer = customerSvc.getCustomerById(profile.id);
+  if (!customer) return res.sendStatus(404);
+  res.set('Cache-Control', 'private, no-store');
+  return res.render('customer_registration_form', { customer, settings:getSettingsWithCache(), requestStatus:null, requestId:null,
+    pdfUrl:'/customer/subscription/download', backUrl:'/customer/dashboard', terms:registrationTerms, customerView:true });
+});
+
+router.get('/subscription/download', (req, res, next) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.redirect('/customer/login');
+  const customer = customerSvc.getCustomerById(profile.id);
+  if (!customer) return res.sendStatus(404);
+  return require('../services/customerRegistrationPdfService').sendPdf(res, { customer, settings:getSettingsWithCache() }, next);
 });
 
 router.get('/invoices/:id/print', (req, res) => {
@@ -1664,12 +2079,41 @@ router.get('/invoices/:id/print', (req, res) => {
   return res.render('admin/print_invoice', {
     invoice,
     customer,
-    company: settings.company_header || 'PT Media Solusi Sukses',
+    company: settings.company_header || 'SICKAS',
     settings,
     printStyle,
     viewerRole: 'customer',
     printBasePath: `/customer/invoices/${invoice.id}/print`
   });
+});
+
+router.get('/invoices/:id/download', async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.redirect('/customer/login');
+  if (String(req.query.format || 'pdf').trim().toLowerCase() !== 'pdf') {
+    return res.status(400).send('Format dokumen tidak didukung');
+  }
+
+  const invoice = billingSvc.getInvoiceById(req.params.id);
+  if (!invoice) return res.status(404).send('Invoice tidak ditemukan');
+  if (Number(invoice.customer_id) !== Number(profile.id)) {
+    return res.status(403).send('Invoice tidak valid untuk akun ini');
+  }
+
+  try {
+    const customer = customerSvc.getCustomerById(invoice.customer_id) || profile;
+    const settings = getSettingsWithCache();
+    const pdf = await invoicePdfSvc.createInvoicePdf({ invoice, customer, settings });
+    const filename = invoicePdfSvc.buildInvoicePdfFilename(invoice);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    return res.end(pdf);
+  } catch (error) {
+    logger.error(`[Invoice PDF] Gagal membuat INV-${invoice.id}: ${error.message}`);
+    return res.status(500).send('Invoice PDF belum dapat dibuat. Silakan coba kembali.');
+  }
 });
 
 router.get('/public/invoices/:id/print', (req, res) => {
@@ -1708,7 +2152,7 @@ router.get('/public/invoices/:id/print', (req, res) => {
   return res.render('admin/print_invoice', {
     invoice,
     customer,
-    company: settings.company_header || 'PT Media Solusi Sukses',
+    company: settings.company_header || 'SICKAS',
     settings,
     printStyle,
     viewerRole: 'public',
@@ -1739,7 +2183,7 @@ router.get('/i/:code', (req, res) => {
   return res.render('admin/print_invoice', {
     invoice,
     customer,
-    company: settings.company_header || 'PT Media Solusi Sukses',
+    company: settings.company_header || 'SICKAS',
     settings,
     printStyle,
     viewerRole: 'public',
@@ -1768,7 +2212,7 @@ function renderPublicShortInvoice(req, res, code) {
   return res.render('admin/print_invoice', {
     invoice,
     customer,
-    company: settings.company_header || 'PT Media Solusi Sukses',
+    company: settings.company_header || 'SICKAS',
     settings,
     printStyle,
     viewerRole: 'public',
@@ -1849,6 +2293,8 @@ router.get('/dashboard', async (req, res) => {
     delete req.session._msg;
   }
   
+  // Migrate legacy session caches once; login and manual refresh also use this check.
+  if (req.session.portalDeviceOwnerKey !== portalDeviceOwnerKey(profile)) await primePortalDeviceCache(req);
   const deviceData = getPortalDeviceCache(req);
   if (req.session) {
     req.session.genieSyncPending = false;
@@ -1857,8 +2303,15 @@ router.get('/dashboard', async (req, res) => {
     }
   }
   const routerId = profile && profile.router_id ? Number(profile.router_id) : null;
-  const pppoeSnapshot = getPortalPppoeSnapshotCache(req);
   const refreshedProfile = profile?.id ? (customerSvc.getCustomerById(profile.id) || profile) : profile;
+  const cachedPppoeSnapshot = getPortalPppoeSnapshotCache(req);
+  const monitoredPppoeSnapshot = getPortalPppoeMonitoringSnapshot(refreshedProfile);
+  const pppoeSnapshot = monitoredPppoeSnapshot?.online && !cachedPppoeSnapshot?.online
+    ? monitoredPppoeSnapshot
+    : (cachedPppoeSnapshot || monitoredPppoeSnapshot);
+  if (pppoeSnapshot && pppoeSnapshot === monitoredPppoeSnapshot) {
+    setPortalPppoeSnapshotCache(req, pppoeSnapshot);
+  }
   const dashboardCustomer = buildPortalCustomerViewModel(
     refreshedProfile || fallbackCustomer(loginId),
     deviceData || null,
@@ -1876,13 +2329,22 @@ router.get('/dashboard', async (req, res) => {
   let reactivationInvoiceResult = null;
   if (refreshedProfile && ['suspended', 'inactive'].includes(String(refreshedProfile.status || '').toLowerCase())) {
     try {
-      reactivationInvoiceResult = billingSvc.ensurePortalReactivationInvoice(refreshedProfile.id);
+      reactivationInvoiceResult = billingSvc.ensurePortalReactivationInvoice(refreshedProfile.id, new Date(), {
+        voidPrevious: false,
+        actorName: 'Portal Pelanggan'
+      });
     } catch (error) {
       logger.warn(`[Portal] Gagal menyiapkan tagihan aktivasi untuk customerId=${refreshedProfile.id}: ${error.message}`);
     }
   }
 
-  const invoices = billingSvc.getInvoicesByAny(searchToken);
+  let invoices = billingSvc.getInvoicesByAny(searchToken);
+  if (reactivationInvoiceResult?.invoiceId) {
+    const payableId = Number(reactivationInvoiceResult.invoiceId);
+    invoices = (invoices || []).filter((invoice) => (
+      String(invoice.status || '').trim().toLowerCase() !== 'unpaid' || Number(invoice.id) === payableId
+    ));
+  }
   if (reactivationInvoiceResult?.created && !msgNotif) {
     msgNotif = dashboardNotif('Tagihan aktivasi sudah disiapkan. Silakan lanjutkan pembayaran agar layanan bisa aktif kembali.', 'info');
   }
@@ -1926,27 +2388,136 @@ router.get('/dashboard', async (req, res) => {
     : [];
   const packageChangeState = refreshedProfile ? buildPortalPackageChangeViewState(refreshedProfile) : buildPortalPackageChangeViewState(null);
   const profileChangeState = refreshedProfile ? getCustomerProfileChangeState(refreshedProfile.id) : getCustomerProfileChangeState(null);
+  const latestPaymentAttempt = refreshedProfile
+    ? paymentAttemptSvc.getPublicState(paymentAttemptSvc.getLatestAttemptForCustomer(refreshedProfile.id))
+    : null;
 
   res.render('dashboard', {
+    packagePeriod: getCustomerPackagePeriod(refreshedProfile || {}),
     customer: dashboardCustomer,
     profile: refreshedProfile || null,
     invoices: invoices || [],
     tickets: tickets || [],
+    ticketUnreadCount: refreshedProfile ? ticketSvc.getUnreadTicketCount('customer', refreshedProfile.id) : 0,
     settings,
     paymentChannels,
     trafficMaxDownMbps,
     trafficMaxUpMbps,
-    connectedUsers: Array.isArray(dashboardCustomer?.connectedUsers) ? dashboardCustomer.connectedUsers : [],
+    connectedUsers: sanitizePortalConnectedDevices(refreshedProfile?.id, dashboardCustomer),
     isLoggedIn: true,
     notif: baseNotif,
     settingsActionNotif,
     profileActionNotif,
     notifications: notificationSummary.items,
     notificationUnreadCount: notificationSummary.unreadCount,
+    notificationCounts: notificationSummary.counts || {},
+    notificationHasMore: notificationSummary.hasMore === true,
+    notificationNextCursor: notificationSummary.nextCursor || null,
     portalPackages,
     packageChangeState,
     profileChangeState,
+    latestPaymentAttempt,
     nativeCustomerApp: isNativeCustomerAppRequest(req)
+  });
+});
+
+router.get('/api/service-summary', (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (!req.session?.phone) return res.status(401).json({ ok: false, message: 'Silakan masuk kembali.' });
+  const profile = getSessionCustomer(req);
+  if (!profile?.id) return res.status(404).json({ ok: false, message: 'Data pelanggan tidak ditemukan.' });
+  try {
+    const notice = require('../services/customerServiceNotice').getCustomerServiceNotice(db, profile);
+    return res.json({ ok: true, notice });
+  } catch (error) {
+    logger.warn('[Portal] Informasi layanan belum dapat dibaca: ' + error.message);
+    return res.status(503).json({ ok: false, message: 'Informasi layanan belum dapat diperbarui.' });
+  }
+});
+
+router.get('/api/router-status', async (req, res) => {
+  const sessionLoginId = req.session && req.session.phone;
+  if (!sessionLoginId) {
+    return res.status(401).json({ ok: false, message: 'Sesi pelanggan telah berakhir. Silakan masuk kembali.' });
+  }
+
+  const profile = getSessionCustomer(req) || findCustomerProfileByLoginId(sessionLoginId);
+  if (!profile?.id) {
+    return res.status(404).json({ ok: false, message: 'Data pelanggan tidak ditemukan.' });
+  }
+
+  const refreshedProfile = customerSvc.getCustomerById(profile.id) || profile;
+  const username = String(refreshedProfile.pppoe_username || req.session.pppoe_username || '').trim();
+  let routerId = Number(refreshedProfile.router_id || req.session.router_id || 0) || null;
+  const checkedAt = new Date().toISOString();
+  const cachedSnapshot = getPortalPppoeSnapshotCache(req, Number.POSITIVE_INFINITY);
+  const monitoredSnapshot = getPortalPppoeMonitoringSnapshot(refreshedProfile);
+  let liveSnapshot = null;
+
+  if (username) {
+    const candidateRouterIds = resolveCandidateRouterIds(
+      routerId,
+      [refreshedProfile.router_id, req.session.router_id],
+      3
+    );
+    liveSnapshot = await withTimeout(
+      resolvePppoeTrafficLive(username, routerId, candidateRouterIds),
+      4200,
+      'customer router status',
+      null
+    );
+  }
+
+  let internet;
+  if (liveSnapshot && typeof liveSnapshot.online === 'boolean') {
+    if (liveSnapshot.routerId && Number(liveSnapshot.routerId) > 0) {
+      routerId = Number(liveSnapshot.routerId);
+      req.session.router_id = routerId;
+    }
+    setPortalPppoeSnapshotCache(req, {
+      username,
+      online: liveSnapshot.online,
+      statusText: liveSnapshot.online ? 'Online' : 'Offline',
+      uptime: liveSnapshot.uptime || null
+    });
+    internet = {
+      status: liveSnapshot.online ? 'online' : 'offline',
+      label: liveSnapshot.online ? 'Internet Online' : 'Internet Offline',
+      checkedAt,
+      source: 'live',
+      lastKnown: null
+    };
+  } else {
+    const lastKnownSnapshot = cachedSnapshot || monitoredSnapshot || null;
+    const cacheTimestamp = Number(req.session.portalPppoeSnapshotCachedAt || 0);
+    const lastKnownCheckedAt = Number.isFinite(cacheTimestamp) && cacheTimestamp > 0
+      ? new Date(cacheTimestamp).toISOString()
+      : (lastKnownSnapshot?.monitoredAt || null);
+    internet = {
+      status: 'unknown',
+      label: 'Internet Tidak Terpantau',
+      checkedAt,
+      source: username ? 'unreachable' : 'not-configured',
+      lastKnown: lastKnownSnapshot
+        ? {
+            status: lastKnownSnapshot.online ? 'online' : 'offline',
+            label: lastKnownSnapshot.online ? 'Terakhir terpantau online' : 'Terakhir terpantau offline',
+            checkedAt: lastKnownCheckedAt
+          }
+        : null
+    };
+  }
+
+  return res.json({
+    ok: true,
+    message: internet.status === 'unknown'
+      ? 'Koneksi internet belum dapat diperiksa. Data terakhir tetap ditampilkan.'
+      : 'Status router berhasil diperiksa.',
+    state: {
+      ...buildPortalRouterDeviceState(req, refreshedProfile),
+      internet,
+      reboot: getCustomerRouterRebootCooldown(refreshedProfile.id)
+    }
   });
 });
 
@@ -1967,6 +2538,8 @@ router.get('/api/pppoe-traffic', async (req, res) => {
     const storedUploadBytes = Math.max(0, Number(usageRow?.bytes_in ?? refreshed?.bytes_in ?? 0) || 0);
     const storedDownloadBytes = Math.max(0, Number(usageRow?.bytes_out ?? refreshed?.bytes_out ?? 0) || 0);
     const usagePayload = {
+      packagePeriod: getCustomerPackagePeriod(refreshed || {}, undefined, new Date(), usageMeta?.daily),
+      dailyThrough: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }),
       storedUploadBytes,
       storedDownloadBytes,
       storedTotalBytes: storedUploadBytes + storedDownloadBytes,
@@ -1977,6 +2550,14 @@ router.get('/api/pppoe-traffic', async (req, res) => {
       isAuthoritative: usageMeta?.isAuthoritative !== false,
       usageWritable: Boolean(profile?.id)
     };
+    usagePayload.daily = Array.isArray(usageMeta?.daily)
+      ? usageMeta.daily.map((row) => ({
+          date: row.usage_date,
+          uploadBytes: Math.max(0, Number(row.bytes_in || 0) || 0),
+          downloadBytes: Math.max(0, Number(row.bytes_out || 0) || 0),
+          totalBytes: Math.max(0, Number(row.total_bytes ?? (Number(row.bytes_in || 0) + Number(row.bytes_out || 0))) || 0)
+        }))
+      : [];
     return {
       usage: usagePayload,
       usageBytesIn: usagePayload.storedUploadBytes,
@@ -2153,226 +2734,241 @@ router.get('/api/pppoe-traffic', async (req, res) => {
   }
 });
 
+// A cached modem record is not proof that it can accept WiFi changes now.
+router.post('/wifi-connection', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!req.session?.phone) return res.status(401).json({ connected: false, message: 'Sesi berakhir. Silakan masuk kembali.' });
+  const profile = getSessionCustomer(req) || findCustomerProfileByLoginId(req.session.phone);
+  const previousVerification = hasVerifiedWifiConnection(req, profile) ? req.session.wifiConnectionVerified : null;
+  req.session.wifiConnectionVerified = null;
+  if (!profile?.id) return res.status(404).json({ connected: false, message: 'Data pelanggan belum ditemukan. Hubungi admin.' });
+  if (isPortalServiceActionRestricted(profile)) return res.status(403).json({ connected: false, message: 'Pengaturan WiFi belum tersedia saat layanan tidak aktif. Hubungi admin.' });
+  try {
+    // Follow an accepted request without creating another modem task.
+    const result = previousVerification
+      ? { ok: true, confirmed: true }
+      : req.body?.checkOnly === '1'
+      ? await portalAcs.inspect(profile, 'refresh')
+      : await portalAcs.submit(profile, 'refresh', null, getPortalCustomerActor(req, profile));
+    if (result?.unavailable) return res.status(404).json({ connected: false, unavailable: true, message: 'Modem belum terdaftar untuk pengaturan WiFi di aplikasi. Hubungi admin untuk mengaktifkannya.' });
+    if (result?.pending) return res.status(202).json({ connected: false, pending: true, message: 'Menunggu respons modem. Permintaan sudah diterima; tidak perlu menekan berulang kali.' });
+    if (!result?.ok || !result.confirmed) return res.status(503).json({ connected: false, message: result?.message || 'Koneksi modem belum dapat diperiksa. Coba lagi atau hubungi admin.' });
+    const wifiRead = await portalAcs.read(profile);
+    if (!wifiRead.ok) return res.status(409).json({ connected: false, message: wifiRead.message });
+    const deviceData = customerDevice.mapDeviceData(wifiRead.device, profile.pppoe_username || '');
+    if (!deviceData) return res.status(503).json({ connected: false, message: 'Data modem belum dapat dibaca. Coba lagi nanti atau hubungi admin.' });
+    setPortalDeviceCache(req, deviceData);
+    const expiresAt = previousVerification ? previousVerification.expiresAt : Date.now() + 300000;
+    req.session.wifiConnectionVerified = { customerId: Number(profile.id), expiresAt };
+    return res.json({ connected: true, expiresAt, serverNow: Date.now(), networks: portalAcs.networks(wifiRead.device), state: buildPortalRouterDeviceState(req, profile, deviceData) });
+  } catch {
+    return res.status(503).json({ connected: false, message: 'Koneksi modem belum dapat diperiksa. Coba lagi nanti atau hubungi admin.' });
+  }
+});
+
+function hasVerifiedWifiConnection(req, profile) {
+  const verified = req.session?.wifiConnectionVerified;
+  return Number(verified?.customerId) === Number(profile?.id) && Number(verified?.expiresAt) > Date.now();
+}
+
 router.post('/change-ssid', async (req, res) => {
   const phone = req.session && req.session.phone;
-  if (!phone) return res.redirect('/customer/login');
-  const profile = getSessionCustomer(req);
+  if (!phone) {
+    if (isAjaxRequest(req)) return res.status(401).json({ ok: false, message: 'Sesi pelanggan telah berakhir.' });
+    return res.redirect('/customer/login');
+  }
+  const profile = getSessionCustomer(req) || findCustomerProfileByLoginId(phone);
   if (isPortalServiceActionRestricted(profile)) {
+    if (isAjaxRequest(req)) {
+      return res.status(403).json({
+        ok: false,
+        message: 'Nama WiFi tidak dapat diubah karena layanan sedang isolir atau nonaktif.',
+        state: buildPortalRouterDeviceState(req, profile)
+      });
+    }
     return blockInactiveServiceAction(req, res, 'Ubah nama WiFi');
   }
   const ssid = String(req.body.ssid || '').trim();
-  const ok = await updateSSID(phone, ssid);
-  if (ok && ssid) {
-    patchPortalDeviceCache(req, { ssid });
+  const ssidBytes = Buffer.byteLength(ssid, 'utf8');
+  if (!ssid || ssidBytes > 32 || /[\u0000-\u001f\u007f]/.test(ssid)) {
+    return respondPortalRouterAction(req, res, {
+      ok: false,
+      message: 'Nama WiFi wajib 1-32 byte dan tidak boleh berisi karakter kontrol.',
+      state: buildPortalRouterDeviceState(req, profile)
+    }, { statusCode: 400, target: 'ssid' });
   }
-  req.session._msg = ok 
-    ? { type: 'success', text: 'Nama WiFi (SSID) berhasil diubah.', target: 'ssid' }
-    : { type: 'danger', text: 'Gagal mengubah SSID.', target: 'ssid' };
 
-  res.redirect('/customer/dashboard#settings');
+  if (!profile?.id) return respondPortalRouterAction(req, res, { ok: false, message: 'Data pelanggan tidak ditemukan.' }, { statusCode: 404 });
+  if (!hasVerifiedWifiConnection(req, profile)) return respondPortalRouterAction(req, res, { ok: false, message: 'Hubungkan ulang ke modem sebelum menyimpan pengaturan WiFi.' }, { statusCode: 409 });
+  const result = await portalAcs.submit(profile, 'ssid', ssid, { ...getPortalCustomerActor(req, profile), wifiNetwork: String(req.body.wifi_network || '').trim() });
+  if (result.confirmed && !result.duplicate) patchPortalDeviceCache(req, { ssid });
+  return respondPortalRouterAction(req, res, {
+    ...result,
+    state: buildPortalRouterDeviceState(req, profile)
+  }, { statusCode: result.ok ? 200 : 409, target: 'ssid' });
 });
 
 router.post('/refresh-device', async (req, res) => {
   const loginId = req.session && req.session.phone;
-  if (!loginId) return res.redirect('/customer/login');
-  const profile = getSessionCustomer(req);
-  if (!profile) return res.redirect('/customer/login');
-
-  const target = resolveCustomerSessionLoginId(profile) || loginId;
-  const deviceData = await primePortalDeviceCache(req, target);
-  const passwordSync = await syncPendingPortalWifiPassword(req, profile, target);
-
-  if (passwordSync.attempted && passwordSync.ok) {
-    req.session._msg = {
-      type: 'success',
-      text: 'Perangkat sudah diperbarui dari ACS dan password pending berhasil disinkronkan.',
-      target: 'password'
-    };
-  } else if (passwordSync.attempted) {
-    req.session._msg = {
-      type: 'warning',
-      text: 'Perangkat belum merespons ACS. Password tetap tersimpan dan akan dicoba lagi saat Anda menekan Perbarui.',
-      target: 'password'
-    };
-  } else if (deviceData) {
-    req.session._msg = {
-      type: 'success',
-      text: 'Data perangkat berhasil diperbarui dari ACS.',
-      target: 'password'
-    };
-  } else {
-    req.session._msg = {
-      type: 'warning',
-      text: 'Perangkat belum terhubung ke ACS. Coba lagi setelah modem online beberapa menit.',
-      target: 'password'
-    };
+  if (!loginId) {
+    if (isAjaxRequest(req)) return res.status(401).json({ ok: false, message: 'Sesi pelanggan telah berakhir.' });
+    return res.redirect('/customer/login');
+  }
+  const profile = getSessionCustomer(req) || findCustomerProfileByLoginId(loginId);
+  if (!profile) {
+    if (isAjaxRequest(req)) return res.status(404).json({ ok: false, message: 'Data pelanggan tidak ditemukan.' });
+    return res.redirect('/customer/login');
   }
 
-  res.redirect('/customer/dashboard#settings');
+  const acsSync = await portalAcs.submit(profile, 'refresh', null, getPortalCustomerActor(req, profile));
+  const deviceData = await primePortalDeviceCache(req, null, { maxWaitMs: 6000 });
+  const passwordSync = await syncPendingPortalWifiPassword(req, profile);
+  const refreshedProfile = customerSvc.getCustomerById(profile.id) || profile;
+  const ssidSync = await portalAcs.inspect(profile, 'ssid');
+  const ok = Boolean(deviceData) && acsSync.ok;
+  const message = passwordSync.pending ? passwordSync.message : ssidSync?.pending ? ssidSync.message
+    : acsSync.message || (ok ? 'Data terakhir modem ditampilkan.' : 'Data modem belum dapat diperbarui. Hubungi admin.');
+
+  return respondPortalRouterAction(req, res, {
+    ok,
+    message,
+    pending: Boolean(acsSync.pending || passwordSync.pending || ssidSync?.pending),
+    state: buildPortalRouterDeviceState(req, refreshedProfile, deviceData)
+  }, { statusCode: ok ? 200 : 503, target: 'password' });
+});
+
+// Retired endpoint: cached clients must never submit an ACS access-control write.
+router.post('/device-access', (req, res) => res.status(410).json({ ok: false, message: 'Fitur blokir perangkat sudah dihapus. Daftar perangkat hanya untuk informasi.' }));
+
+router.get('/wifi/last-password', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const profile = getSessionCustomer(req);
+  if (!req.session?.phone || !profile?.id) return res.status(401).json({ message: 'Silakan login kembali.' });
+  try {
+    const result = await portalAcs.lastPassword(profile, String(req.query.network || '').trim());
+    return res.json(result);
+  } catch (_) {
+    return res.status(409).json({ message: 'Sandi tersimpan belum dapat dibuka. Periksa koneksi modem atau hubungi admin.' });
+  }
 });
 
 router.post('/change-password', async (req, res) => {
   const phone = req.session && req.session.phone;
-  if (!phone) return res.redirect('/customer/login');
-  const password = String(req.body.password || '').trim();
-  const profile = getSessionCustomer(req);
+  if (!phone) {
+    if (isAjaxRequest(req)) return res.status(401).json({ ok: false, message: 'Sesi pelanggan telah berakhir.' });
+    return res.redirect('/customer/login');
+  }
+  const password = String(req.body.password || '');
+  const passwordConfirm = String(req.body.password_confirm || '');
+  const profile = getSessionCustomer(req) || findCustomerProfileByLoginId(phone);
   if (isPortalServiceActionRestricted(profile)) {
+    if (isAjaxRequest(req)) {
+      return res.status(403).json({
+        ok: false,
+        message: 'Password WiFi tidak dapat diubah karena layanan sedang isolir atau nonaktif.',
+        state: buildPortalRouterDeviceState(req, profile)
+      });
+    }
     return blockInactiveServiceAction(req, res, 'Ubah password WiFi');
   }
-  if (!password || password.length < 8) {
-    req.session._msg = { type: 'danger', text: 'Password WiFi minimal 8 karakter.', target: 'password' };
-    return res.redirect('/customer/dashboard#settings');
+  const passwordLength = Buffer.byteLength(password, 'utf8');
+  if (passwordLength < 8 || passwordLength > 63 || /[^\x20-\x7e]/.test(password) || password !== password.trim()) {
+    return respondPortalRouterAction(req, res, {
+      ok: false,
+      message: 'Password WiFi wajib 8-63 karakter huruf, angka, atau simbol; tanpa spasi di awal/akhir.',
+      state: buildPortalRouterDeviceState(req, profile)
+    }, { statusCode: 400, target: 'password' });
   }
-  const ok = await updatePassword(phone, password);
+  if (Object.prototype.hasOwnProperty.call(req.body, 'password_confirm') && password !== passwordConfirm) {
+    return respondPortalRouterAction(req, res, {
+      ok: false,
+      message: 'Konfirmasi password WiFi tidak sama.',
+      state: buildPortalRouterDeviceState(req, profile)
+    }, { statusCode: 400, target: 'password' });
+  }
 
-  if (profile?.id) {
+  if (!profile?.id) return respondPortalRouterAction(req, res, { ok: false, message: 'Data pelanggan tidak ditemukan.' }, { statusCode: 404 });
+  if (!hasVerifiedWifiConnection(req, profile)) return respondPortalRouterAction(req, res, { ok: false, message: 'Hubungkan ulang ke modem sebelum menyimpan pengaturan WiFi.' }, { statusCode: 409 });
+  const result = await portalAcs.submit(profile, 'password', password, { ...getPortalCustomerActor(req, profile), wifiNetwork: String(req.body.wifi_network || '').trim() });
+  if (result.ok && !result.duplicate && !req.body.wifi_network) {
     customerSvc.updateCustomerWifiPasswordState(profile.id, {
-      password,
-      status: ok ? 'synced' : 'pending',
-      message: ok
-        ? 'Password berhasil dikirim ke perangkat.'
-        : 'Menunggu perangkat online atau tersambung ke ACS.'
+      password, status: result.confirmed ? 'synced' : 'pending', message: result.message
     });
-  }
-
-  if (profile?.id) {
     customerSvc.addPortalNotification(profile.id, {
-      kind: 'password',
-      tab: 'settings',
-      title: ok ? 'Password WiFi berhasil disinkronkan' : 'Password WiFi menunggu sinkron',
-      body: ok
-        ? 'Password WiFi baru sudah dikirim ke perangkat.'
-        : 'Password WiFi baru sudah disimpan di portal, tetapi perangkat belum merespons ACS. Tekan Perbarui dari ACS untuk mencoba sinkron ulang.'
+      kind: 'password', tab: 'settings',
+      title: result.confirmed ? 'Password WiFi diperbarui' : 'Perubahan WiFi menunggu modem',
+      body: result.message
     }, { dedupeWindowMs: 60 * 1000 });
   }
-
-  req.session._msg = ok
-    ? { type: 'success', text: 'Password WiFi berhasil dikirim ke perangkat.', target: 'password' }
-    : { type: 'warning', text: 'Password baru sudah disimpan, tetapi perangkat belum merespons ACS. Tekan Perbarui dari ACS saat modem online.', target: 'password' };
-
-  res.redirect('/customer/dashboard#settings');
+  if (result.duplicate && result.confirmed && !req.body.wifi_network) {
+    customerSvc.updateCustomerWifiPasswordState(profile.id, { status: 'synced', message: result.message });
+  }
+  const refreshedProfile = customerSvc.getCustomerById(profile.id) || profile;
+  return respondPortalRouterAction(req, res, {
+    ...result, state: buildPortalRouterDeviceState(req, refreshedProfile)
+  }, { statusCode: result.ok ? 200 : 409, target: 'password' });
 });
 
 router.post('/reboot', async (req, res) => {
   const phone = req.session && req.session.phone;
-  if (!phone) return res.redirect('/customer/login');
-  const profile = getSessionCustomer(req);
+  if (!phone) {
+    if (isAjaxRequest(req)) return res.status(401).json({ ok: false, message: 'Sesi pelanggan telah berakhir.' });
+    return res.redirect('/customer/login');
+  }
+  const profile = getSessionCustomer(req) || findCustomerProfileByLoginId(phone);
   if (isPortalServiceActionRestricted(profile)) {
+    if (isAjaxRequest(req)) {
+      return res.status(403).json({
+        ok: false,
+        message: 'Perangkat tidak dapat direboot karena layanan sedang isolir atau nonaktif.',
+        state: buildPortalRouterDeviceState(req, profile)
+      });
+    }
     return blockInactiveServiceAction(req, res, 'Reboot perangkat');
   }
-  const r = await requestReboot(phone);
-  
-  req.session._msg = r.ok
-    ? { type: 'success', text: 'Perangkat berhasil direboot. Silakan tunggu beberapa menit.' }
-    : { type: 'danger', text: r.message || 'Gagal reboot.' };
+  const cooldown = getCustomerRouterRebootCooldown(profile?.id);
+  if (cooldown.active) {
+    return respondPortalRouterAction(req, res, {
+      ok: false,
+      message: `Reboot baru dapat dicoba lagi dalam ${cooldown.retryAfter} detik.`,
+      retryAfter: cooldown.retryAfter,
+      state: { reboot: cooldown }
+    }, { statusCode: 429 });
+  }
 
-  res.redirect('/customer/dashboard');
+  if (!profile?.id) return respondPortalRouterAction(req, res, { ok: false, message: 'Data pelanggan tidak ditemukan.' }, { statusCode: 404 });
+  const result = await portalAcs.submit(profile, 'reboot', null, getPortalCustomerActor(req, profile));
+  if (result.ok && profile?.id) customerRouterRebootStore.set(Number(profile.id), Date.now());
+  const nextCooldown = getCustomerRouterRebootCooldown(profile?.id);
+  return respondPortalRouterAction(req, res, {
+    ...result,
+    message: result.message || (result.ok
+      ? 'Perintah reboot terkirim. Tunggu beberapa menit hingga perangkat online.'
+      : 'Gagal mengirim perintah reboot.'),
+    retryAfter: nextCooldown.retryAfter,
+    state: { reboot: nextCooldown }
+  }, { statusCode: result.ok ? 200 : 503 });
 });
 
-router.post('/change-tag', async (req, res) => {
-  const oldTag = req.session && req.session.phone;
-  const newTag = (req.body.newTag || '').trim();
-  if (!oldTag) return res.redirect('/customer/login');
-  const settings = getSettingsWithCache();
-
-  if (!newTag || newTag === oldTag) {
-    const data = await getCustomerDeviceData(oldTag);
-    const profile = findCustomerProfileByLoginId(oldTag);
-    const invoices = billingSvc.getInvoicesByAny(resolveCustomerSessionLoginId(profile) || oldTag);
-    const dashboardCustomer = buildPortalCustomerViewModel(
-      profile || fallbackCustomer(oldTag),
-      data || null,
-      getPortalPppoeSnapshotCache(req)
-    );
-    syncPortalSessionProfile(req, profile, dashboardCustomer);
-    return res.render('dashboard', {
-      customer: dashboardCustomer,
-      profile: profile || null,
-      invoices: invoices || [],
-      tickets: profile ? attachTicketMessages(ticketSvc.getTicketsByCustomerId(profile.id)) : [],
-      settings,
-      paymentChannels: [],
-      connectedUsers: Array.isArray(dashboardCustomer?.connectedUsers) ? dashboardCustomer.connectedUsers : [],
-      notif: dashboardNotif('ID/Tag baru tidak boleh kosong atau sama dengan yang lama.', 'warning'),
-      portalPackages: profile ? customerSvc.getPortalPackages(profile.package_id).filter((pkg) => Number(pkg.id || 0) !== Number(profile.package_id || 0)) : [],
-      packageChangeState: profile ? buildPortalPackageChangeViewState(profile) : buildPortalPackageChangeViewState(null),
-      profileChangeState: profile ? getCustomerProfileChangeState(profile.id) : getCustomerProfileChangeState(null),
-      nativeCustomerApp: isNativeCustomerAppRequest(req)
-    });
-  }
-  const tagResult = await updateCustomerTag(oldTag, newTag);
-  let notif = null;
-  let resolvedPhone = oldTag;
-  
-  if (tagResult.ok) {
-    req.session.phone = newTag;
-    resolvedPhone = newTag;
-    notif = dashboardNotif('ID/Tag berhasil diubah.', 'success');
-    
-    // UPDATE DATABASE SQLITE IF MATCHING PROFILE FOUND
-    const profileToUpdate = customerSvc.getAllCustomers().find(c => {
-      const cleanLogin = oldTag.replace(/\D/g, '');
-      const cleanDb = (c.phone || '').replace(/\D/g, '');
-      return cleanDb === cleanLogin || c.phone === oldTag || c.genieacs_tag === oldTag;
-    });
-    
-    if (profileToUpdate) {
-      try {
-        customerSvc.updateCustomer(profileToUpdate.id, { 
-          ...profileToUpdate, 
-          genieacs_tag: newTag 
-        });
-        logger.info(`[Portal] Database updated for tag change: ${oldTag} -> ${newTag}`);
-      } catch (dbErr) {
-        logger.error(`[Portal] Failed to update DB tag: ${dbErr.message}`);
-      }
-    }
-  } else {
-    notif = dashboardNotif(tagResult.message || 'Gagal mengubah ID/Tag pelanggan.', 'danger');
-  }
-  const deviceData = await getCustomerDeviceData(resolvedPhone);
-  let searchToken = resolvedPhone;
-  if (deviceData && deviceData.pppoeUsername) {
-    searchToken = deviceData.pppoeUsername;
-  }
-  const invoices = billingSvc.getInvoicesByAny(searchToken);
-  const profile = customerSvc.getAllCustomers().find(c => {
-    const cleanLogin = resolvedPhone.replace(/\D/g, '');
-    const cleanDb = (c.phone || '').replace(/\D/g, '');
-    return cleanDb === cleanLogin || c.phone === resolvedPhone || c.pppoe_username === (deviceData ? deviceData.pppoeUsername : null);
-  });
-  const tickets = profile ? attachTicketMessages(ticketSvc.getTicketsByCustomerId(profile.id)) : [];
-  const dashboardCustomer = buildPortalCustomerViewModel(
-    profile || fallbackCustomer(resolvedPhone),
-    deviceData || null,
-    getPortalPppoeSnapshotCache(req)
-  );
-  syncPortalSessionProfile(req, profile, dashboardCustomer);
-
-  res.render('dashboard', {
-    customer: dashboardCustomer,
-    profile: profile || null,
-    invoices: invoices || [],
-    tickets,
-    settings,
-    paymentChannels: [],
-    connectedUsers: Array.isArray(dashboardCustomer?.connectedUsers) ? dashboardCustomer.connectedUsers : [],
-    notif,
-    portalPackages: profile ? customerSvc.getPortalPackages(profile.package_id).filter((pkg) => Number(pkg.id || 0) !== Number(profile.package_id || 0)) : [],
-    packageChangeState: profile ? buildPortalPackageChangeViewState(profile) : buildPortalPackageChangeViewState(null),
-    profileChangeState: profile ? getCustomerProfileChangeState(profile.id) : getCustomerProfileChangeState(null),
-    nativeCustomerApp: isNativeCustomerAppRequest(req)
-  });
-});
+// Device ownership is maintained by staff, never by a customer-supplied tag.
+router.post('/change-tag', (req, res) => respondPortalRouterAction(req, res, {
+  ok: false, message: 'Perubahan identitas modem dibantu admin. Silakan gunakan Chat bantuan.'
+}, { statusCode: 410 }));
 
 router.post('/profile/change', async (req, res) => {
   try {
     const profile = getSessionCustomer(req);
     if (!profile || !profile.id) throw new Error('Sesi pelanggan tidak ditemukan');
 
+    const rawNik = String(req.body?.nik || '').trim();
+    if (rawNik && !/^[0-9A-Za-z]{1,32}$/.test(rawNik)) {
+      throw new Error('NIK hanya boleh berisi angka atau huruf, maksimal 32 karakter');
+    }
     const requested = normalizeCustomerProfileChangeInput(req.body || {});
     if (!requested.name) throw new Error('Nama tidak boleh kosong');
-    if (!requested.phone) throw new Error('Nomor HP tidak valid');
+    if (!requested.phone || requested.phone.length < 10 || requested.phone.length > 15) {
+      throw new Error('Nomor HP tidak valid. Gunakan 10 sampai 15 digit');
+    }
     if (!requested.address) throw new Error('Alamat tidak boleh kosong');
 
     const current = {
@@ -2386,6 +2982,11 @@ router.post('/profile/change', async (req, res) => {
       || current.nik !== requested.nik
       || current.address !== requested.address;
     if (!changed) throw new Error('Tidak ada data yang berubah');
+
+    if (current.phone !== requested.phone) {
+      const existingPhone = db.prepare('SELECT id, name FROM customers WHERE phone = ? AND id != ? LIMIT 1').get(requested.phone, profile.id);
+      if (existingPhone) throw new Error(`Nomor HP sudah dipakai pelanggan lain: ${existingPhone.name}`);
+    }
 
     const pending = db.prepare(`
       SELECT id
@@ -2496,6 +3097,19 @@ router.post('/notifications/read', (req, res) => {
   }
 });
 
+router.post('/notifications/:id/read', (req, res) => {
+  try {
+    const profile = getSessionCustomer(req);
+    if (!profile || !profile.id) return res.status(401).json({ ok: false, error: 'unauthorized' });
+    const notificationId = Number(req.params.id || 0);
+    const result = customerSvc.markPortalNotificationRead(profile.id, notificationId);
+    if (!result?.changes) return res.status(404).json({ ok: false, error: 'Pesan tidak ditemukan.' });
+    return res.json({ ok: true });
+  } catch (error) {
+    return res.status(500).json({ ok: false, error: error.message || 'failed' });
+  }
+});
+
 router.post('/notifications/:id/delete', (req, res) => {
   try {
     const profile = getSessionCustomer(req);
@@ -2519,12 +3133,43 @@ router.get('/api/notifications', (req, res) => {
   try {
     const profile = getSessionCustomer(req);
     if (!profile || !profile.id) return res.status(401).json({ ok: false, error: 'unauthorized' });
-    const refreshedProfile = customerSvc.getCustomerById(profile.id) || profile;
-    const summary = getCustomerNotificationPayload(refreshedProfile || null, { appNotif: null });
+    const inbox = customerMessageSvc.listCustomerMessages(profile.id, {
+      filter: req.query.filter,
+      kind: req.query.kind,
+      cursor: req.query.cursor,
+      limit: req.query.limit || 20
+    });
+    const items = inbox.items.map((item) => ({
+      ...enrichPortalNotification(item),
+      unread: item.unread === true,
+      readAt: item.read_at || null
+    }));
     return res.json({
       ok: true,
-      items: summary.items,
-      unreadCount: summary.unreadCount
+      items,
+      unreadCount: inbox.unreadCount,
+      counts: inbox.counts,
+      hasMore: inbox.hasMore,
+      nextCursor: inbox.nextCursor
+    });
+  } catch (error) {
+    return res.status(500).json({ ok: false, error: error.message || 'failed' });
+  }
+});
+
+router.get('/api/notifications/:id', (req, res) => {
+  try {
+    const profile = getSessionCustomer(req);
+    if (!profile || !profile.id) return res.status(401).json({ ok: false, error: 'unauthorized' });
+    const item = customerMessageSvc.getCustomerMessage(profile.id, req.params.id);
+    if (!item) return res.status(404).json({ ok: false, error: 'Pesan tidak ditemukan.' });
+    return res.json({
+      ok: true,
+      item: {
+        ...enrichPortalNotification(item),
+        unread: item.unread === true,
+        readAt: item.read_at || null
+      }
     });
   } catch (error) {
     return res.status(500).json({ ok: false, error: error.message || 'failed' });
@@ -2595,31 +3240,73 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
       }
       invoicesToPay = [inv];
     }
+    invoicesToPay = resolveCustomerPayableInvoices(payloadCustomerId, invoicesToPay, 'Portal Publik');
+    if (!invoicesToPay.length) {
+      return redirectBack(payload.lookup, '', 'Periode layanan aktif sudah lunas.');
+    }
+    const paymentIsBulk = invoicesToPay.length > 1;
     const inv = invoicesToPay[0];
+    const effectiveToken = paymentIsBulk
+      ? signPublicToken({
+          customerId: payloadCustomerId,
+          invoiceIds: invoicesToPay.map((invoice) => Number(invoice.id)),
+          lookup: payload.lookup,
+          exp: Date.now() + 24 * 60 * 60 * 1000
+        }, secret)
+      : signPublicToken({
+          invoiceId: Number(inv.id),
+          customerId: payloadCustomerId,
+          lookup: payload.lookup,
+          exp: Date.now() + 24 * 60 * 60 * 1000
+        }, secret);
     const paymentTotalAmount = invoicesToPay.reduce((sum, invoice) => sum + (Number(invoice.amount || 0) || 0), 0);
+    const selectedGateway = gatewayPolicy.selected(settings);
+    const requestedMethod = selectedGateway === 'doku'
+      ? 'DOKU_CHECKOUT'
+      : String(req.body.method || '').trim().toUpperCase().slice(0, 40);
+    if (requestedMethod === 'STATICQRIS' && isInternalQrisReady(settings)) {
+      const destination = paymentIsBulk
+        ? '/customer/public/payment/static/bulk'
+        : `/customer/public/payment/static/${encodeURIComponent(String(inv.id))}`;
+      return res.redirect(`${destination}?t=${encodeURIComponent(effectiveToken)}`);
+    }
 
     const paymentChannels = await getCustomerPaymentChannels(settings);
-    const rawMethod = String(req.body.method || choosePreferredCustomerPaymentMethod(paymentChannels, settings)).trim().toUpperCase().slice(0, 40);
+    const activePaymentChannels = (Array.isArray(paymentChannels) ? paymentChannels : []).filter((channel) => channel && channel.active);
+    const allowedMethods = new Set(activePaymentChannels.map((channel) => String(channel.code || '').trim().toUpperCase()).filter(Boolean));
+    const rawMethod = String(
+      selectedGateway === 'doku'
+        ? 'DOKU_CHECKOUT'
+        : (req.body.method || choosePreferredCustomerPaymentMethod(activePaymentChannels, settings))
+    ).trim().toUpperCase().slice(0, 40);
     let method = rawMethod || choosePreferredCustomerPaymentMethod(paymentChannels, settings);
-    let gateway = await resolveCustomerPaymentGateway(settings, method);
-    if (isBulkPayment && method === 'STATICQRIS') {
-      return redirectBack(payload.lookup, 'Bayar semua hanya mendukung payment gateway otomatis. Pilih e-wallet atau virtual account.');
+    if (!method || !allowedMethods.has(method)) {
+      return redirectBack(payload.lookup, 'Metode pembayaran tidak tersedia. Silakan pilih metode yang aktif atau hubungi admin.');
     }
-    if (method === 'STATICQRIS' && hasStaticQrisEnabled(settings)) {
-      return res.redirect(`/customer/public/payment/static/${encodeURIComponent(String(inv.id))}?t=${encodeURIComponent(String(req.body.token || ''))}`);
+    if (method === 'MANUAL_TRANSFER') {
+      paymentAttemptSvc.reserveManualAttempt({
+        customerId: payloadCustomerId,
+        invoiceIds: invoicesToPay.map((invoice) => invoice.id)
+      });
+      return redirectBack(payload.lookup, '', 'Nominal transfer unik sudah disiapkan. Silakan bayar sesuai nominal tepat.');
+    }
+    let gateway = await resolveCustomerPaymentGateway(settings, method);
+    if (gateway === 'doku') {
+      const result = await dokuPayments.create({ customerId: payloadCustomerId, invoiceIds: invoicesToPay.map(invoice => invoice.id), baseUrl: resolveRequestBaseUrl(req) });
+      return res.redirect(result.redirect);
     }
     if (gateway === 'tripay') {
       try {
         const channels = await paymentSvc.getTripayChannels();
         const allowed = new Set((channels || []).filter((c) => c && c.active).map(c => String(c.code || '').toUpperCase()));
-        if (!allowed.has(method)) method = 'QRIS';
-      } catch {
-        method = 'QRIS';
+        if (!allowed.has(method)) throw new Error('Kanal Tripay yang dipilih sedang tidak tersedia.');
+      } catch (error) {
+        throw new Error(error.message || 'Daftar kanal Tripay belum dapat diperiksa. Silakan coba lagi.');
       }
     }
 
     const force = String(req.query.force || '').toLowerCase() === '1' || String(req.query.force || '').toLowerCase() === 'true';
-    if (!isBulkPayment && !force && canReuseInvoicePaymentLink(inv, gateway, method)) {
+    if (!paymentIsBulk && !force && canReuseInvoicePaymentLink(inv, gateway, method)) {
       let expiresAtMs = inv.payment_expires_at ? new Date(inv.payment_expires_at).getTime() : 0;
       let payloadExpiresAt = null;
       if (inv.payment_payload) {
@@ -2654,9 +3341,9 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
     const cust = customerSvc.getCustomerById(inv.customer_id);
 
     const appUrl = resolveRequestBaseUrl(req);
-    const bulkMetadata = isBulkPayment ? buildBulkPaymentMetadata(cust, invoicesToPay, paymentTotalAmount) : null;
+    const bulkMetadata = paymentIsBulk ? buildBulkPaymentMetadata(cust, invoicesToPay, paymentTotalAmount) : null;
     const returnLookup = resolveCustomerLookup(cust || {});
-    const paymentReturnPayload = isBulkPayment
+    const paymentReturnPayload = paymentIsBulk
       ? {
           customerId: Number(cust?.id || inv.customer_id || 0),
           invoiceIds: invoicesToPay.map((invoice) => Number(invoice.id)).filter(Boolean),
@@ -2671,7 +3358,7 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
         };
     const paymentReturnToken = signPublicToken(paymentReturnPayload, secret);
     const paymentReturnPath = `/customer/check-billing?t=${encodeURIComponent(paymentReturnToken)}`;
-    const gatewayReturnOptions = isBulkPayment ? {
+    const gatewayReturnOptions = paymentIsBulk ? {
       orderPrefix: 'BULK',
       itemName: null,
       description: null,
@@ -2680,7 +3367,7 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
     } : {
       returnPath: paymentReturnPath
     };
-    const invoiceForGateway = isBulkPayment
+    const invoiceForGateway = paymentIsBulk
       ? {
           ...inv,
           amount: paymentTotalAmount,
@@ -2689,7 +3376,7 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
           sku: `BULK-${Number(cust?.id || inv.customer_id || 0)}-${invoicesToPay.map((invoice) => invoice.id).join('_')}`
         }
       : inv;
-    if (isBulkPayment) {
+    if (paymentIsBulk) {
       gatewayReturnOptions.itemName = invoiceForGateway.item_name;
       gatewayReturnOptions.description = invoiceForGateway.description;
       gatewayReturnOptions.sku = invoiceForGateway.sku;
@@ -2717,12 +3404,12 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
         result = await paymentSvc.createTripayTransaction(invoiceForGateway, cust, method, appUrl, gatewayReturnOptions);
       } catch (error) {
         if (canFallbackToStaticQris(gateway, method, settings)) {
-          if (isBulkPayment) {
+          if (paymentIsBulk) {
             logger.warn(`[Payment] Tripay bulk gagal untuk ${invoicesToPay.map((invoice) => `INV-${invoice.id}`).join(', ')}: ${error.message}`);
-            return redirectBack(payload.lookup, 'Payment gateway sedang gangguan. Untuk sementara bayar 1 tagihan atau coba lagi beberapa saat.');
+            return res.redirect(`/customer/public/payment/static/bulk?t=${encodeURIComponent(effectiveToken)}`);
           }
           logger.warn(`[Payment] Tripay scan online gagal untuk INV-${inv.id} (public), fallback ke pembayaran cadangan: ${error.message}`);
-          return res.redirect(`/customer/public/payment/static/${encodeURIComponent(String(inv.id))}?t=${encodeURIComponent(String(req.body.token || ''))}`);
+          return res.redirect(`/customer/public/payment/static/${encodeURIComponent(String(inv.id))}?t=${encodeURIComponent(effectiveToken)}`);
         }
         throw error;
       }
@@ -2732,13 +3419,13 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
       const resolvedExpiresAt =
         resolvePaymentExpiresAt(gateway, result) ||
         gatewayDefaultExpiresAtIso(gateway);
-      const storedPayload = isBulkPayment
+      const storedPayload = paymentIsBulk
         ? {
             gateway_payload: result.payload || null,
             billing_meta: bulkMetadata
           }
         : result.payload;
-      const paidInvoiceIds = isBulkPayment ? invoicesToPay.map((invoice) => Number(invoice.id)).filter(Boolean) : [Number(inv.id)];
+      const paidInvoiceIds = paymentIsBulk ? invoicesToPay.map((invoice) => Number(invoice.id)).filter(Boolean) : [Number(inv.id)];
       paidInvoiceIds.forEach((invoiceId) => {
         billingSvc.updatePaymentInfo(invoiceId, {
           gateway: gateway,
@@ -2750,8 +3437,16 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
           expires_at: resolvedExpiresAt
         });
       });
+      recordGatewayPaymentAttempt({
+        customer: cust,
+        invoices: invoicesToPay,
+        gateway,
+        method,
+        result,
+        expiresAt: resolvedExpiresAt
+      });
 
-      logger.info(`[Payment] New link created for ${isBulkPayment ? `BULK ${paidInvoiceIds.join(',')}` : `INV-${inv.id}`} via ${gateway}/${method} (public)`);
+      logger.info(`[Payment] New link created for ${paymentIsBulk ? `BULK ${paidInvoiceIds.join(',')}` : `INV-${inv.id}`} via ${gateway}/${method} (public)`);
       return res.redirect(result.link);
     }
 
@@ -2759,6 +3454,115 @@ router.post('/public/payment/create/:invoiceId', async (req, res) => {
   } catch (error) {
     logger.error(`[Payment] Create Error (public): ${error.message}`);
     return redirectBack(payload.lookup, 'Terjadi kesalahan saat membuat transaksi pembayaran. Silakan coba lagi.');
+  }
+});
+
+router.get('/public/payment/static/bulk', async (req, res) => {
+  const settings = getSettingsWithCache();
+  const secret = settings.session_secret || '';
+  const currentToken = String(req.query.t || '').trim();
+  const payload = verifyPublicToken(currentToken, secret);
+  const redirectBack = (lookup, err, info, token = currentToken) => {
+    const parts = [
+      token ? `t=${encodeURIComponent(String(token))}` : '',
+      lookup ? `q=${encodeURIComponent(String(lookup))}` : '',
+      err ? `err=${encodeURIComponent(String(err))}` : '',
+      info ? `info=${encodeURIComponent(String(info))}` : ''
+    ].filter(Boolean);
+    return res.redirect(`/customer/check-billing${parts.length ? `?${parts.join('&')}` : ''}`);
+  };
+
+  if (!payload) return redirectBack('', 'Link pembayaran QRIS tidak valid atau sudah kadaluarsa.', '', '');
+
+  try {
+    const customerId = Number(payload.customerId || 0);
+    const invoiceIds = normalizeInvoiceIdList(payload.invoiceIds);
+    if (!customerId || invoiceIds.length < 2) throw new Error('Tagihan gabungan tidak valid.');
+    let invoices = sortInvoicesForBulkPayment(invoiceIds
+      .map((id) => billingSvc.getInvoiceById(id))
+      .filter((invoice) => invoice && Number(invoice.customer_id) === customerId));
+    if (invoices.length !== invoiceIds.length || invoices.some((invoice) => String(invoice.status || '').toLowerCase() !== 'unpaid')) {
+      throw new Error('Sebagian tagihan sudah berubah. Silakan cek ulang.');
+    }
+    const customer = customerSvc.getCustomerById(customerId);
+    if (!customer) throw new Error('Pelanggan tidak ditemukan.');
+    invoices = resolveCustomerPayableInvoices(customerId, invoices, 'QRIS Portal Publik');
+    if (!invoices.length) return redirectBack(payload.lookup, '', 'Periode layanan aktif sudah lunas.');
+    if (invoices.length === 1) {
+      const target = invoices[0];
+      const targetToken = signPublicToken({
+        invoiceId: Number(target.id),
+        customerId,
+        lookup: payload.lookup,
+        exp: Date.now() + 24 * 60 * 60 * 1000
+      }, secret);
+      return res.redirect(`/customer/public/payment/static/${encodeURIComponent(String(target.id))}?t=${encodeURIComponent(targetToken)}`);
+    }
+    const attempt = getOrReserveStaticPayment({
+      customerId,
+      invoiceIds: invoices.map((invoice) => invoice.id),
+      expiresInMinutes: resolveDynamicQrisExpiryMinutes(settings)
+    });
+    const qrisPayload = buildRequiredDynamicQrisPayload(settings, attempt.exactAmount);
+    const qrisDataUrl = await buildDynamicQrisDataUrl(qrisPayload);
+    return res.render('static_qris_payment', {
+      settings,
+      invoice: invoices[0],
+      invoices,
+      customer,
+      qrisUrl: '',
+      qrisPayload,
+      qrisDataUrl,
+      exactAmount: attempt.exactAmount,
+      baseAmount: attempt.amount,
+      qrisCode: attempt.uniqueCode,
+      expiresAt: new Date(Math.min(new Date(attempt.expires_at).getTime(), new Date(getStaticQrisHours().closesAt).getTime())).toISOString(),
+      isBulkPayment: true,
+      statusUrl: `/customer/public/payment/static/bulk/status?a=${encodeURIComponent(String(attempt.id))}&t=${encodeURIComponent(currentToken)}`,
+      isLoggedIn: false,
+      backUrl: `/customer/check-billing?t=${encodeURIComponent(currentToken)}`,
+      methodSelectionUrl: `/customer/check-billing?t=${encodeURIComponent(currentToken)}`,
+      pageTitle: 'Bayar Semua dengan QRIS Dinamis'
+    });
+  } catch (error) {
+    logger.error(`[QRIS Dynamic][Public Bulk] ${error.message}`);
+    return redirectBack(payload.lookup, error.message || 'Gagal membuat QRIS dinamis.');
+  }
+});
+
+router.get('/public/payment/static/bulk/status', async (req, res) => {
+  const settings = getSettingsWithCache();
+  const payload = verifyPublicToken(req.query.t, settings.session_secret || '');
+  if (!payload) return res.status(403).json({ ok: false, message: 'Token tidak valid.' });
+
+  try {
+    const attempt = paymentAttemptSvc.getAttemptById(req.query.a);
+    const invoiceIds = normalizeInvoiceIdList(payload.invoiceIds);
+    if (!attempt || Number(attempt.customer_id) !== Number(payload.customerId) ||
+      String(attempt.gateway || '').toLowerCase() !== 'static' || !sameInvoiceIdList(attempt.invoiceIds, invoiceIds)) {
+      return res.status(404).json({ ok: false, message: 'Transaksi QRIS tidak ditemukan.' });
+    }
+    const invoices = attempt.invoiceIds.map((id) => billingSvc.getInvoiceById(id)).filter(Boolean);
+    const paid = invoices.length === attempt.invoiceIds.length && invoices.every((invoice) => String(invoice.status || '').toLowerCase() === 'paid');
+    if (paid && attempt.status !== 'paid') {
+      paymentAttemptSvc.updateAttemptStatus(attempt.id, 'paid', { message: 'Pembayaran berhasil diverifikasi.' });
+    }
+    const state = paymentAttemptSvc.getPublicState(paymentAttemptSvc.getAttemptById(attempt.id));
+    const receiptInvoice = invoices[0];
+    return res.json({
+      ok: true,
+      status: paid ? 'paid' : state?.state || 'pending',
+      paid,
+      paidAt: state?.paidAt || invoices.find((invoice) => invoice.paid_at)?.paid_at || null,
+      amount: state?.exactAmount || attempt.exactAmount,
+      expiresAt: state?.expiresAt || null,
+      receiptUrl: paid && receiptInvoice
+        ? `/customer/public/invoices/${receiptInvoice.id}/print?style=receipt&t=${encodeURIComponent(String(req.query.t || ''))}`
+        : ''
+    });
+  } catch (error) {
+    logger.error(`[QRIS Dynamic][Public Bulk Status] ${error.message}`);
+    return res.status(500).json({ ok: false, message: 'Gagal cek status pembayaran.' });
   }
 });
 
@@ -2778,18 +3582,33 @@ router.get('/public/payment/static/:invoiceId', async (req, res) => {
 
   if (!payload) return redirectBack('', 'Link pembayaran cadangan tidak valid atau sudah kadaluarsa.', '', '');
   if (String(req.params.invoiceId) !== String(payload.invoiceId)) return redirectBack(payload.lookup, 'Tagihan pembayaran cadangan tidak valid.');
-  if (!hasStaticQrisEnabled(settings)) return redirectBack(payload.lookup, 'Pembayaran online cadangan belum dikonfigurasi admin.');
 
   try {
-    let invoice = ensureStaticQrisInvoice(req.params.invoiceId);
+    let invoice = billingSvc.getInvoiceById(req.params.invoiceId);
     if (!invoice) throw new Error('Tagihan tidak ditemukan');
     if (Number(invoice.customer_id) !== Number(payload.customerId)) throw new Error('Tagihan tidak valid');
     if (String(invoice.status || '').toLowerCase() === 'paid') {
       return redirectBack(payload.lookup, '', 'Tagihan ini sudah lunas.');
     }
+    const originalInvoiceId = Number(invoice.id);
+    invoice = resolveCustomerPayableInvoice(invoice.customer_id, invoice, 'QRIS Portal Publik');
+    if (!invoice) return redirectBack(payload.lookup, '', 'Periode layanan aktif sudah lunas.');
+    if (Number(invoice.id) !== originalInvoiceId) {
+      const targetToken = signPublicToken({
+        invoiceId: Number(invoice.id),
+        customerId: Number(invoice.customer_id),
+        lookup: payload.lookup,
+        exp: Date.now() + 24 * 60 * 60 * 1000
+      }, secret);
+      return res.redirect(`/customer/public/payment/static/${encodeURIComponent(String(invoice.id))}?t=${encodeURIComponent(targetToken)}`);
+    }
     const customer = customerSvc.getCustomerById(invoice.customer_id);
-    const exactAmount = Number(invoice.qris_amount_unique || invoice.amount || 0) || 0;
-    const qrisPayload = buildDynamicQrisPayload(String(settings.qris_static_payload || '').trim(), exactAmount);
+    const attempt = getOrReserveStaticPayment({
+      customerId: invoice.customer_id,
+      invoiceIds: [invoice.id],
+      expiresInMinutes: resolveDynamicQrisExpiryMinutes(settings)
+    });
+    const qrisPayload = buildRequiredDynamicQrisPayload(settings, attempt.exactAmount);
     const qrisDataUrl = await buildDynamicQrisDataUrl(qrisPayload);
     res.render('static_qris_payment', {
       settings,
@@ -2798,12 +3617,15 @@ router.get('/public/payment/static/:invoiceId', async (req, res) => {
       qrisUrl: String(settings.qris_static_qr_url || '').trim(),
       qrisPayload,
       qrisDataUrl,
-      exactAmount,
-      qrisCode: Number(invoice.qris_unique_code || 0) || 0,
-      statusUrl: `/customer/public/payment/static/${encodeURIComponent(String(invoice.id))}/status?t=${encodeURIComponent(String(req.query.t || ''))}`,
+      exactAmount: attempt.exactAmount,
+      baseAmount: attempt.amount,
+      qrisCode: attempt.uniqueCode,
+      expiresAt: new Date(Math.min(new Date(attempt.expires_at).getTime(), new Date(getStaticQrisHours().closesAt).getTime())).toISOString(),
+      statusUrl: `/customer/public/payment/static/${encodeURIComponent(String(invoice.id))}/status?a=${encodeURIComponent(String(attempt.id))}&t=${encodeURIComponent(String(req.query.t || ''))}`,
       isLoggedIn: false,
       backUrl: `/customer/check-billing?t=${encodeURIComponent(String(req.query.t || ''))}`,
-      pageTitle: 'Bayar Online Cadangan'
+      methodSelectionUrl: `/customer/check-billing?t=${encodeURIComponent(String(req.query.t || ''))}`,
+      pageTitle: 'QRIS Dinamis'
     });
   } catch (error) {
     logger.error(`[QRIS Static][Public] ${error.message}`);
@@ -2822,13 +3644,33 @@ router.get('/public/payment/static/:invoiceId/status', async (req, res) => {
     const invoice = billingSvc.getInvoiceById(req.params.invoiceId);
     if (!invoice) return res.status(404).json({ ok: false, message: 'Tagihan tidak ditemukan.' });
     if (Number(invoice.customer_id) !== Number(payload.customerId)) return res.status(403).json({ ok: false, message: 'Tagihan tidak valid.' });
+    let attempt = paymentAttemptSvc.getAttemptById(req.query.a);
+    if (!attempt) {
+      attempt = paymentAttemptSvc.getAttemptByGatewayReference({ gateway: 'static', orderId: `STATIC-${invoice.id}` });
+    }
+    if (!attempt || Number(attempt.customer_id) !== Number(payload.customerId) ||
+      String(attempt.gateway || '').toLowerCase() !== 'static' || !sameInvoiceIdList(attempt.invoiceIds, [invoice.id])) {
+      return res.status(404).json({ ok: false, message: 'Transaksi QRIS tidak ditemukan.' });
+    }
+    if (String(invoice.status || '').toLowerCase() === 'paid') {
+      if (attempt && attempt.status !== 'paid') {
+        paymentAttemptSvc.updateAttemptStatus(attempt.id, 'paid', { message: 'Pembayaran berhasil diverifikasi.' });
+        attempt = paymentAttemptSvc.getAttemptById(attempt.id);
+      }
+    }
+    const paid = String(invoice.status || '').toLowerCase() === 'paid';
+    const attemptState = paymentAttemptSvc.getPublicState(attempt);
     return res.json({
       ok: true,
       invoiceId: Number(invoice.id || 0) || 0,
-      status: String(invoice.status || '').toLowerCase(),
-      paid: String(invoice.status || '').toLowerCase() === 'paid',
+      status: paid ? 'paid' : attemptState?.state || 'pending',
+      paid,
       paidAt: invoice.paid_at || null,
-      amount: Number(invoice.amount || 0) || 0
+      amount: Number(invoice.amount || 0) || 0,
+      expiresAt: attemptState?.expiresAt || null,
+      receiptUrl: paid
+        ? `/customer/public/invoices/${invoice.id}/print?style=receipt&t=${encodeURIComponent(String(req.query.t || ''))}`
+        : ''
     });
   } catch (error) {
     logger.error(`[QRIS Static][Public Status] ${error.message}`);
@@ -2836,7 +3678,104 @@ router.get('/public/payment/static/:invoiceId/status', async (req, res) => {
   }
 });
 
-// â”€â”€â”€ TICKETS / KELUHAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── TICKETS / KELUHAN ─────────────────────────────────────────────────────
+// Asisten bantuan otomatis pelanggan.
+router.get('/support/state', supportAssistantLimiter, (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan telah berakhir.' });
+  try {
+    return res.json({
+      ok: true,
+      data: {
+        ...supportAssistantSvc.getCustomerState(profile.id),
+        widget: ticketSvc.getCustomerWidgetState(profile.id)
+      }
+    });
+  } catch (error) {
+    logger.error(`[SupportAssistant] Gagal memuat state customerId=${profile.id}: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Bantuan otomatis belum dapat dimuat.' });
+  }
+});
+
+router.post('/support/question', supportAssistantLimiter, express.json(), (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan telah berakhir.' });
+  try {
+    return res.json({ ok: true, data: supportAssistantSvc.sendQuestion(profile.id, req.body?.question, { topicKey: req.body?.topicKey }) });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/support/topic', supportAssistantLimiter, express.json(), (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan telah berakhir.' });
+  try {
+    const session = supportAssistantSvc.startTopic(profile.id, req.body?.topicKey, { sessionId: req.body?.sessionId });
+    return res.json({ ok: true, data: session });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/support/sessions/:id/action', supportAssistantLimiter, express.json(), async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan telah berakhir.' });
+  const sessionId = Number(req.params.id || 0);
+  const action = String(req.body?.action || '').trim();
+  try {
+    let session;
+    if (action === 'diagnose') session = await supportAssistantSvc.diagnoseSession(profile.id, sessionId);
+    else if (action === 'ticket') session = supportAssistantSvc.prepareTicket(profile.id, sessionId);
+    else if (action === 'resolved') session = supportAssistantSvc.resolveSession(profile.id, sessionId);
+    else if (action === 'main_menu') session = supportAssistantSvc.showMainMenu(profile.id, sessionId);
+    else if (action === 'topic') session = supportAssistantSvc.startTopic(profile.id, req.body?.topicKey, { sessionId });
+    else throw new Error('Tindakan bantuan tidak dikenali.');
+    return res.json({ ok: true, data: session });
+  } catch (error) {
+    logger.warn(`[SupportAssistant] Action gagal customerId=${profile.id} session=${sessionId}: ${error.message}`);
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/support/sessions/:id/escalate', supportAssistantLimiter, ticketImageUpload, async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan telah berakhir.' });
+  const sessionId = Number(req.params.id || 0);
+  try {
+    const idempotencyToken = String(req.body?.idempotencyToken || '');
+    supportAssistantSvc.validateEscalationToken(profile.id, sessionId, idempotencyToken);
+    const uploadedImage = await saveTicketChatImage(req.file);
+    const result = supportAssistantSvc.escalateSession(profile.id, sessionId, uploadedImage, idempotencyToken);
+    customerSvc.addPortalNotification(profile.id, {
+      kind: 'ticket', tab: 'ticketing',
+      title: result.duplicate ? `Laporan ditambahkan ke tiket #${result.ticket.id}` : `Tiket #${result.ticket.id} berhasil dibuat`,
+      body: result.duplicate
+        ? 'Hasil pemeriksaan bantuan otomatis sudah ditambahkan ke tiket aktif Anda.'
+        : 'Laporan Anda sudah masuk antrean penanganan.'
+    }, { dedupeWindowMs: 60 * 1000 });
+    if (result.duplicate) {
+      notifyTicketReply({ ticketId: result.ticket.id, senderType: 'customer', baseUrl: resolveRequestBaseUrl(req) }).catch(() => {});
+    } else {
+      notifyTicketCreated({ ticketId: result.ticket.id, baseUrl: resolveRequestBaseUrl(req) }).catch((notifyError) => {
+        logger.warn(`[SupportAssistant] Notifikasi tiket #${result.ticket.id} gagal: ${notifyError.message || notifyError}`);
+      });
+    }
+    return res.json({
+      ok: true,
+      data: {
+        session: result.session,
+        ticketId: result.ticket.id,
+        duplicate: result.duplicate,
+        ticketUrl: `/customer/dashboard?ticket=${result.ticket.id}#ticketing`
+      }
+    });
+  } catch (error) {
+    logger.error(`[SupportAssistant] Eskalasi gagal customerId=${profile.id} session=${sessionId}: ${error.message}`);
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
 router.post('/tickets/create', ticketImageUpload, async (req, res) => {
   const profile = getSessionCustomer(req);
   if (!profile) return res.redirect('/customer/login');
@@ -2856,6 +3795,7 @@ router.post('/tickets/create', ticketImageUpload, async (req, res) => {
     const uploadedImage = await saveTicketChatImage(req.file);
     const result = ticketSvc.createTicket(customerId, subject, message, {
       sender_name: profile.name || 'Pelanggan',
+      category: req.body.category,
       ...(uploadedImage || {})
     });
     const ticketId = result.ticketId || result.lastInsertRowid;
@@ -2889,12 +3829,12 @@ router.post('/tickets/create', ticketImageUpload, async (req, res) => {
       if (settings.whatsapp_enabled) {
         const customer = customerSvc.getCustomerById(customerId);
         
-        const waMsg = `ðŸŽ« *TIKET KELUHAN BARU*\n\n` +
-                     `ðŸ‘¤ *Pelanggan:* ${customer ? customer.name : 'Unknown'}\n` +
-                     `ðŸ“ž *WhatsApp:* ${customer ? customer.phone : '-'}\n` +
-                     `ðŸ“ *Alamat:* ${customer ? customer.address : '-'}\n` +
-                     `ðŸ“ *Subjek:* ${subject}\n` +
-                     `ðŸ’¬ *Pesan:* ${message}\n\n` +
+        const waMsg = `🎫 *TIKET KELUHAN BARU*\n\n` +
+                     `👤 *Pelanggan:* ${customer ? customer.name : 'Unknown'}\n` +
+                     `📞 *WhatsApp:* ${customer ? customer.phone : '-'}\n` +
+                     `📍 *Alamat:* ${customer ? customer.address : '-'}\n` +
+                     `📝 *Subjek:* ${subject}\n` +
+                     `💬 *Pesan:* ${message}\n\n` +
                      `Silakan cek di panel Admin/Teknisi untuk menindaklanjuti.`;
 
         // Kirim ke Admin
@@ -2967,6 +3907,9 @@ router.post('/tickets/:id/messages', ticketImageUpload, async (req, res) => {
       messageId: row.id,
       baseUrl: resolveRequestBaseUrl(req)
     });
+    notifyTicketReply({ ticketId: ticket.id, senderType: 'customer', baseUrl: resolveRequestBaseUrl(req) }).catch((notifyError) => {
+      logger.warn(`[Ticket] Push balasan tiket gagal: ${notifyError.message || notifyError}`);
+    });
 
     return res.json({ ok: true, message: ticketSvc.serializeMessage(row) });
   } catch (error) {
@@ -2986,52 +3929,669 @@ router.get('/tickets/:id/messages', (req, res) => {
 
   const afterId = Math.max(0, Number(req.query.after || 0) || 0);
   const messages = ticketSvc.getTicketMessages(ticket.id, { afterId }).map(ticketSvc.serializeMessage);
+  ticketSvc.markTicketRead(ticket.id, 'customer', profile.id);
   return res.json({
     ok: true,
     ticket: {
       id: ticket.id,
       subject: ticket.subject,
       status: ticket.status,
-      updated_at: ticket.updated_at
+      status_label: ticket.status_label,
+      category_label: ticket.category_label,
+      technician_name: ticket.technician_name || '',
+      technician_phone: ticket.is_active ? (ticket.technician_phone || '') : '',
+      updated_at: ticket.updated_at,
+      waiting_stage: ticket.customer_wait_stage || '',
+      waiting_due_at: ticket.customer_wait_due_at || null,
+      can_reply: ticket.is_active === true
     },
     messages
   });
 });
 
-// â”€â”€â”€ PAYMENT ROUTES â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+router.get('/tickets/:id/tracking', (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan tidak ditemukan.' });
+  res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+  const state = ticketSvc.getTicketTrackingState(req.params.id, profile.id);
+  if (!state) return res.status(404).json({ ok: false, error: 'Tiket tidak ditemukan.' });
+  return res.json({ ok: true, state });
+});
+
+router.post('/tickets/:id/confirm-resolution', express.urlencoded({ extended: true }), (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan tidak ditemukan.' });
+  try {
+    const ticket = ticketSvc.confirmResolution(req.params.id, profile.id, {
+      result: req.body.result,
+      fixed: req.body.fixed,
+      rating: req.body.rating,
+      feedback: req.body.feedback
+    });
+    customerSvc.addPortalNotification(profile.id, {
+      kind: 'ticket', tab: 'ticketing', title: `Konfirmasi tiket #${ticket.id} tersimpan`,
+      body: ticket.status === 'resolved' ? 'Terima kasih. Tiket sudah diselesaikan.' : 'Tiket dibuka kembali dan akan ditindaklanjuti.'
+    }, { dedupeWindowMs: 60000 });
+    notifyTicketReply({ ticketId: ticket.id, senderType: 'customer', baseUrl: resolveRequestBaseUrl(req) }).catch(() => {});
+    if (isAjaxRequest(req)) return res.json({ ok: true, ticket });
+    req.session._msg = { type: 'success', text: ticket.status === 'resolved' ? 'Terima kasih, tiket sudah diselesaikan.' : 'Tiket dibuka kembali.' };
+  } catch (error) {
+    if (isAjaxRequest(req)) return res.status(400).json({ ok: false, error: error.message });
+    req.session._msg = { type: 'danger', text: error.message };
+  }
+  return res.redirect('/customer/dashboard#ticketing');
+});
+
+router.post('/tickets/:id/reopen', express.urlencoded({ extended: true }), (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, error: 'Sesi pelanggan tidak ditemukan.' });
+  try {
+    const ticket = ticketSvc.reopenTicket(req.params.id, profile.id);
+    notifyTicketReply({ ticketId: ticket.id, senderType: 'customer', baseUrl: resolveRequestBaseUrl(req) }).catch(() => {});
+    if (isAjaxRequest(req)) return res.json({ ok: true, ticket });
+    req.session._msg = { type: 'success', text: 'Tiket berhasil dibuka kembali.' };
+  } catch (error) {
+    if (isAjaxRequest(req)) return res.status(400).json({ ok: false, error: error.message });
+    req.session._msg = { type: 'danger', text: error.message };
+  }
+  return res.redirect('/customer/dashboard#ticketing');
+});
+
+// ─── PAYMENT ROUTES ────────────────────────────────────────────────────────
+function recordGatewayPaymentAttempt({ customer, invoices, gateway, method, result, expiresAt }) {
+  const safeInvoices = Array.isArray(invoices) ? invoices.filter(Boolean) : [];
+  if (!customer?.id || !safeInvoices.length || !result?.success) return null;
+  const amount = safeInvoices.reduce((sum, invoice) => sum + (Number(invoice.amount || 0) || 0), 0);
+  return paymentAttemptSvc.createAttempt({
+    customerId: customer.id,
+    invoiceIds: safeInvoices.map((invoice) => invoice.id),
+    gateway,
+    method,
+    amount,
+    exactAmount: amount,
+    orderId: result.order_id,
+    reference: result.reference,
+    paymentUrl: result.link,
+    payload: result.payload,
+    expiresAt,
+    status: 'pending',
+    statusMessage: 'Menunggu pembayaran dari gateway.'
+  });
+}
+
+function buildPaymentStatusPayload(attempt, { publicToken = '', loggedIn = false } = {}) {
+  let state = paymentAttemptSvc.getPublicState(attempt);
+  if (!state) {
+    return {
+      ok: true,
+      state: 'unpaid',
+      message: 'Belum ada transaksi pembayaran aktif.',
+      attempt: null,
+      invoices: [],
+      receiptUrl: '',
+      retryAfter: 0,
+      checkedAt: new Date().toISOString()
+    };
+  }
+  const invoices = state.invoiceIds.map((id) => billingSvc.getInvoiceById(id)).filter(Boolean);
+  const invoicesPaid = invoices.length > 0 && invoices.length === state.invoiceIds.length
+    && invoices.every(invoice => String(invoice.status || '').toLowerCase() === 'paid');
+  if (invoicesPaid) state = { ...state, state: 'paid', label: 'Pembayaran diterima', message: 'Pembayaran sudah tercatat lunas.' };
+  else if (state.state === 'paid') state = { ...state, state: 'unknown', label: 'Status perlu diperiksa', message: 'Status tagihan belum terkonfirmasi. Hubungi admin sebelum membayar ulang.' };
+  const firstInvoice = invoices[0] || null;
+  let receiptToken = publicToken;
+  if (!loggedIn && firstInvoice) {
+    const settings = getSettingsWithCache();
+    receiptToken = signPublicToken({
+      invoiceId: Number(firstInvoice.id),
+      customerId: Number(firstInvoice.customer_id),
+      lookup: String(firstInvoice.customer_code || firstInvoice.customer_phone || firstInvoice.customer_id || ''),
+      exp: Date.now() + 15 * 60 * 1000
+    }, settings.session_secret || '');
+  }
+  const receiptUrl = firstInvoice && state.state === 'paid'
+    ? (loggedIn
+        ? `/customer/invoices/${firstInvoice.id}/print?style=receipt`
+        : `/customer/public/invoices/${firstInvoice.id}/print?style=receipt&t=${encodeURIComponent(receiptToken)}`)
+    : '';
+  const lastCheckedMs = attempt?.last_checked_at ? new Date(attempt.last_checked_at).getTime() : 0;
+  const retryAfter = Number.isFinite(lastCheckedMs) && lastCheckedMs > 0
+    ? Math.max(0, Math.ceil((30000 - (Date.now() - lastCheckedMs)) / 1000))
+    : 0;
+  return {
+    ok: true,
+    state: state.state,
+    message: state.message || state.label,
+    attempt: state,
+    invoices: invoices.map((invoice) => ({
+      id: Number(invoice.id),
+      periodMonth: Number(invoice.period_month),
+      periodYear: Number(invoice.period_year),
+      amount: Number(invoice.amount || 0),
+      status: String(invoice.status || '').toLowerCase()
+    })),
+    receiptUrl,
+    retryAfter,
+    checkedAt: state.checkedAt || new Date().toISOString()
+  };
+}
+
+async function refreshPaymentAttempt(attempt, req) {
+  if (!attempt) throw new Error('Transaksi pembayaran tidak ditemukan.');
+  if (attempt.gateway === 'doku') return (await dokuPayments.refresh(attempt.id)).attempt;
+  if (['paid', 'failed', 'expired'].includes(String(attempt.status || '').toLowerCase())) return attempt;
+  const lastCheckedMs = attempt.last_checked_at ? new Date(attempt.last_checked_at).getTime() : 0;
+  const remainingMs = Number.isFinite(lastCheckedMs) && lastCheckedMs > 0
+    ? Math.max(0, 30000 - (Date.now() - lastCheckedMs))
+    : 0;
+  if (remainingMs > 0) {
+    const error = new Error('Status baru saja diperiksa. Tunggu sebentar sebelum mencoba lagi.');
+    error.retryAfter = Math.ceil(remainingMs / 1000);
+    throw error;
+  }
+  if (String(attempt.gateway || '').toLowerCase() === 'manual') {
+    return paymentAttemptSvc.updateAttemptStatus(attempt.id, attempt.status, {
+      message: attempt.status_message || 'Menunggu transfer atau verifikasi admin.',
+      checked: true
+    });
+  }
+  try {
+    const result = await paymentSvc.reconcileGatewayTransaction(attempt);
+    if (result.status === 'paid') {
+      return paymentAttemptSvc.settleAttempt(attempt.id, {
+        paidBy: String(attempt.gateway || 'Gateway'),
+        note: `Otomatis setelah cek status ${attempt.gateway}`,
+        actor: {
+          type: 'system', id: null, name: `Rekonsiliasi ${attempt.gateway}`,
+          ip: req.ip, userAgent: req.headers['user-agent'] || ''
+        },
+        message: 'Pembayaran berhasil diverifikasi.',
+        payload: result.payload
+      });
+    }
+    return paymentAttemptSvc.updateAttemptStatus(attempt.id, result.status, {
+      message: result.status === 'pending'
+        ? 'Pembayaran masih menunggu penyelesaian.'
+        : result.status === 'expired'
+          ? 'Waktu pembayaran sudah berakhir.'
+          : result.status === 'failed'
+            ? 'Pembayaran tidak berhasil diproses.'
+            : 'Status provider belum dapat dipastikan.',
+      payload: result.payload,
+      checked: true
+    });
+  } catch (error) {
+    logger.warn(`[Payment] Rekonsiliasi transaksi #${attempt.id} gagal: ${error.message}`);
+    return paymentAttemptSvc.updateAttemptStatus(attempt.id, 'unknown', {
+      message: 'Gateway belum dapat dihubungi. Pembayaran Anda tidak dianggap gagal.',
+      checked: true
+    });
+  }
+}
+
+function getLoggedCustomerUnpaidInvoices(customerId) {
+  const id = Number(customerId || 0);
+  if (!Number.isFinite(id) || id <= 0) return [];
+  const invoices = sortInvoicesForBulkPayment(
+    (billingSvc.getUnpaidInvoicesByCustomerId(id) || [])
+      .filter((invoice) => Number(invoice.customer_id || 0) === id)
+      .filter((invoice) => String(invoice.status || '').trim().toLowerCase() === 'unpaid')
+      .filter((invoice) => Number(invoice.amount || 0) > 0)
+  );
+  return resolveCustomerPayableInvoices(id, invoices, 'Portal Pelanggan');
+}
+
+function resolveCustomerPayableInvoices(customerId, invoices = [], actorName = 'Portal Pelanggan') {
+  const rows = Array.isArray(invoices) ? invoices.filter(Boolean) : [];
+  const resolution = billingSvc.resolvePrepaidRecoveryPaymentTarget(
+    customerId,
+    rows.map((invoice) => invoice.id),
+    new Date(),
+    { actorName }
+  );
+  if (!resolution.applies) return rows;
+  if (resolution.redirected && resolution.invoices.length) {
+    logger.info(`[Payment] Pelanggan isolir customerId=${Number(customerId)} diarahkan ke periode aktif ${resolution.periodMonth}/${resolution.periodYear}.`);
+  }
+  return resolution.invoices;
+}
+
+function resolveCustomerPayableInvoice(customerId, invoice, actorName = 'Portal Pelanggan') {
+  return resolveCustomerPayableInvoices(customerId, invoice ? [invoice] : [], actorName)[0] || null;
+}
+
+function getAutomaticPaymentChannels(channels = []) {
+  return (Array.isArray(channels) ? channels : []).filter((channel) => {
+    if (!channel || !channel.active) return false;
+    const code = String(channel.code || '').trim().toUpperCase();
+    return Boolean(code);
+  });
+}
+
+function getReusableBulkPaymentLink(invoices, gateway, method) {
+  const rows = Array.isArray(invoices) ? invoices.filter(Boolean) : [];
+  if (rows.length < 2) return '';
+  const first = rows[0];
+  if (!canReuseInvoicePaymentLink(first, gateway, method)) return '';
+  const link = String(first.payment_link || '').trim();
+  const orderId = String(first.payment_order_id || '').trim();
+  const expiresAt = first.payment_expires_at ? new Date(first.payment_expires_at).getTime() : 0;
+  if (!link || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return '';
+  const reusable = rows.every((invoice) => (
+    canReuseInvoicePaymentLink(invoice, gateway, method) &&
+    String(invoice.payment_link || '').trim() === link &&
+    String(invoice.payment_order_id || '').trim() === orderId &&
+    new Date(invoice.payment_expires_at || 0).getTime() === expiresAt
+  ));
+  return reusable ? link : '';
+}
+
+function redirectCustomerBilling(req, res, text, type = 'warning') {
+  if (req.session && text) req.session._msg = { type, text };
+  return res.redirect('/customer/dashboard#billing');
+}
+
+function resolvePublicPaymentAccess(token) {
+  const settings = getSettingsWithCache();
+  const payload = verifyPublicToken(token, settings.session_secret || '');
+  const customerId = Number(payload?.customerId || 0);
+  if (!payload || !Number.isFinite(customerId) || customerId <= 0) return null;
+  const customer = customerSvc.getCustomerById(customerId);
+  return customer ? { payload, customer, token: String(token || '') } : null;
+}
+
+router.get('/public/payments/progress', (req, res) => {
+  const access = resolvePublicPaymentAccess(req.query.t);
+  if (!access) return res.status(403).json({ ok: false, message: 'Tautan sudah berakhir. Buka ulang tagihan Anda.' });
+  const data = customerPaymentProgressSvc.getProgress(db, access.customer.id, { invoiceId: Number(req.query.invoiceId) || 0 });
+  res.set('Cache-Control', 'private, no-store');
+  return data ? res.json({ ok: true, ...data }) : res.status(404).json({ ok: false });
+});
+
+router.get('/api/payments/progress', (req, res) => {
+  const customer = getSessionCustomer(req);
+  if (!customer) return res.status(401).json({ ok: false, message: 'Sesi berakhir. Silakan masuk kembali.' });
+  const data = customerPaymentProgressSvc.getProgress(db, customer.id, { invoiceId: Number(req.query.invoiceId) || 0 });
+  res.set('Cache-Control', 'private, no-store');
+  return data ? res.json({ ok: true, ...data }) : res.status(404).json({ ok: false });
+});
+
+router.get('/public/payments/status', (req, res) => {
+  const access = resolvePublicPaymentAccess(req.query.t);
+  if (!access) return res.status(403).json({ ok: false, state: 'unknown', message: 'Akses cek pembayaran sudah berakhir.' });
+  const attempt = paymentAttemptSvc.getLatestAttemptForCustomer(access.customer.id);
+  return res.json(buildPaymentStatusPayload(attempt, { publicToken: access.token, loggedIn: false }));
+});
+
+router.post('/public/payments/:id/refresh', express.urlencoded({ extended: true }), async (req, res) => {
+  const access = resolvePublicPaymentAccess(req.body.token || req.query.t);
+  if (!access) return res.status(403).json({ ok: false, state: 'unknown', message: 'Akses cek pembayaran sudah berakhir.' });
+  const attempt = paymentAttemptSvc.getAttemptById(req.params.id);
+  if (!attempt || attempt.customer_id !== Number(access.customer.id)) {
+    return res.status(404).json({ ok: false, state: 'unknown', message: 'Transaksi pembayaran tidak ditemukan.' });
+  }
+  try {
+    const refreshed = await refreshPaymentAttempt(attempt, req);
+    return res.json(buildPaymentStatusPayload(refreshed, { publicToken: access.token, loggedIn: false }));
+  } catch (error) {
+    return res.status(error.retryAfter ? 429 : 400).json({
+      ...buildPaymentStatusPayload(paymentAttemptSvc.getAttemptById(attempt.id), { publicToken: access.token, loggedIn: false }),
+      ok: false,
+      message: error.message,
+      retryAfter: Number(error.retryAfter || 0)
+    });
+  }
+});
+
+router.post('/public/payments/:id/verify', express.urlencoded({ extended: true }), async (req, res) => {
+  const access = resolvePublicPaymentAccess(req.body.token || req.query.t);
+  if (!access) return res.status(403).json({ ok: false, message: 'Akses cek pembayaran sudah berakhir.' });
+  try {
+    const verification = paymentAttemptSvc.requestVerification(req.params.id, access.customer.id, req.body.note);
+    const detail = paymentAttemptSvc.getVerification(verification.id);
+    notifyPaymentVerification({ verification: detail, baseUrl: resolveRequestBaseUrl(req) }).catch(() => {});
+    return res.json({
+      ...buildPaymentStatusPayload(paymentAttemptSvc.getAttemptById(req.params.id), { publicToken: access.token, loggedIn: false }),
+      ok: true,
+      message: 'Permintaan pengecekan sudah dikirim ke admin.'
+    });
+  } catch (error) {
+    return res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+router.get('/api/payments/status', (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, state: 'unknown', message: 'Sesi pelanggan berakhir.' });
+  const attempt = paymentAttemptSvc.getLatestAttemptForCustomer(profile.id);
+  return res.json(buildPaymentStatusPayload(attempt, { loggedIn: true }));
+});
+
+router.post('/api/payments/:id/refresh', express.urlencoded({ extended: true }), async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, state: 'unknown', message: 'Sesi pelanggan berakhir.' });
+  const attempt = paymentAttemptSvc.getAttemptById(req.params.id);
+  if (!attempt || attempt.customer_id !== Number(profile.id)) {
+    return res.status(404).json({ ok: false, state: 'unknown', message: 'Transaksi pembayaran tidak ditemukan.' });
+  }
+  try {
+    const refreshed = await refreshPaymentAttempt(attempt, req);
+    return res.json(buildPaymentStatusPayload(refreshed, { loggedIn: true }));
+  } catch (error) {
+    return res.status(error.retryAfter ? 429 : 400).json({
+      ...buildPaymentStatusPayload(paymentAttemptSvc.getAttemptById(attempt.id), { loggedIn: true }),
+      ok: false,
+      message: error.message,
+      retryAfter: Number(error.retryAfter || 0)
+    });
+  }
+});
+
+router.post('/api/payments/:id/verify', express.urlencoded({ extended: true }), async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, message: 'Sesi pelanggan berakhir.' });
+  try {
+    const verification = paymentAttemptSvc.requestVerification(req.params.id, profile.id, req.body.note);
+    const detail = paymentAttemptSvc.getVerification(verification.id);
+    notifyPaymentVerification({ verification: detail, baseUrl: resolveRequestBaseUrl(req) }).catch(() => {});
+    return res.json({
+      ...buildPaymentStatusPayload(paymentAttemptSvc.getAttemptById(req.params.id), { loggedIn: true }),
+      ok: true,
+      message: 'Permintaan pengecekan sudah dikirim ke admin.'
+    });
+  } catch (error) {
+    return res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+router.get('/payment/select/bulk', async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.redirect('/customer/login');
+
+  try {
+    const settings = getSettingsWithCache();
+    const invoices = getLoggedCustomerUnpaidInvoices(profile.id);
+    if (invoices.length < 2) {
+      if (invoices.length === 1) {
+        return res.redirect(`/customer/payment/select/${encodeURIComponent(String(invoices[0].id))}`);
+      }
+      return redirectCustomerBilling(req, res, 'Tidak ada tagihan yang perlu dibayar.', 'info');
+    }
+
+    const customer = customerSvc.getCustomerById(profile.id) || profile;
+    if (gatewayPolicy.selected(settings) === 'doku' && dokuAdapter.ready(settings)) {
+      const result = await dokuPayments.create({
+        customerId: profile.id,
+        invoiceIds: invoices.map((invoice) => invoice.id),
+        baseUrl: resolveRequestBaseUrl(req)
+      });
+      return res.redirect(result.redirect);
+    }
+    const paymentChannels = getAutomaticPaymentChannels(await getCustomerPaymentChannels(settings));
+    if (!paymentChannels.length) {
+      return redirectCustomerBilling(
+        req,
+        res,
+        'Bayar semua belum tersedia. Silakan bayar satu tagihan atau hubungi admin.'
+      );
+    }
+
+    const paymentTotalAmount = invoices.reduce(
+      (sum, invoice) => sum + (Number(invoice.amount || 0) || 0),
+      0
+    );
+
+    return res.render('customer_payment_methods', {
+      settings,
+      invoice: invoices[0],
+      invoices,
+      customer,
+      paymentChannels,
+      paymentMode: 'bulk',
+      paymentTotalAmount,
+      paymentPeriods: formatBulkInvoicePeriods(invoices),
+      paymentCreateAction: '/customer/payment/create/bulk'
+    });
+  } catch (error) {
+    logger.error(`[Payment] Select bulk method error: ${error.message}`);
+    return redirectCustomerBilling(req, res, 'Gagal menyiapkan Bayar Semua. Silakan coba lagi.');
+  }
+});
+
+router.post('/payment/create/bulk', async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.redirect('/customer/login');
+
+  let bulkLockKey = '';
+  try {
+    const settings = getSettingsWithCache();
+    const invoicesToPay = getLoggedCustomerUnpaidInvoices(profile.id);
+    const expectedInvoiceIds = normalizeInvoiceIdList(req.body.invoice_ids);
+    const currentInvoiceIds = invoicesToPay.map((invoice) => Number(invoice.id)).filter(Boolean);
+
+    if (invoicesToPay.length < 2) {
+      return redirectCustomerBilling(
+        req,
+        res,
+        invoicesToPay.length
+          ? 'Daftar tagihan sudah berubah. Silakan bayar tagihan yang tersisa.'
+          : 'Semua tagihan sudah lunas.',
+        invoicesToPay.length ? 'warning' : 'success'
+      );
+    }
+
+    if (
+      !expectedInvoiceIds.length ||
+      expectedInvoiceIds.length !== currentInvoiceIds.length ||
+      expectedInvoiceIds.some((id, index) => id !== currentInvoiceIds[index])
+    ) {
+      return redirectCustomerBilling(
+        req,
+        res,
+        'Status tagihan sudah berubah. Daftar telah diperbarui, silakan periksa kembali.'
+      );
+    }
+
+    const selectedGateway = gatewayPolicy.selected(settings);
+    const requestedMethod = selectedGateway === 'doku'
+      ? 'DOKU_CHECKOUT'
+      : String(req.body.method || '').trim().toUpperCase().slice(0, 40);
+    if (requestedMethod === 'STATICQRIS' && isInternalQrisReady(settings)) {
+      return res.redirect('/customer/payment/static/bulk');
+    }
+
+    const paymentChannels = getAutomaticPaymentChannels(await getCustomerPaymentChannels(settings));
+    const allowedMethods = new Set(
+      paymentChannels.map((channel) => String(channel.code || '').trim().toUpperCase()).filter(Boolean)
+    );
+    const defaultMethod = choosePreferredCustomerPaymentMethod(paymentChannels, settings);
+    const method = String(
+      selectedGateway === 'doku' ? 'DOKU_CHECKOUT' : (req.body.method || defaultMethod)
+    ).trim().toUpperCase().slice(0, 40);
+    if (!method || !allowedMethods.has(method)) {
+      return redirectCustomerBilling(
+        req,
+        res,
+        'Metode Bayar Semua tidak tersedia. Silakan pilih payment gateway yang aktif.'
+      );
+    }
+
+    if (method === 'MANUAL_TRANSFER') {
+      paymentAttemptSvc.reserveManualAttempt({
+        customerId: profile.id,
+        invoiceIds: currentInvoiceIds
+      });
+      return redirectCustomerBilling(
+        req,
+        res,
+        'Nominal transfer unik untuk seluruh tagihan sudah disiapkan. Transfer sesuai nominal tepat.',
+        'info'
+      );
+    }
+
+    const gateway = await resolveCustomerPaymentGateway(settings, method);
+
+    if (gateway === 'doku') {
+      const result = await dokuPayments.create({ customerId: profile.id, invoiceIds: currentInvoiceIds, baseUrl: resolveRequestBaseUrl(req) });
+      return res.redirect(result.redirect);
+    }
+    const customer = customerSvc.getCustomerById(profile.id) || profile;
+    const reusablePaymentLink = getReusableBulkPaymentLink(invoicesToPay, gateway, method);
+    if (reusablePaymentLink) return res.redirect(reusablePaymentLink);
+
+    bulkLockKey = `${Number(profile.id)}:${currentInvoiceIds.join(',')}:${method}`;
+    if (customerBulkPaymentLocks.has(bulkLockKey)) {
+      return redirectCustomerBilling(
+        req,
+        res,
+        'Pembayaran sedang disiapkan. Mohon tunggu dan jangan menekan tombol berulang kali.',
+        'info'
+      );
+    }
+    customerBulkPaymentLocks.add(bulkLockKey);
+
+    const paymentTotalAmount = invoicesToPay.reduce(
+      (sum, invoice) => sum + (Number(invoice.amount || 0) || 0),
+      0
+    );
+    const bulkMetadata = buildBulkPaymentMetadata(customer, invoicesToPay, paymentTotalAmount);
+    const firstInvoice = invoicesToPay[0];
+    const invoiceForGateway = {
+      ...firstInvoice,
+      amount: paymentTotalAmount,
+      item_name: `Tagihan Internet ${invoicesToPay.length} bulan (${bulkMetadata.periods})`,
+      description: `Pembayaran gabungan tagihan ${bulkMetadata.periods}`,
+      sku: `BULK-${Number(customer.id || profile.id)}-${currentInvoiceIds.join('_')}`
+    };
+    const appUrl = resolveRequestBaseUrl(req);
+    const gatewayReturnOptions = {
+      orderPrefix: 'BULK',
+      itemName: invoiceForGateway.item_name,
+      description: invoiceForGateway.description,
+      sku: invoiceForGateway.sku,
+      returnPath: '/customer/dashboard#billing'
+    };
+
+    let result;
+    if (gateway === 'midtrans') {
+      result = await paymentSvc.createMidtransTransaction(invoiceForGateway, customer, method, appUrl, gatewayReturnOptions);
+    } else if (gateway === 'xendit') {
+      result = await paymentSvc.createXenditTransaction(invoiceForGateway, customer, method, appUrl, gatewayReturnOptions);
+    } else if (gateway === 'duitku') {
+      result = await paymentSvc.createDuitkuTransaction(invoiceForGateway, customer, method, appUrl, gatewayReturnOptions);
+    } else {
+      try {
+        result = await paymentSvc.createTripayTransaction(invoiceForGateway, customer, method, appUrl, gatewayReturnOptions);
+      } catch (error) {
+        logger.warn(`[Payment] Tripay bulk gagal untuk ${currentInvoiceIds.join(',')}: ${error.message}`);
+        if (canFallbackToStaticQris(gateway, method, settings)) {
+          return res.redirect('/customer/payment/static/bulk');
+        }
+        return redirectCustomerBilling(
+          req,
+          res,
+          'Payment gateway sedang gangguan. Silakan bayar satu tagihan atau coba lagi beberapa saat.'
+        );
+      }
+    }
+
+    if (!result || !result.success || !result.link) {
+      return redirectCustomerBilling(
+        req,
+        res,
+        'Payment gateway gagal membuat transaksi. Silakan bayar satu tagihan atau coba lagi.'
+      );
+    }
+
+    const resolvedExpiresAt = resolvePaymentExpiresAt(gateway, result) || gatewayDefaultExpiresAtIso(gateway);
+    const storedPayload = {
+      gateway_payload: result.payload || null,
+      billing_meta: bulkMetadata
+    };
+
+    currentInvoiceIds.forEach((invoiceId) => {
+      billingSvc.updatePaymentInfo(invoiceId, {
+        gateway,
+        method,
+        order_id: result.order_id,
+        link: result.link,
+        reference: result.reference,
+        payload: storedPayload,
+        expires_at: resolvedExpiresAt
+      });
+    });
+    recordGatewayPaymentAttempt({
+      customer,
+      invoices: invoicesToPay,
+      gateway,
+      method,
+      result,
+      expiresAt: resolvedExpiresAt
+    });
+
+    logger.info(`[Payment] New link created for BULK ${currentInvoiceIds.join(',')} via ${gateway}/${method}`);
+    return res.redirect(result.link);
+  } catch (error) {
+    logger.error(`[Payment] Create bulk error: ${error.message}`);
+    return redirectCustomerBilling(
+      req,
+      res,
+      'Gagal membuat transaksi Bayar Semua. Tidak ada tagihan yang diubah.'
+    );
+  } finally {
+    if (bulkLockKey) customerBulkPaymentLocks.delete(bulkLockKey);
+  }
+});
+
 router.get('/payment/create/:invoiceId', async (req, res) => {
   const profile = getSessionCustomer(req);
   if (!profile) return res.redirect('/customer/login');
   
   try {
     const settings = getSettingsWithCache();
-    const inv = billingSvc.getInvoiceById(req.params.invoiceId);
+    let inv = billingSvc.getInvoiceById(req.params.invoiceId);
     
     if (!inv) throw new Error('Tagihan tidak ditemukan');
     if (inv.status === 'paid') throw new Error('Tagihan ini sudah lunas.');
     if (Number(inv.customer_id) !== Number(profile.id)) throw new Error('Tagihan tidak valid untuk akun ini.');
+    inv = resolveCustomerPayableInvoice(profile.id, inv, 'Portal Pelanggan');
+    if (!inv) throw new Error('Periode layanan aktif sudah lunas.');
 
-    const paymentChannels = await getCustomerPaymentChannels(settings);
-    const activeChannels = (Array.isArray(paymentChannels) ? paymentChannels : []).filter((channel) => channel && channel.active);
-    const defaultMethod = choosePreferredCustomerPaymentMethod(activeChannels, settings);
-    let method = String(req.query.method || defaultMethod).trim().toUpperCase();
-    let gateway = await resolveCustomerPaymentGateway(settings, method);
-
-    if (method === 'STATICQRIS' && hasStaticQrisEnabled(settings)) {
+    const selectedGateway = gatewayPolicy.selected(settings);
+    const requestedMethod = selectedGateway === 'doku'
+      ? 'DOKU_CHECKOUT'
+      : String(req.query.method || '').trim().toUpperCase().slice(0, 40);
+    if (requestedMethod === 'STATICQRIS' && isInternalQrisReady(settings)) {
       return res.redirect(`/customer/payment/static/${encodeURIComponent(String(inv.id))}`);
     }
 
+    const paymentChannels = await getCustomerPaymentChannels(settings);
+    const activeChannels = (Array.isArray(paymentChannels) ? paymentChannels : []).filter((channel) => channel && channel.active);
+    const allowedMethods = new Set(activeChannels.map((channel) => String(channel.code || '').trim().toUpperCase()).filter(Boolean));
+    const defaultMethod = choosePreferredCustomerPaymentMethod(activeChannels, settings);
+    let method = String(
+      selectedGateway === 'doku' ? 'DOKU_CHECKOUT' : (req.query.method || defaultMethod)
+    ).trim().toUpperCase();
+    if (!method || !allowedMethods.has(method)) {
+      throw new Error('Metode pembayaran tidak tersedia. Silakan pilih metode yang aktif.');
+    }
+    if (method === 'MANUAL_TRANSFER') {
+      paymentAttemptSvc.reserveManualAttempt({ customerId: profile.id, invoiceIds: [inv.id] });
+      return res.redirect('/customer/dashboard#billing');
+    }
+    let gateway = await resolveCustomerPaymentGateway(settings, method);
+
+    if (gateway === 'doku') {
+      const result = await dokuPayments.create({ customerId: profile.id, invoiceIds: [inv.id], baseUrl: resolveRequestBaseUrl(req) });
+      return res.redirect(result.redirect);
+    }
     if (gateway === 'tripay') {
       try {
         const channels = await paymentSvc.getTripayChannels();
         const allowed = new Set((channels || []).filter((c) => c && c.active).map(c => String(c.code || '').toUpperCase()));
-        if (!allowed.has(method)) {
-          method = 'QRIS';
-          gateway = await resolveCustomerPaymentGateway(settings, method);
-        }
-      } catch {
-        method = 'QRIS';
-        gateway = await resolveCustomerPaymentGateway(settings, method);
+        if (!allowed.has(method)) throw new Error('Kanal Tripay yang dipilih sedang tidak tersedia.');
+      } catch (error) {
+        throw new Error(error.message || 'Daftar kanal Tripay belum dapat diperiksa. Silakan coba lagi.');
       }
     }
 
@@ -3108,6 +4668,14 @@ router.get('/payment/create/:invoiceId', async (req, res) => {
         payload: result.payload,
         expires_at: resolvedExpiresAt
       });
+      recordGatewayPaymentAttempt({
+        customer: cust,
+        invoices: [inv],
+        gateway,
+        method,
+        result,
+        expiresAt: resolvedExpiresAt
+      });
 
       logger.info(`[Payment] New link created for INV-${inv.id} via ${gateway}/${method}`);
       res.redirect(result.link);
@@ -3126,13 +4694,23 @@ router.get('/payment/select/:invoiceId', async (req, res) => {
 
   try {
     const settings = getSettingsWithCache();
-    const inv = billingSvc.getInvoiceById(req.params.invoiceId);
+    let inv = billingSvc.getInvoiceById(req.params.invoiceId);
 
     if (!inv) throw new Error('Tagihan tidak ditemukan');
     if (String(inv.status || '').toLowerCase() === 'paid') throw new Error('Tagihan ini sudah lunas.');
     if (Number(inv.customer_id) !== Number(profile.id)) throw new Error('Tagihan tidak valid untuk akun ini.');
+    inv = resolveCustomerPayableInvoice(profile.id, inv, 'Portal Pelanggan');
+    if (!inv) throw new Error('Periode layanan aktif sudah lunas.');
 
     const customer = customerSvc.getCustomerById(inv.customer_id);
+    if (gatewayPolicy.selected(settings) === 'doku' && dokuAdapter.ready(settings)) {
+      const result = await dokuPayments.create({
+        customerId: profile.id,
+        invoiceIds: [inv.id],
+        baseUrl: resolveRequestBaseUrl(req)
+      });
+      return res.redirect(result.redirect);
+    }
     const paymentChannels = await getCustomerPaymentChannels(settings);
     const activeChannels = (Array.isArray(paymentChannels) ? paymentChannels : []).filter((channel) => channel && channel.active);
 
@@ -3143,8 +4721,13 @@ router.get('/payment/select/:invoiceId', async (req, res) => {
     res.render('customer_payment_methods', {
       settings,
       invoice: inv,
+      invoices: [inv],
       customer: customer || profile,
-      paymentChannels: activeChannels
+      paymentChannels: activeChannels,
+      paymentMode: 'single',
+      paymentTotalAmount: Number(inv.amount || 0) || 0,
+      paymentPeriods: formatBulkInvoicePeriods([inv]),
+      paymentCreateAction: `/customer/payment/create/${encodeURIComponent(String(inv.id))}`
     });
   } catch (error) {
     logger.error(`[Payment] Select method error: ${error.message}`);
@@ -3153,25 +4736,100 @@ router.get('/payment/select/:invoiceId', async (req, res) => {
   }
 });
 
+router.get('/payment/static/bulk', async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.redirect('/customer/login');
+
+  const settings = getSettingsWithCache();
+
+  try {
+    const invoices = getLoggedCustomerUnpaidInvoices(profile.id);
+    if (invoices.length < 2) throw new Error('Bayar Semua membutuhkan minimal dua tagihan yang belum dibayar.');
+    const customer = customerSvc.getCustomerById(profile.id) || profile;
+    const attempt = getOrReserveStaticPayment({
+      customerId: profile.id,
+      invoiceIds: invoices.map((invoice) => invoice.id),
+      expiresInMinutes: resolveDynamicQrisExpiryMinutes(settings)
+    });
+    const qrisPayload = buildRequiredDynamicQrisPayload(settings, attempt.exactAmount);
+    const qrisDataUrl = await buildDynamicQrisDataUrl(qrisPayload);
+    return res.render('static_qris_payment', {
+      settings,
+      invoice: invoices[0],
+      invoices,
+      customer,
+      qrisUrl: '',
+      qrisPayload,
+      qrisDataUrl,
+      exactAmount: attempt.exactAmount,
+      baseAmount: attempt.amount,
+      qrisCode: attempt.uniqueCode,
+      expiresAt: new Date(Math.min(new Date(attempt.expires_at).getTime(), new Date(getStaticQrisHours().closesAt).getTime())).toISOString(),
+      isBulkPayment: true,
+      statusUrl: `/customer/payment/static/bulk/status?a=${encodeURIComponent(String(attempt.id))}`,
+      isLoggedIn: true,
+      backUrl: '/customer/dashboard#billing-section',
+      methodSelectionUrl: '/customer/payment/select/bulk',
+      pageTitle: 'Bayar Semua dengan QRIS Dinamis'
+    });
+  } catch (error) {
+    logger.error(`[QRIS Dynamic][Bulk] ${error.message}`);
+    return redirectCustomerBilling(req, res, error.message || 'Gagal membuat QRIS dinamis.');
+  }
+});
+
+router.get('/payment/static/bulk/status', async (req, res) => {
+  const profile = getSessionCustomer(req);
+  if (!profile) return res.status(401).json({ ok: false, message: 'Sesi pelanggan berakhir.' });
+
+  try {
+    const attempt = paymentAttemptSvc.getAttemptById(req.query.a);
+    if (!attempt || Number(attempt.customer_id) !== Number(profile.id) || String(attempt.gateway || '').toLowerCase() !== 'static') {
+      return res.status(404).json({ ok: false, message: 'Transaksi QRIS tidak ditemukan.' });
+    }
+    const invoices = attempt.invoiceIds.map((id) => billingSvc.getInvoiceById(id)).filter(Boolean);
+    const paid = invoices.length === attempt.invoiceIds.length && invoices.every((invoice) => String(invoice.status || '').toLowerCase() === 'paid');
+    if (paid && attempt.status !== 'paid') {
+      paymentAttemptSvc.updateAttemptStatus(attempt.id, 'paid', { message: 'Pembayaran berhasil diverifikasi.' });
+    }
+    const state = paymentAttemptSvc.getPublicState(paymentAttemptSvc.getAttemptById(attempt.id));
+    const receiptInvoice = invoices[0];
+    return res.json({
+      ok: true,
+      status: paid ? 'paid' : state?.state || 'pending',
+      paid,
+      paidAt: state?.paidAt || invoices.find((invoice) => invoice.paid_at)?.paid_at || null,
+      amount: state?.exactAmount || attempt.exactAmount,
+      expiresAt: state?.expiresAt || null,
+      receiptUrl: paid && receiptInvoice ? `/customer/invoices/${receiptInvoice.id}/print?style=receipt` : ''
+    });
+  } catch (error) {
+    logger.error(`[QRIS Dynamic][Bulk Status] ${error.message}`);
+    return res.status(500).json({ ok: false, message: 'Gagal cek status pembayaran.' });
+  }
+});
+
 router.get('/payment/static/:invoiceId', async (req, res) => {
   const profile = getSessionCustomer(req);
   if (!profile) return res.redirect('/customer/login');
 
   const settings = getSettingsWithCache();
-  if (!hasStaticQrisEnabled(settings)) {
-    req.session._msg = { type: 'warning', text: 'Pembayaran online cadangan belum dikonfigurasi admin.' };
-    return res.redirect('/customer/dashboard');
-  }
 
   try {
-    let invoice = ensureStaticQrisInvoice(req.params.invoiceId);
+    let invoice = billingSvc.getInvoiceById(req.params.invoiceId);
     if (!invoice) throw new Error('Tagihan tidak ditemukan');
     if (String(invoice.status || '').toLowerCase() === 'paid') throw new Error('Tagihan ini sudah lunas.');
     if (Number(invoice.customer_id) !== Number(profile.id)) throw new Error('Tagihan tidak valid untuk akun ini.');
+    invoice = resolveCustomerPayableInvoice(profile.id, invoice, 'QRIS Portal Pelanggan');
+    if (!invoice) throw new Error('Periode layanan aktif sudah lunas.');
 
     const customer = customerSvc.getCustomerById(invoice.customer_id);
-    const exactAmount = Number(invoice.qris_amount_unique || invoice.amount || 0) || 0;
-    const qrisPayload = buildDynamicQrisPayload(String(settings.qris_static_payload || '').trim(), exactAmount);
+    const attempt = getOrReserveStaticPayment({
+      customerId: invoice.customer_id,
+      invoiceIds: [invoice.id],
+      expiresInMinutes: resolveDynamicQrisExpiryMinutes(settings)
+    });
+    const qrisPayload = buildRequiredDynamicQrisPayload(settings, attempt.exactAmount);
     const qrisDataUrl = await buildDynamicQrisDataUrl(qrisPayload);
     res.render('static_qris_payment', {
       settings,
@@ -3180,12 +4838,15 @@ router.get('/payment/static/:invoiceId', async (req, res) => {
       qrisUrl: String(settings.qris_static_qr_url || '').trim(),
       qrisPayload,
       qrisDataUrl,
-      exactAmount,
-      qrisCode: Number(invoice.qris_unique_code || 0) || 0,
-      statusUrl: `/customer/payment/static/${encodeURIComponent(String(invoice.id))}/status`,
+      exactAmount: attempt.exactAmount,
+      baseAmount: attempt.amount,
+      qrisCode: attempt.uniqueCode,
+      expiresAt: new Date(Math.min(new Date(attempt.expires_at).getTime(), new Date(getStaticQrisHours().closesAt).getTime())).toISOString(),
+      statusUrl: `/customer/payment/static/${encodeURIComponent(String(invoice.id))}/status?a=${encodeURIComponent(String(attempt.id))}`,
       isLoggedIn: true,
       backUrl: '/customer/dashboard#billing-section',
-      pageTitle: 'Bayar Online Cadangan'
+      methodSelectionUrl: `/customer/payment/select/${encodeURIComponent(String(invoice.id))}`,
+      pageTitle: 'QRIS Dinamis'
     });
   } catch (error) {
     req.session._msg = { type: 'danger', text: error.message || 'Gagal membuka pembayaran online cadangan.' };
@@ -3201,13 +4862,33 @@ router.get('/payment/static/:invoiceId/status', async (req, res) => {
     const invoice = billingSvc.getInvoiceById(req.params.invoiceId);
     if (!invoice) return res.status(404).json({ ok: false, message: 'Tagihan tidak ditemukan.' });
     if (Number(invoice.customer_id) !== Number(profile.id)) return res.status(403).json({ ok: false, message: 'Tagihan tidak valid untuk akun ini.' });
+    let attempt = paymentAttemptSvc.getAttemptById(req.query.a);
+    if (!attempt) {
+      attempt = paymentAttemptSvc.getAttemptByGatewayReference({ gateway: 'static', orderId: `STATIC-${invoice.id}` });
+    }
+    if (!attempt || Number(attempt.customer_id) !== Number(profile.id) ||
+      String(attempt.gateway || '').toLowerCase() !== 'static' || !sameInvoiceIdList(attempt.invoiceIds, [invoice.id])) {
+      return res.status(404).json({ ok: false, message: 'Transaksi QRIS tidak ditemukan.' });
+    }
+    if (String(invoice.status || '').toLowerCase() === 'paid') {
+      if (attempt && attempt.status !== 'paid') {
+        paymentAttemptSvc.updateAttemptStatus(attempt.id, 'paid', { message: 'Pembayaran berhasil diverifikasi.' });
+        attempt = paymentAttemptSvc.getAttemptById(attempt.id);
+      }
+    }
+    const paid = String(invoice.status || '').toLowerCase() === 'paid';
+    const attemptState = paymentAttemptSvc.getPublicState(attempt);
     return res.json({
       ok: true,
       invoiceId: Number(invoice.id || 0) || 0,
-      status: String(invoice.status || '').toLowerCase(),
-      paid: String(invoice.status || '').toLowerCase() === 'paid',
+      status: paid ? 'paid' : attemptState?.state || 'pending',
+      paid,
       paidAt: invoice.paid_at || null,
-      amount: Number(invoice.amount || 0) || 0
+      amount: Number(invoice.amount || 0) || 0,
+      expiresAt: attemptState?.expiresAt || null,
+      receiptUrl: paid
+        ? `/customer/invoices/${invoice.id}/print?style=receipt`
+        : ''
     });
   } catch (error) {
     logger.error(`[QRIS Static][Status] ${error.message}`);
@@ -3246,7 +4927,6 @@ router.post('/payment/callback', express.json(), async (req, res) => {
   const jsonBody = req.rawBody || JSON.stringify(req.body || {});
   let gatewayOrderId = null;
   let gatewayReferenceId = null;
-  let invoiceIdCandidate = null;
   let status = null;
   let gateway = null;
 
@@ -3254,11 +4934,9 @@ router.post('/payment/callback', express.json(), async (req, res) => {
   if (tripaySignature) {
     if (paymentSvc.verifyTripayWebhook(jsonBody, tripaySignature, settings.tripay_private_key)) {
       const { merchant_ref, reference, status: tpStatus } = req.body;
-      const parts = String(merchant_ref || '').split('-');
       gatewayOrderId = String(merchant_ref || '') || null;
       gatewayReferenceId = String(reference || '') || null;
-      invoiceIdCandidate = parts[1] || null;
-      status = normalizeGatewayPaidStatus(tpStatus, 'tripay');
+      status = paymentSvc.normalizeProviderStatus(tpStatus, 'tripay');
       gateway = 'Tripay';
     } else {
       logger.error(`[Webhook] Signature Tripay tidak valid ref=${req.body?.merchant_ref || '-'} reference=${req.body?.reference || '-'} status=${req.body?.status || '-'}`);
@@ -3269,11 +4947,12 @@ router.post('/payment/callback', express.json(), async (req, res) => {
   else if (req.body.transaction_status && req.body.order_id) {
     const serverKey = settings.midtrans_server_key;
     if (paymentSvc.verifyMidtransWebhook(req.body, serverKey)) {
-      const { order_id, transaction_status } = req.body;
-      const parts = String(order_id || '').split('-');
+      const { order_id, transaction_status, fraud_status } = req.body;
       gatewayOrderId = String(order_id || '') || null;
-      invoiceIdCandidate = parts[1] || null;
-      status = normalizeGatewayPaidStatus(transaction_status, 'midtrans');
+      status = paymentSvc.normalizeProviderStatus(transaction_status, 'midtrans');
+      if (String(transaction_status || '').toLowerCase() === 'capture' && fraud_status && String(fraud_status).toLowerCase() !== 'accept') {
+        status = String(fraud_status).toLowerCase() === 'deny' ? 'failed' : 'pending';
+      }
       gateway = 'Midtrans';
     } else {
       logger.error('[Webhook] Signature Midtrans tidak valid');
@@ -3290,10 +4969,8 @@ router.post('/payment/callback', express.json(), async (req, res) => {
     const xenditToken = req.headers['x-callback-token'];
     if (xenditToken === settings.xendit_callback_token) {
       const { external_id, status: xStatus } = req.body;
-      const parts = String(external_id || '').split('-');
       gatewayOrderId = String(external_id || '') || null;
-      invoiceIdCandidate = parts[1] || null;
-      status = normalizeGatewayPaidStatus(xStatus, 'xendit');
+      status = paymentSvc.normalizeProviderStatus(xStatus, 'xendit');
       gateway = 'Xendit';
     } else {
       logger.error('[Webhook] Callback Token Xendit tidak valid');
@@ -3304,10 +4981,8 @@ router.post('/payment/callback', express.json(), async (req, res) => {
   else if (req.body.merchantCode && req.body.merchantOrderId && req.body.resultCode) {
     if (paymentSvc.verifyDuitkuWebhook(req.body, settings.duitku_api_key)) {
       const { merchantOrderId, resultCode } = req.body;
-      const parts = String(merchantOrderId || '').split('-');
       gatewayOrderId = String(merchantOrderId || '') || null;
-      invoiceIdCandidate = parts[1] || null;
-      status = normalizeGatewayPaidStatus(resultCode, 'duitku');
+      status = paymentSvc.normalizeProviderStatus(resultCode, 'duitku');
       gateway = 'Duitku';
     } else {
       logger.error('[Webhook] Signature Duitku tidak valid');
@@ -3355,18 +5030,74 @@ router.post('/payment/callback', express.json(), async (req, res) => {
     });
   }
 
+  const customerPaymentAttempt = gateway
+    ? paymentAttemptSvc.getAttemptByGatewayReference({
+        gateway,
+        orderId: gatewayOrderId,
+        reference: gatewayReferenceId
+      })
+    : null;
+  if (customerPaymentAttempt) {
+    paymentEventEntityType = customerPaymentAttempt.invoiceIds.length > 1 ? 'invoice_bulk' : 'invoice';
+    paymentEventEntityId = Number(customerPaymentAttempt.invoiceIds[0] || 0) || null;
+    try {
+      if (status === 'paid') {
+        await paymentAttemptSvc.settleAttempt(customerPaymentAttempt.id, {
+          paidBy: gateway,
+          note: `Otomatis via Webhook ${gateway}`,
+          actor: {
+            type: 'system', id: null, name: `Webhook ${gateway}`,
+            ip: req.ip, userAgent: req.headers['user-agent'] || ''
+          },
+          message: 'Pembayaran berhasil diverifikasi.',
+          payload: req.body
+        });
+      } else {
+        paymentAttemptSvc.updateAttemptStatus(customerPaymentAttempt.id, status || 'unknown', {
+          message: status === 'pending'
+            ? 'Pembayaran masih menunggu penyelesaian.'
+            : status === 'expired'
+              ? 'Waktu pembayaran sudah berakhir.'
+              : status === 'failed'
+                ? 'Pembayaran tidak berhasil diproses.'
+                : 'Status pembayaran belum dapat dipastikan.',
+          payload: req.body,
+          checked: true
+        });
+      }
+      return res.json({ success: true });
+    } catch (error) {
+      paymentEventFailure = error;
+      logger.error(`[Webhook] Gagal memproses payment attempt #${customerPaymentAttempt.id}: ${error.message}`);
+      return res.status(500).json({ success: false, message: 'Status diterima tetapi gagal diterapkan.' });
+    }
+  }
+
+  if (paymentIntegritySvc.hasGatewayAttemptClaim({
+    gateway,
+    orderId: gatewayOrderId,
+    reference: gatewayReferenceId
+  })) {
+    paymentEventFailure = new Error('Order atau referensi gateway bertentangan dengan transaksi tersimpan.');
+    logger.error(`[Webhook] Konflik payment attempt gateway=${gateway} order=${gatewayOrderId || '-'}`);
+    return res.status(503).json({ success: false, message: 'Transaksi perlu diperiksa admin.' });
+  }
+
+  if ((gatewayOrderId || gatewayReferenceId) && ['pending', 'expired', 'failed'].includes(status)) {
+    const order = findPublicVoucherOrderByGatewayRefs(gatewayOrderId, gatewayReferenceId);
+    if (order) {
+      paymentEventEntityType = 'public_voucher_order';
+      paymentEventEntityId = Number(order.id || 0) || null;
+      if (order.payment_gateway !== 'static' && !['paid', 'fulfilled'].includes(String(order.status || '').toLowerCase())) {
+        db.prepare('UPDATE public_voucher_orders SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?')
+          .run(status, order.id);
+      }
+      return res.json({ success: true });
+    }
+  }
+
   if ((gatewayOrderId || gatewayReferenceId) && status === 'paid') {
-    const lookupValues = getGatewayOrderLookupValues(gatewayOrderId, gatewayReferenceId);
-    const order = lookupValues.length
-      ? db.prepare(`
-          SELECT *
-          FROM public_voucher_orders
-          WHERE payment_order_id IN (${lookupValues.map(() => '?').join(',')})
-             OR payment_reference IN (${lookupValues.map(() => '?').join(',')})
-          ORDER BY id ASC
-          LIMIT 1
-        `).get(...lookupValues, ...lookupValues)
-      : null;
+    const order = findPublicVoucherOrderByGatewayRefs(gatewayOrderId, gatewayReferenceId);
     if (order) {
       const orderId = Number(order.id || 0);
       if (!Number.isFinite(orderId) || orderId <= 0) return res.json({ success: true });
@@ -3387,128 +5118,29 @@ router.post('/payment/callback', express.json(), async (req, res) => {
       if (!fresh) return res.json({ success: true });
       if (String(fresh.status) === 'fulfilled' && fresh.voucher_code) return res.json({ success: true });
 
-      try {
-        let profileOnLogin = '';
-        try {
-          const profiles = await mikrotikService.getHotspotUserProfiles(fresh.router_id ?? null);
-          const profile = (profiles || []).find((item) => String(item?.name || '') === String(fresh.profile_name || ''));
-          profileOnLogin = profile?.onLogin || profile?.['on-login'] || '';
-        } catch (profileError) {
-          logger.warn(`[Webhook] Gagal membaca on-login profile voucher ${fresh.profile_name}: ${profileError.message}`);
-        }
+      // The paid state is durable; a worker retries issuance even if gateway callbacks stop.
+      const fulfillment = await require('../services/publicVoucherFulfillmentService').fulfill(orderId);
+      return res.json({ success: true, processing: !fulfillment.ok });
 
-        let created = null;
-        let attempt = 0;
-        while (attempt < 10) {
-          attempt++;
-          const reservation = voucherCodeSvc.createReservedCode({
-            length: 6,
-            charset: 'mixed',
-            source: 'public-order-pending',
-            routerId: fresh.router_id ?? null
-          });
-          const code = reservation.code;
-          const pass = code;
-          const comment = `pub-${orderId}-${code}-${fresh.profile_name}`;
-          const userData = buildHotspotVoucherUser({
-            code,
-            password: pass,
-            profile: fresh.profile_name,
-            validity: fresh.validity,
-            trackingComment: comment,
-            onLogin: profileOnLogin,
-            mikhmonManaged: Boolean(parseMikhmonOnLogin(profileOnLogin)) || Boolean(fresh.validity)
-          });
-
-          try {
-            await mikrotikService.addHotspotUser(userData, fresh.router_id ?? null);
-            created = { code, pass, comment, reservation };
-            break;
-          } catch (e) {
-            const msg = String(e?.message || e || '').toLowerCase();
-            const isDup = msg.includes('already') || msg.includes('exist') || msg.includes('duplicate');
-            if (isDup) {
-              voucherCodeSvc.finalizeReservation(reservation, {
-                source: 'mikrotik-existing',
-                routerId: fresh.router_id ?? null
-              });
-              continue;
-            }
-            voucherCodeSvc.releaseReservation(reservation);
-            throw e;
-          }
-        }
-        if (!created) throw new Error('Gagal membuat voucher (kode duplikat terlalu sering)');
-
-        db.prepare(`
-          UPDATE public_voucher_orders
-          SET status='fulfilled',
-              fulfilled_at=CURRENT_TIMESTAMP,
-              voucher_code=?,
-              voucher_password=?,
-              voucher_comment=?,
-              updated_at=CURRENT_TIMESTAMP
-          WHERE id=?
-        `).run(created.code, created.pass, created.comment, orderId);
-        voucherCodeSvc.finalizeReservation(created.reservation, {
-          source: 'public-order',
-          sourceId: orderId,
-          routerId: fresh.router_id ?? null
-        });
-
-        if (settings.whatsapp_enabled) {
-          try {
-            const ready = await whatsappGateway.ensureReady(15000);
-            if (!ready) throw new Error('WhatsApp belum terhubung');
-            if (!fresh.buyer_phone) throw new Error('Nomor WhatsApp pembeli kosong');
-            const msg =
-              `ðŸŽ« *VOUCHER HOTSPOT*\n\n` +
-              `âœ… Pembayaran diterima via *${gateway}*\n` +
-              `ðŸ“¦ Paket: *${fresh.profile_name}* (${fresh.validity || '-'})\n` +
-              `ðŸ’° Harga: Rp ${Number(fresh.price || 0).toLocaleString('id-ID')}\n\n` +
-              `ðŸ‘¤ User: *${created.code}*\n` +
-              `ðŸ”‘ Pass: *${created.pass}*\n\n` +
-              `Terima kasih.`;
-            await whatsappGateway.sendText(fresh.buyer_phone, msg);
-            db.prepare(`
-              UPDATE public_voucher_orders
-              SET wa_sent=1, wa_sent_at=CURRENT_TIMESTAMP, wa_error='', updated_at=CURRENT_TIMESTAMP
-              WHERE id=?
-            `).run(orderId);
-          } catch (waErr) {
-            db.prepare(`
-              UPDATE public_voucher_orders
-              SET wa_sent=0, wa_error=?, updated_at=CURRENT_TIMESTAMP
-              WHERE id=?
-            `).run(String(waErr?.message || waErr || ''), orderId);
-          }
-        }
-      } catch (e) {
-        logger.error(`[Webhook] Voucher fulfill gagal (order=${orderId}): ${e.message}`);
-        paymentEventFailure = e;
-        return res.status(500).json({ success: false, message: 'Pembayaran diterima, pembuatan voucher perlu dicoba ulang.' });
-      }
-
-      return res.json({ success: true });
     }
 
-    const paymentInfoInvoice = lookupValues.length
-      ? db.prepare(`
-          SELECT *
-          FROM invoices
-          WHERE payment_order_id IN (${lookupValues.map(() => '?').join(',')})
-             OR payment_reference IN (${lookupValues.map(() => '?').join(',')})
-          ORDER BY id ASC
-          LIMIT 1
-        `).get(...lookupValues, ...lookupValues)
-      : null;
+    const legacyMatch = paymentIntegritySvc.findLegacyGatewayInvoices({
+      gateway, orderId: gatewayOrderId, reference: gatewayReferenceId
+    });
+    if (legacyMatch.ambiguous) {
+      paymentEventFailure = new Error('Nomor order gateway dipakai lebih dari satu pelanggan.');
+      logger.error(`[Webhook] Konflik identitas order gateway=${gateway} order=${gatewayOrderId || '-'}`);
+      return res.status(503).json({ success: false, message: 'Transaksi perlu diperiksa admin.' });
+    }
+    const paymentInfoInvoice = legacyMatch.invoices[0] || null;
     const bulkMeta = extractBulkPaymentMetadata(paymentInfoInvoice?.payment_payload);
     if (bulkMeta && bulkMeta.invoiceIds.length > 1) {
-      const bulkInvoices = sortInvoicesForBulkPayment(bulkMeta.invoiceIds
-        .map((invoiceId) => billingSvc.getInvoiceById(invoiceId))
-        .filter(Boolean)
-        .filter((invoice) => Number(invoice.customer_id || 0) === Number(bulkMeta.customerId || invoice.customer_id || 0)));
-      if (!bulkInvoices.length) return res.json({ success: true });
+      if (!paymentIntegritySvc.validateLegacyBulkInvoices(legacyMatch.invoices, bulkMeta)) {
+        paymentEventFailure = new Error('Daftar atau nominal tagihan gabungan tidak cocok dengan order gateway.');
+        logger.error(`[Webhook] Identitas Bayar Semua tidak cocok gateway=${gateway} order=${gatewayOrderId || '-'}`);
+        return res.status(503).json({ success: false, message: 'Transaksi perlu diperiksa admin.' });
+      }
+      const bulkInvoices = sortInvoicesForBulkPayment(bulkMeta.invoiceIds.map((invoiceId) => billingSvc.getInvoiceById(invoiceId)));
       paymentEventEntityType = 'invoice_bulk';
       paymentEventEntityId = Number(bulkInvoices[0]?.id || 0) || null;
 
@@ -3529,7 +5161,7 @@ router.post('/payment/callback', express.json(), async (req, res) => {
       const firstInvoice = bulkInvoices[0];
       const customer = customerSvc.getCustomerById(firstInvoice.customer_id);
       if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-        const prepaidCoverage = billingSvc.getPrepaidCoverage(customer.id);
+        const prepaidCoverage = billingSvc.getPaymentCoverage(customer.id);
         if (prepaidCoverage.covered) {
           logger.info(`[Webhook] Mengaktifkan kembali pelanggan ${customer.name} secara otomatis setelah bayar gabungan.`);
           await customerSvc.activateCustomer(customer.id);
@@ -3543,7 +5175,7 @@ router.post('/payment/callback', express.json(), async (req, res) => {
           if (!customer.phone) throw new Error('Nomor WhatsApp pelanggan kosong');
           const totalPaid = bulkInvoices.reduce((sum, invoice) => sum + (Number(invoice.amount || 0) || 0), 0);
           const periods = formatBulkInvoicePeriods(bulkInvoices);
-          const msg = `âœ… *PEMBAYARAN BERHASIL*\n\nTerima kasih Kak *${customer.name}*,\n\nPembayaran gabungan tagihan internet periode *${periods}* telah kami terima via *${gateway}*.\n\nðŸ’° *Total:* Rp ${totalPaid.toLocaleString('id-ID')}\nðŸ•’ *Waktu:* ${new Date().toLocaleString('id-ID')}\n\nStatus tagihan yang dibayar sudah lunas.`;
+          const msg = `✅ *PEMBAYARAN BERHASIL*\n\nTerima kasih Kak *${customer.name}*,\n\nPembayaran gabungan tagihan internet periode *${periods}* telah kami terima via *${gateway}*.\n\n💰 *Total:* Rp ${totalPaid.toLocaleString('id-ID')}\n🕒 *Waktu:* ${new Date().toLocaleString('id-ID')}\n\nStatus tagihan yang dibayar sudah lunas.`;
           await whatsappGateway.sendText(customer.phone, msg);
         }
       } catch (waErr) {
@@ -3553,10 +5185,12 @@ router.post('/payment/callback', express.json(), async (req, res) => {
       return res.json({ success: true });
     }
 
-    const idNum = Number(invoiceIdCandidate || 0);
-    if (!Number.isFinite(idNum) || idNum <= 0) {
-      return res.json({ success: true });
+    if (legacyMatch.invoices.length !== 1 || bulkMeta) {
+      paymentEventFailure = new Error('Order gateway tidak terhubung ke satu tagihan yang valid.');
+      logger.error(`[Webhook] Order tidak cocok dengan tagihan gateway=${gateway} order=${gatewayOrderId || '-'}`);
+      return res.status(503).json({ success: false, message: 'Transaksi perlu diperiksa admin.' });
     }
+    const idNum = Number(paymentInfoInvoice.id);
 
     logger.info(`[Webhook] Pembayaran diterima via ${gateway} untuk Invoice ID: ${idNum}`);
     paymentEventEntityType = 'invoice';
@@ -3582,7 +5216,7 @@ router.post('/payment/callback', express.json(), async (req, res) => {
         if (!customer.phone) {
           throw new Error('Nomor WhatsApp pelanggan kosong');
         }
-        const msg = `âœ… *PEMBAYARAN BERHASIL*\n\nTerima kasih Kak *${customer.name}*,\n\nPembayaran tagihan internet periode *${checkInv.period_month}/${checkInv.period_year}* telah kami terima via *${gateway}*.\n\nðŸ’° *Total:* Rp ${checkInv.amount.toLocaleString('id-ID')}\nðŸ“… *Waktu:* ${new Date().toLocaleString('id-ID')}\n\nStatus layanan Anda kini telah aktif. Selamat berinternet kembali! ðŸš€`;
+        const msg = `✅ *PEMBAYARAN BERHASIL*\n\nTerima kasih Kak *${customer.name}*,\n\nPembayaran tagihan internet periode *${checkInv.period_month}/${checkInv.period_year}* telah kami terima via *${gateway}*.\n\n💰 *Total:* Rp ${checkInv.amount.toLocaleString('id-ID')}\n📅 *Waktu:* ${new Date().toLocaleString('id-ID')}\n\nStatus layanan Anda kini telah aktif. Selamat berinternet kembali! 🚀`;
         const sent = await whatsappTemplateMedia.sendTemplateMessage(
           customer.phone,
           buildPaidWhatsappMessage(customer, checkInv, gateway, settings, resolveRequestBaseUrl(req)),
@@ -3597,7 +5231,7 @@ router.post('/payment/callback', express.json(), async (req, res) => {
       }
 
       if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-        const prepaidCoverage = billingSvc.getPrepaidCoverage(customer.id);
+        const prepaidCoverage = billingSvc.getPaymentCoverage(customer.id);
         if (prepaidCoverage.covered) {
           logger.info(`[Webhook] Mengaktifkan kembali pelanggan ${customer.name} secara otomatis.`);
           await customerSvc.activateCustomer(customer.id);

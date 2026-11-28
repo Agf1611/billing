@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1284,7 +1284,7 @@ function renderOnuTable(stats = {}, id) {
         <td data-label="ONU">
           <div class="onu-name-cell">
             <span class="onu-name-main">${onu.name || '-'}</span>
-            <span class="onu-name-meta">${onu.id || '-'}${onu.firmware && onu.firmware !== '-' ? ` â€¢ FW ${onu.firmware}` : ''}</span>
+            <span class="onu-name-meta">${onu.id || '-'}${onu.firmware && onu.firmware !== '-' ? ` • FW ${onu.firmware}` : ''}</span>
           </div>
         </td>
         <td data-label="MAC ONU"><code class="sn-mac">${onu.mac || '-'}</code></td>

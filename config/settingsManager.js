@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { logger } = require('./logger');
+const { normalizeBrandingSettings } = require('../services/brandingService');
 
 let settingsCache = null;
 let settingsCacheTime = 0;
@@ -68,10 +69,10 @@ function getOperationalSettingsPath() {
 function getSettings() {
   const publicSettings = readSettingsFile(publicSettingsPath, { silent: true });
   const privateSettings = readSettingsFile(privateSettingsPath, { silent: true });
-  return {
+  return normalizeBrandingSettings({
     ...publicSettings,
     ...privateSettings
-  };
+  });
 }
 
 function getSettingsWithCache() {

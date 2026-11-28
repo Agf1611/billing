@@ -56,6 +56,7 @@
       <div class="alert-agent alert-<%= msg.type === 'error' ? 'danger' : msg.type === 'warning' ? 'warning' : 'success' %>"><%= msg.text %></div>
     <% } %>
     <section class="hero">
+      <span class="page-eyebrow"><i class="bi bi-clock-history"></i> Transaksi</span>
       <h1>Riwayat Transaksi</h1>
       <p>Semua mutasi agen: topup saldo, pembayaran tagihan, dan penjualan voucher.</p>
     </section>
@@ -65,7 +66,7 @@
         <span class="pill"><%= historyTxs.length %> mutasi</span>
       </div>
       <div class="bd">
-        <div class="grid grid-2" style="margin-bottom:12px">
+        <div class="grid grid-2 history-kpi-row">
           <div class="kpi">
             <div class="lbl">Topup Saldo</div>
             <div class="val">Rp <%= Number(txSummary.topupAmount || 0).toLocaleString('id-ID') %></div>
@@ -140,7 +141,7 @@
                     <% if (tx.voucher_batch_id) { %>
                       <a class="btn-mini" href="/agent/vouchers/batches/<%= tx.voucher_batch_id %>"><i class="bi bi-ticket-perforated"></i> Detail Voucher</a>
                       <% if (Number(tx.voucher_count || 0) > 1) { %>
-                        <a class="btn-mini" href="/agent/vouchers/batches/<%= tx.voucher_batch_id %>/print" target="_blank" data-agent-print-confirm data-ready-count="<%= Math.max(0, Number(tx.voucher_count || 0) - Number(tx.voucher_sold_count || 0) - Number(tx.voucher_printed_count || 0)) %>" data-total-count="<%= Number(tx.voucher_count || 0) %>"><i class="bi bi-printer"></i> Print A4</a>
+                        <a class="btn-mini" href="/agent/vouchers/batches/<%= tx.voucher_batch_id %>/print" data-agent-print-confirm data-ready-count="<%= Math.max(0, Number(tx.voucher_count || 0) - Number(tx.voucher_sold_count || 0) - Number(tx.voucher_printed_count || 0)) %>" data-total-count="<%= Number(tx.voucher_count || 0) %>"><i class="bi bi-printer"></i> Print A4</a>
                       <% } %>
                     <% } %>
                     <% if (tx.voucher_code) { %>

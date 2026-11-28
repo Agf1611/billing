@@ -3,7 +3,7 @@ const db = require('../config/database');
 const { getSettingsWithCache } = require('../config/settingsManager');
 const { normalizePhoneDigits } = require('./phoneService');
 const notificationQueue = require('./notificationQueueService');
-const { buildAdminPushExternalId } = require('./pushNotificationService');
+const { buildAdminPushExternalId, isPushAvailable } = require('./pushNotificationService');
 const { resolveAppBaseUrl } = require('./publicLinkService');
 const { logger } = require('../config/logger');
 const networkIntegration = require('./networkIntegrationService');
@@ -21,6 +21,20 @@ function countStatus(table, statuses = []) {
       SELECT COUNT(*) AS total FROM ${table}
       WHERE lower(trim(status)) IN (${safeStatuses.map(() => '?').join(',')})
     `).get(...safeStatuses)?.total || 0);
+  } catch (_) {
+    return 0;
+  }
+}
+
+function countActiveTickets() {
+  if (!tableExists('tickets')) return 0;
+  try {
+    return Number(db.prepare(`
+      SELECT COUNT(*) AS total
+      FROM tickets
+      WHERE archived_at IS NULL
+        AND lower(trim(status)) IN ('open','pending','assigned','en_route','in_progress','process','waiting_customer')
+    `).get()?.total || 0);
   } catch (_) {
     return 0;
   }
@@ -47,18 +61,19 @@ function getSnapshot() {
           AND matched_agent_topup_id IS NULL
       `).get()?.total || 0)
     : 0;
-  const openTickets = countStatus('tickets', ['open', 'pending', 'in_progress', 'process']);
+  const openTickets = countActiveTickets();
   const approvals =
     countStatus('technician_customer_requests', ['pending']) +
     countStatus('customer_profile_change_requests', ['pending']) +
     countStatus('customer_package_change_requests', ['pending']) +
     countStatus('collector_payment_requests', ['pending']);
   const openOutages = countStatus('mass_outage_incidents', ['open']);
+  const openIspOutages = countStatus('isp_outage_incidents', ['open']);
   const failedNetworkSyncs = networkIntegration.getRecentFailures(8);
   const networkFailed = failedNetworkSyncs.length;
   const queueFailed = Number(queueStats.failed || 0);
   const webhookFailed = Number(paymentEvents?.failed || 0) + Number(paymentEvents?.stale || 0);
-  const severity = (openOutages > 0 || webhookFailed > 0 || queueFailed > 0 || networkFailed > 0)
+  const severity = (openOutages > 0 || openIspOutages > 0 || webhookFailed > 0 || queueFailed > 0 || networkFailed > 0)
     ? 'critical'
     : ((Number(queueStats.pending || 0) > 25 || unmatchedPaymentNotifs > 0 || openTickets > 0 || approvals > 0) ? 'warning' : 'healthy');
 
@@ -94,7 +109,7 @@ function getSnapshot() {
       completed24h: Number(paymentEvents?.completed_24h || 0),
       unmatched24h: unmatchedPaymentNotifs
     },
-    operations: { openTickets, approvals, openOutages, networkFailed },
+    operations: { openTickets, approvals, openOutages, openIspOutages, networkFailed },
     failedJobs,
     failedWebhooks,
     failedNetworkSyncs,
@@ -116,11 +131,12 @@ function runOperationalAlert() {
     q: snapshot.queue.failed,
     w: snapshot.payments.failed,
     o: snapshot.operations.openOutages,
+    i: snapshot.operations.openIspOutages,
     n: snapshot.operations.networkFailed
   })).digest('hex').slice(0, 12);
   const hourKey = new Date().toISOString().slice(0, 13);
   const title = 'NOC perlu perhatian';
-  const body = `Antrean gagal ${snapshot.queue.failed}, webhook bermasalah ${snapshot.payments.failed}, sinkron jaringan gagal ${snapshot.operations.networkFailed}, gangguan aktif ${snapshot.operations.openOutages}.`;
+  const body = `Antrean gagal ${snapshot.queue.failed}, webhook bermasalah ${snapshot.payments.failed}, sinkron jaringan gagal ${snapshot.operations.networkFailed}, gangguan pelanggan ${snapshot.operations.openOutages}, gangguan ISP ${snapshot.operations.openIspOutages}.`;
   const targetUrl = '/admin/monitoring#noc';
 
   try {
@@ -140,13 +156,15 @@ function runOperationalAlert() {
   }
 
   const username = String(settings.admin_username || 'admin').trim() || 'admin';
-  notificationQueue.enqueuePushExternalIds([buildAdminPushExternalId({ username })], {
-    title,
-    message: body,
-    targetUrl,
-    audience: 'admin',
-    data: { kind: 'noc_alert', signature }
-  }, { dedupeKey: `noc-push:${hourKey}:${signature}`, priority: 10 });
+  if (isPushAvailable(settings)) {
+    notificationQueue.enqueuePushExternalIds([buildAdminPushExternalId({ username })], {
+      title,
+      message: body,
+      targetUrl,
+      audience: 'admin',
+      data: { kind: 'noc_alert', signature }
+    }, { dedupeKey: `noc-push:${hourKey}:${signature}`, priority: 10 });
+  }
 
   const nocPhones = splitPhones(settings.whatsapp_noc_numbers);
   const fallbackPhones = nocPhones.length ? nocPhones : splitPhones(settings.whatsapp_admin_numbers);

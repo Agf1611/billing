@@ -1,167 +1,13 @@
 <%- include('partials/header') %>
 
-<style>
-  .monitoring-head{
-    display:flex;
-    align-items:flex-start;
-    justify-content:space-between;
-    gap:12px;
-    margin-bottom:12px;
-  }
-  .monitoring-head h5{
-    margin:0;
-    font-size:21px;
-    font-weight:900;
-    letter-spacing:0;
-  }
-  .monitoring-head p{
-    margin:5px 0 0;
-    color:var(--tech-muted);
-    font-size:12px;
-    line-height:1.5;
-  }
-  .monitoring-refresh{
-    width:42px;
-    height:42px;
-    border-radius:15px;
-    border:1px solid var(--tech-border);
-    background:linear-gradient(180deg, rgba(111,141,255,.14), rgba(111,141,255,.08));
-    color:var(--tech-primary);
-    display:inline-flex;
-    align-items:center;
-    justify-content:center;
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
-  }
-  .monitoring-stats{
-    display:grid;
-    grid-template-columns:repeat(3, minmax(0, 1fr));
-    gap:10px;
-    margin-bottom:12px;
-  }
-  .monitoring-stat{
-    padding:12px 13px;
-    border-radius:20px;
-    border:1px solid var(--tech-border);
-    background:linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.03));
-    box-shadow:var(--tech-shadow);
-    cursor:pointer;
-    transition:transform .18s ease, border-color .18s ease, background .18s ease;
-  }
-  .monitoring-stat.active{
-    border-color:rgba(111,141,255,.34);
-    background:linear-gradient(180deg, rgba(111,141,255,.14), rgba(111,141,255,.06));
-    transform:translateY(-1px);
-  }
-  .monitoring-stat-label{
-    display:block;
-    margin-bottom:8px;
-    color:var(--tech-muted);
-    font-size:10px;
-    text-transform:uppercase;
-    letter-spacing:.08em;
-    font-weight:800;
-  }
-  .monitoring-stat-value{
-    font-size:24px;
-    font-weight:900;
-    line-height:1;
-    letter-spacing:0;
-  }
-  .monitoring-filter-row{
-    display:flex;
-    flex-wrap:wrap;
-    gap:8px;
-    margin-top:12px;
-  }
-  .monitoring-filter-chip{
-    border:none;
-    display:inline-flex;
-    align-items:center;
-    gap:6px;
-    padding:8px 12px;
-    border-radius:999px;
-    background:var(--tech-panel-soft);
-    color:var(--tech-text);
-    font-size:11px;
-    font-weight:800;
-    border:1px solid var(--tech-border);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
-  }
-  .monitoring-filter-chip.active{
-    background:linear-gradient(180deg, rgba(111,141,255,.18), rgba(111,141,255,.08));
-    border-color:rgba(111,141,255,.3);
-    color:var(--tech-primary);
-  }
-  .monitoring-device-actions{
-    display:grid;
-    grid-template-columns:repeat(4, minmax(0, 1fr));
-    gap:8px;
-  }
-  .monitoring-device-actions .btn{
-    min-height:44px;
-    border-radius:15px;
-    display:inline-flex;
-    align-items:center;
-    justify-content:center;
-    gap:6px;
-    font-size:11px;
-    font-weight:800;
-    padding:8px 6px;
-  }
-  .monitoring-action-mini{
-    display:flex;
-    flex-direction:column;
-    align-items:center;
-    gap:3px;
-    line-height:1;
-  }
-  .monitoring-action-mini i{font-size:14px}
-  .monitoring-action-mini small{font-size:9px;font-weight:800;letter-spacing:.02em}
-  .monitoring-disabled-note{
-    font-size:10px;
-    color:var(--tech-muted);
-    margin-top:6px;
-  }
-  .monitoring-detail-grid{
-    display:grid;
-    grid-template-columns:repeat(2, minmax(0, 1fr));
-    gap:8px;
-  }
-  .monitoring-detail-cell{
-    border:1px solid var(--tech-border);
-    border-radius:16px;
-    padding:10px 11px;
-    background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.025));
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
-  }
-  .monitoring-detail-label{
-    display:block;
-    margin-bottom:5px;
-    font-size:10px;
-    text-transform:uppercase;
-    letter-spacing:.08em;
-    color:var(--tech-muted);
-    font-weight:800;
-  }
-  .monitoring-detail-value{
-    font-size:12px;
-    line-height:1.45;
-    color:var(--tech-text);
-    word-break:break-word;
-  }
-  @media (max-width:576px){
-    .monitoring-stats{grid-template-columns:repeat(2, minmax(0, 1fr))}
-    .monitoring-stat:last-child{grid-column:1 / -1}
-    .monitoring-detail-grid{grid-template-columns:1fr}
-  }
-</style>
+
 
 <div class="monitoring-head">
   <div>
     <h5>Monitoring ONU</h5>
     <p>Kelola perangkat pelanggan di lapangan dengan tampilan yang lebih nyaman di mode gelap maupun terang.</p>
   </div>
-  <button class="monitoring-refresh" onclick="loadDevices()" aria-label="Refresh perangkat">
+  <button class="monitoring-refresh" id="monitoring-refresh" onclick="loadDevices({ force: true })" aria-label="Refresh perangkat">
     <i class="bi bi-arrow-clockwise"></i>
   </button>
 </div>
@@ -188,7 +34,7 @@
 <div class="t-card">
   <div class="input-group tech-input-group">
     <span class="input-group-text"><i class="bi bi-search"></i></span>
-    <input type="text" id="search-input" class="form-control tech-field shadow-none" placeholder="Cari nama, nomor pelanggan, akun PPPoE, serial number, atau tag..." oninput="filterDevices()">
+    <input type="search" id="search-input" aria-label="Cari perangkat pelanggan" class="form-control tech-field shadow-none" placeholder="Nama, akun PPPoE, serial number, atau tag" oninput="filterDevices()">
   </div>
   <div class="field-hint">Cari cepat berdasarkan identitas pelanggan atau perangkat agar teknisi lebih cepat menemukan ONU yang sedang dicek.</div>
   <div class="monitoring-filter-row">
@@ -206,9 +52,9 @@
   </div>
 </div>
 
-<div class="modal fade" id="actionModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered mx-3">
-    <div class="modal-content tech-modal-card">
+<div class="modal fade tech-modal-card" id="actionModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
       <div class="modal-header">
         <h6 class="modal-title" id="modalTitle">Ubah Pengaturan</h6>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -240,9 +86,9 @@
   </div>
 </div>
 
-<div class="modal fade" id="deviceDetailModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable mx-3">
-    <div class="modal-content tech-modal-card">
+<div class="modal fade tech-modal-card" id="deviceDetailModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
       <div class="modal-header">
         <h6 class="modal-title" id="deviceDetailTitle">Detail Perangkat</h6>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -257,8 +103,10 @@
 <script>
 let allDevices = [];
 let currentDeviceFilter = 'all';
-const actionModal = new bootstrap.Modal(document.getElementById('actionModal'));
-const deviceDetailModal = new bootstrap.Modal(document.getElementById('deviceDetailModal'));
+let visibleDeviceLimit = 80;
+let devicesLoading = false;
+let actionModal = null;
+let deviceDetailModal = null;
 
 function escHtml(value) {
   return String(value ?? '')
@@ -279,6 +127,21 @@ function setDeviceListMessage(message, className = 'text-center py-5 text-second
   container.appendChild(box);
 }
 
+function setDeviceLoadError(message) {
+  const container = document.getElementById('device-list');
+  if (!container) return;
+  container.innerHTML = `
+    <div class="monitoring-load-error" role="alert">
+      <i class="bi bi-exclamation-circle"></i>
+      <strong>Data ONU belum dapat dimuat</strong>
+      <span>${escHtml(message)}</span>
+      <button type="button" class="btn btn-primary btn-sm" onclick="loadDevices({ force: true })">
+        <i class="bi bi-arrow-clockwise"></i> Coba lagi
+      </button>
+    </div>
+  `;
+}
+
 function renderDevices(devices) {
   const container = document.getElementById('device-list');
   if (!container) return;
@@ -287,8 +150,8 @@ function renderDevices(devices) {
     return;
   }
 
-  container.replaceChildren();
-  devices.forEach((device) => {
+  const visibleDevices = devices.slice(0, visibleDeviceLimit);
+  const cards = visibleDevices.map((device) => {
     const isOn = device.status === 'online';
     const title = device.customerName ? device.customerName : (Array.isArray(device.tags) ? device.tags.join(', ') : '') || 'Tanpa Tag';
     const sub = device.customerName
@@ -296,7 +159,6 @@ function renderDevices(devices) {
       : `${device.model || 'ONU'} | SN: ${device.serialNumber || '-'}`;
     const actionTag = escHtml((device.tags || [])[0] || '');
     const actionSsid = escHtml(device.ssid || '');
-    const safeActionTag = JSON.stringify(String((device.tags || [])[0] || ''));
     const rxClass = device.rxPower && String(device.rxPower).includes('-')
       ? (parseFloat(device.rxPower) < -27 ? 'text-danger' : 'text-success')
       : '';
@@ -306,18 +168,18 @@ function renderDevices(devices) {
     const actionDisabledAttr = actionDisabled ? 'disabled' : '';
     const disabledNote = actionDisabled ? '<div class="monitoring-disabled-note">SSID, password, dan reboot aktif saat perangkat online.</div>' : '';
 
-    container.insertAdjacentHTML('beforeend', `
-      <div class="t-card mb-3 p-3" style="border-left:4px solid ${isOn ? 'var(--tech-success)' : 'var(--tech-danger)'}">
+    return `
+      <div class="t-card monitoring-device-card ${isOn ? 'is-online' : 'is-offline'}">
         <div class="d-flex justify-content-between align-items-start mb-2">
           <div>
-            <div class="fw-bold" style="font-size:15px;">${escHtml(title)}</div>
+            <div class="monitoring-device-title">${escHtml(title)}</div>
             <div class="text-secondary small">${escHtml(sub)}</div>
             ${device.customerPhone ? `<div class="text-secondary small">No. HP: ${escHtml(device.customerPhone)}</div>` : ''}
           </div>
           <span class="badge-status badge-${isOn ? 'resolved' : 'open'}">${isOn ? 'Online' : 'Offline'}</span>
         </div>
 
-        <div class="row g-2 mb-3 mt-1" style="font-size:12px;">
+        <div class="row g-2 mb-3 mt-1 monitoring-device-meta">
           <div class="col-6">
             <div class="text-secondary"><i class="bi bi-person-badge me-1"></i> Akun PPPoE</div>
             <div class="fw-semibold text-truncate">${escHtml(device.pppoeUsername && device.pppoeUsername !== 'N/A' ? device.pppoeUsername : '-')}</div>
@@ -337,23 +199,39 @@ function renderDevices(devices) {
         </div>
 
         <div class="monitoring-device-actions">
-          <button class="btn btn-sm btn-primary" onclick='openDeviceDetail(${safeActionTag})'>
+          <button class="btn btn-sm btn-primary" data-device-detail data-device-tag="${actionTag}">
             <span class="monitoring-action-mini"><i class="bi bi-eye"></i><small>Detail</small></span>
           </button>
-          <button class="btn btn-sm btn-outline-primary" ${actionDisabledAttr} onclick="openActionModal('${actionTag}', 'reboot')">
+          <button class="btn btn-sm btn-outline-primary" ${actionDisabledAttr} data-device-action="reboot" data-device-tag="${actionTag}">
             <span class="monitoring-action-mini"><i class="bi bi-power"></i><small>Reboot</small></span>
           </button>
-          <button class="btn btn-sm btn-outline-primary" ${actionDisabledAttr} onclick="openActionModal('${actionTag}', 'ssid', '${actionSsid}')">
+          <button class="btn btn-sm btn-outline-primary" ${actionDisabledAttr} data-device-action="ssid" data-device-tag="${actionTag}" data-device-ssid="${actionSsid}">
             <span class="monitoring-action-mini"><i class="bi bi-wifi"></i><small>SSID</small></span>
           </button>
-          <button class="btn btn-sm btn-outline-primary" ${actionDisabledAttr} onclick="openActionModal('${actionTag}', 'pass')">
+          <button class="btn btn-sm btn-outline-primary" ${actionDisabledAttr} data-device-action="pass" data-device-tag="${actionTag}">
             <span class="monitoring-action-mini"><i class="bi bi-key"></i><small>Password</small></span>
           </button>
         </div>
         ${disabledNote}
       </div>
-    `);
+    `;
   });
+
+  if (visibleDevices.length < devices.length) {
+    cards.push(`
+      <div class="text-center py-2">
+        <button type="button" class="btn btn-sm btn-outline-primary" onclick="showMoreDevices()">
+          Tampilkan ${Math.min(80, devices.length - visibleDevices.length)} ONU berikutnya
+        </button>
+      </div>
+    `);
+  }
+  container.innerHTML = cards.join('');
+}
+
+function showMoreDevices() {
+  visibleDeviceLimit += 80;
+  applyDeviceFilters();
 }
 
 function updateMonitoringStats(devices) {
@@ -411,6 +289,7 @@ function syncDeviceFilterUi() {
 
 function setDeviceFilter(filter) {
   currentDeviceFilter = filter || 'all';
+  visibleDeviceLimit = 80;
   syncDeviceFilterUi();
   applyDeviceFilters();
 }
@@ -418,6 +297,10 @@ function setDeviceFilter(filter) {
 async function openDeviceDetail(tag) {
   const safeTag = String(tag || '').trim();
   if (!safeTag) return;
+  if (!deviceDetailModal) {
+    alert('Dialog perangkat belum siap. Muat ulang halaman lalu coba kembali.');
+    return;
+  }
   document.getElementById('deviceDetailTitle').textContent = 'Detail Perangkat';
   document.getElementById('deviceDetailBody').innerHTML = '<div class="text-center py-4 text-secondary small">Memuat detail perangkat...</div>';
   deviceDetailModal.show();
@@ -444,23 +327,60 @@ async function openDeviceDetail(tag) {
   }
 }
 
-async function loadDevices() {
+async function loadDevices(options = {}) {
+  if (devicesLoading) return;
+  devicesLoading = true;
+  const refreshButton = document.getElementById('monitoring-refresh');
+  if (refreshButton) {
+    refreshButton.disabled = true;
+    refreshButton.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>';
+  }
+  let timeout = null;
   try {
-    const res = await fetch('/tech/api/devices');
+    const query = new URLSearchParams({ limit: '500' });
+    if (options.force) query.set('refresh', '1');
+    const controller = new AbortController();
+    timeout = setTimeout(() => controller.abort(), 18000);
+    const res = await fetch(`/tech/api/devices?${query.toString()}`, {
+      signal: controller.signal,
+      cache: 'no-store'
+    });
+    const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) {
+      if (res.redirected || res.status === 401 || res.status === 403) throw new Error('Sesi teknisi berakhir. Silakan login ulang.');
+      throw new Error('Server mengirim respons yang tidak dikenali.');
+    }
     const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || 'Gagal memuat data perangkat.');
     allDevices = data.devices || [];
+    visibleDeviceLimit = 80;
     updateMonitoringStats(allDevices);
     applyDeviceFilters();
   } catch (e) {
-    setDeviceListMessage(`Gagal memuat data: ${e.message}`, 'alert alert-danger small');
+    const message = e.name === 'AbortError'
+      ? 'GenieACS terlalu lama merespons. Silakan coba refresh kembali.'
+      : `Gagal memuat data: ${e.message}`;
+    if (!allDevices.length) setDeviceLoadError(message);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+    devicesLoading = false;
+    if (refreshButton) {
+      refreshButton.disabled = false;
+      refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise"></i>';
+    }
   }
 }
 
 function filterDevices() {
+  visibleDeviceLimit = 80;
   applyDeviceFilters();
 }
 
 function openActionModal(tag, type, currentSsid = '') {
+  if (!actionModal) {
+    alert('Dialog pengaturan belum siap. Muat ulang halaman lalu coba kembali.');
+    return;
+  }
   document.getElementById('modal-device-tag').value = tag;
   document.getElementById('modal-action-type').value = type;
 
@@ -534,7 +454,7 @@ document.getElementById('btn-submit-action').addEventListener('click', async fun
     if (result.success || result.ok) {
       alert('Perintah berhasil dikirim.');
       actionModal.hide();
-      setTimeout(loadDevices, 2000);
+      setTimeout(() => loadDevices({ force: true }), 2000);
     } else {
       alert('Gagal: ' + (result.error || result.message || 'Terjadi kesalahan'));
     }
@@ -546,7 +466,19 @@ document.getElementById('btn-submit-action').addEventListener('click', async fun
   }
 });
 
-loadDevices();
+document.addEventListener('DOMContentLoaded', () => {
+  if (window.bootstrap?.Modal) {
+    actionModal = new window.bootstrap.Modal(document.getElementById('actionModal'));
+    deviceDetailModal = new window.bootstrap.Modal(document.getElementById('deviceDetailModal'));
+  }
+  document.getElementById('device-list').addEventListener('click', event => {
+    const button=event.target.closest('button[data-device-tag]');
+    if(!button || button.disabled)return;
+    if(button.hasAttribute('data-device-detail'))openDeviceDetail(button.dataset.deviceTag);
+    else if(['reboot','ssid','pass'].includes(button.dataset.deviceAction))openActionModal(button.dataset.deviceTag,button.dataset.deviceAction,button.dataset.deviceSsid||'');
+  });
+  loadDevices();
+});
 </script>
 
 <%- include('partials/bottom_nav') %>

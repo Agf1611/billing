@@ -1,8 +1,8 @@
 ﻿{
   "id": "/pwa/tech",
-  "name": "Portal Teknisi",
+  "name": "SICKAS Teknisi",
   "short_name": "Teknisi",
-  "description": "Portal Teknisi PT Media Solusi Sukses",
+  "description": "Portal teknisi SICKAS",
   "start_url": "/tech/login?source=pwa",
   "scope": "/tech/",
   "display": "standalone",
@@ -12,12 +12,12 @@
   "theme_color": "#073dcc",
   "icons": [
     {
-      "src": "/img/mss-logo.png",
+      "src": "/img/sickas-pwa-192.png",
       "sizes": "192x192",
       "purpose": "any maskable"
     },
     {
-      "src": "/img/mss-logo.png",
+      "src": "/img/sickas-pwa-512.png",
       "sizes": "512x512",
       "purpose": "any maskable"
     },

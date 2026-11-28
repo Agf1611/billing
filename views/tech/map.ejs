@@ -1,41 +1,10 @@
-﻿<!-- views/tech/map.ejs -->
+<!-- views/tech/map.ejs -->
 <%- include('partials/header') %>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 <style>
-  #map { height: calc(100vh - 145px); border-radius: 12px; margin-top: 10px; z-index: 1; border: 1px solid #334155; background: #0f172a; }
-  .map-info { background: #1e293b; padding: 12px; border-radius: 12px; margin-bottom: 10px; font-size: 13px; border: 1px solid #334155; box-shadow: 0 4px 15px rgba(0,0,0,0.2); }
-  
-  /* Tech Stats */
-  .tech-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
-  .tsc { background: #1e293b; border: 1px solid #334155; padding: 10px; border-radius: 10px; text-align: center; }
-  .tsc .val { display: block; font-size: 16px; font-weight: 700; color: #f8fafc; }
-  .tsc .lbl { display: block; font-size: 9px; color: #94a3b8; text-transform: uppercase; font-weight: 600; margin-top: 2px; }
-  .tsc-w { border-bottom: 3px solid #f59e0b; }
-  .tsc-s { border-bottom: 3px solid #10b981; }
-  .tsc-d { border-bottom: 3px solid #ef4444; }
-
-  /* Tech Legend Grid */
-  .legend-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
-  .lc { background: #1e293b; border: 1px solid #334155; padding: 8px; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 8px; }
-  .lc i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 5px rgba(0,0,0,0.5); }
-  .lc span { font-size: 11px; font-weight: 700; color: #f1f5f9; }
-
-  .marker-odp { color: #f59e0b; font-size: 16px; text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff; }
-  .marker-cust-active { color: #0b55f4; font-size: 18px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff; }
-  .marker-cust-suspended { color: #ef4444; font-size: 18px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3)); text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff; }
-  .popup-dark { color: #1e293b; }
-  .popup-dark h6 { margin: 0 0 5px 0; border-bottom: 1px solid #ddd; padding-bottom: 5px; font-weight: bold; }
-  .btn-wa { background: #25d366; color: white; border: none; padding: 5px 10px; border-radius: 5px; text-decoration: none; display: inline-block; margin-top: 8px; font-size: 12px; }
-
-  /* Flowing line animation */
-  @keyframes flow {
-    from { stroke-dashoffset: 20; }
-    to { stroke-dashoffset: 0; }
-  }
-  .flowing-line {
-    animation: flow 1s linear infinite;
-  }
+  .tech-network-pin{width:34px;height:34px;border-radius:11px;border:2px solid #fff;display:grid;place-items:center;color:#fff;background:#2563eb;box-shadow:0 8px 18px rgba(15,23,42,.28);font-size:17px}.tech-network-pin.server{background:#4338ca}.tech-network-pin.odc{background:#c2410c}.tech-network-pin.splitter{background:#7c3aed}.tech-network-pin.odp{background:#047857}.tech-network-pin.closure{background:#be185d}.tech-network-pin.pole{background:#475569}.tech-network-pin.planned{outline:3px dashed #f59e0b;outline-offset:2px}.tech-network-pin.inactive{filter:grayscale(1);opacity:.62}.tech-odp-img{width:36px;height:42px;filter:drop-shadow(0 7px 8px rgba(15,23,42,.28))}
 </style>
+
 
 <div class="tech-stats">
   <div class="tsc tsc-w">
@@ -54,36 +23,36 @@
 
 <div class="legend-grid">
   <div class="lc">
-    <i style="background: #f59e0b;"></i>
+    <i class="legend-dot legend-dot--odp"></i>
     <span>ODP</span>
   </div>
   <div class="lc">
-    <i style="background: #0b55f4;"></i>
+    <i class="legend-dot legend-dot--active"></i>
     <span>Aktif</span>
   </div>
   <div class="lc">
-    <i style="background: #ef4444;"></i>
+    <i class="legend-dot legend-dot--isolated"></i>
     <span>Isolir</span>
   </div>
 </div>
 
-<div class="map-info">
-  <div class="d-flex align-items-center justify-content-between">
-    <span><i class="bi bi-info-circle me-1"></i> Mode: <b>Satelit (Navigasi)</b></span>
-    <span class="badge bg-primary">GPS Ready</span>
-  </div>
+<div class="map-info" aria-label="Status peta">
+  <span><i class="bi bi-layers me-1"></i> Tampilan awal: <b>Satelit</b></span>
+  <span class="map-gps-status"><i class="bi bi-crosshair"></i> GPS siap</span>
+</div>
+<% if(typeof focusNetworkAsset!=='undefined'&&focusNetworkAsset){ %><p class="map-info">Pemeriksaan <%= focusNetworkAsset.asset_name || focusNetworkAsset.zone_label %>. Titik kerusakan perlu dicocokkan di lapangan. <a href="/tech/tasks">Kembali ke tugas</a></p><% } %>
+<div class="tech-map-shell">
+  <div id="map-canvas" aria-label="Peta lokasi pelanggan dan ODP"></div>
 </div>
 
-<div id="map"></div>
-
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script id="settings-data" type="application/json"><%- JSON.stringify(settings) %></script>
+<script id="settings-data" type="application/json"><%- JSON.stringify(settings).replace(/</g, '\\u003c') %></script>
 <script>
   const appSettings = JSON.parse(document.getElementById('settings-data').textContent);
-  const officeCoords = {
-    lat: parseFloat(appSettings.office_lat) || -7.140868012256965,
-    lng: parseFloat(appSettings.office_lng) || 107.00277733308137
-  };
+  function validMapPoint(lat,lng){return lat!=null && lng!=null && String(lat).trim()!=='' && String(lng).trim()!=='' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat))<=90 && Math.abs(Number(lng))<=180 && !(Number(lat)===0&&Number(lng)===0);}
+  const officeCoords = validMapPoint(appSettings.office_lat,appSettings.office_lng)
+    ? {lat:Number(appSettings.office_lat),lng:Number(appSettings.office_lng)}
+    : {lat:-7.140868012256965,lng:107.00277733308137};
 
   function normalizeWhatsappDigits(value) {
     const raw = String(value || '').trim();
@@ -105,23 +74,37 @@
       : `https://wa.me/${digits}`;
   }
 
+  function escMapHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  const mapElement = document.getElementById('map-canvas');
+  if (typeof window.L === 'undefined') {
+    mapElement.innerHTML = '<div class="tech-map-error"><i class="bi bi-map"></i><strong>Peta gagal dimuat</strong><span>Periksa koneksi internet lalu muat ulang halaman.</span><button type="button" class="btn btn-sm btn-primary" onclick="window.location.reload()">Muat ulang</button></div>';
+    throw new Error('Leaflet gagal dimuat.');
+  }
+
   // Initialize Map
-  const map = L.map('map').setView([officeCoords.lat, officeCoords.lng], 13);
+  const map = L.map('map-canvas').setView([officeCoords.lat, officeCoords.lng], 13);
 
   // Layers
   const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    attribution: 'Â© OSM'
+    attribution: '&copy; OpenStreetMap'
   });
 
   const googleHybrid = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
     maxZoom: 20,
     subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-    attribution: 'Â© Google Sat'
+    attribution: '&copy; Google'
   });
 
-  osm.addTo(map); // Default set to OSM first
-  googleHybrid.addTo(map); // Then overlay satellite
+  googleHybrid.addTo(map);
 
   const baseMaps = {
     "Satelit": googleHybrid,
@@ -133,9 +116,11 @@
   // Data Injection with safety
   let customers = [];
   let odps = [];
+  let networkWorkspace = { assets: [], cables: [] };
   try {
     customers = <%- JSON.stringify(customers).replace(/<\/script/g, '<\\/script').replace(/<!--/g, '<\\!--') %>;
     odps = <%- JSON.stringify(odps).replace(/<\/script/g, '<\\/script').replace(/<!--/g, '<\\!--') %>;
+    networkWorkspace = <%- JSON.stringify(networkWorkspace || { assets: [], cables: [] }).replace(/<\/script/g, '<\\/script').replace(/<!--/g, '<\\!--') %>;
   } catch (e) {
     console.error("Data mapping error:", e);
   }
@@ -143,28 +128,28 @@
   // Add ODP Markers
   const odpMarkers = {};
   odps.forEach(odp => {
-    if (odp.lat && odp.lng) {
+    if (validMapPoint(odp.lat,odp.lng)) {
       const odpLat = parseFloat(odp.lat);
       const odpLng = parseFloat(odp.lng);
       odpMarkers[odp.id] = [odpLat, odpLng];
       const marker = L.marker([odpLat, odpLng], {
         icon: L.divIcon({
-          html: '<i class="bi bi-box-seam-fill marker-odp"></i>',
+          html: '<img src="/img/odp-pin.svg" class="tech-odp-img" alt="">',
           className: 'custom-div-icon',
-          iconSize: [16, 16],
-          iconAnchor: [8, 8]
+          iconSize: [36, 42],
+          iconAnchor: [18, 40]
         })
       }).addTo(map);
       
       marker.bindPopup(`
         <div class="popup-dark">
-          <h6>${odp.name}</h6>
-          <div style="font-size:11px">
-            <b>OLT:</b> ${odp.olt_name || '-'}<br>
-            <b>Port:</b> ${odp.pon_port || '-'}<br>
-            <b>Ket:</b> ${odp.description || '-'}
+          <h6>${escMapHtml(odp.name)}</h6>
+          <div class="map-popup-copy">
+            <b>OLT:</b> ${escMapHtml(odp.olt_name || '-')}<br>
+            <b>Port:</b> ${escMapHtml(odp.pon_port || '-')}<br>
+            <b>Ket:</b> ${escMapHtml(odp.description || '-')}
           </div>
-          <a href="https://www.google.com/maps/dir/?api=1&destination=${odp.lat},${odp.lng}" target="_blank" class="btn btn-wa w-100 text-center mt-2" style="background:#0b55f4">
+          <a href="https://www.google.com/maps/dir/?api=1&destination=${odp.lat},${odp.lng}" target="_blank" class="btn btn-wa map-route-btn w-100 text-center mt-2">
             <i class="bi bi-signpost-2"></i> Petunjuk Arah
           </a>
         </div>
@@ -172,9 +157,36 @@
     }
   });
 
+  const networkLayer = L.layerGroup().addTo(map);
+  const cableLayer = L.layerGroup().addTo(map);
+  const networkIcons = { server:'bi-server', olt:'bi-router', odc:'bi-box-seam', splitter:'bi-diagram-2', odp:'bi-inboxes', closure:'bi-capsule', pole:'bi-signpost-2' };
+  const networkLabels = { server:'Server', olt:'OLT', odc:'ODC', splitter:'Splitter', odp:'ODP', closure:'Joint Closure', pole:'Tiang' };
+  (networkWorkspace.cables || []).forEach((cable) => {
+    if (cable.legacy_link_id || cable.status === 'inactive' || !Array.isArray(cable.path) || cable.path.length < 2) return;
+    const path=cable.path.filter(point=>Array.isArray(point)&&validMapPoint(point[0],point[1])).map(point=>point.map(Number));
+    if(path.length<2)return;
+    L.polyline(path, {
+      color: cable.color || (cable.status === 'planned' ? '#f59e0b' : '#2563eb'),
+      weight: cable.cable_type === 'feeder' ? 6 : cable.cable_type === 'backbone' ? 5 : 4,
+      opacity: .82,
+      dashArray: cable.status === 'planned' ? '9 8' : null
+    }).addTo(cableLayer).bindPopup(`<div class="popup-dark"><h6>${escMapHtml(cable.name)}</h6><div class="map-popup-copy"><b>Jenis:</b> ${escMapHtml(cable.cable_type)}<br><b>Rute:</b> ${escMapHtml(cable.from_name)} → ${escMapHtml(cable.to_name)}<br><b>Panjang:</b> ${Math.round(Number(cable.length_m || 0))} m<br><b>Core:</b> ${Number(cable.core_used || 0)}/${Number(cable.core_count || 0)}</div></div>`);
+  });
+  (networkWorkspace.assets || []).forEach((asset) => {
+    if (asset.legacy_odp_id || !validMapPoint(asset.lat,asset.lng)) return;
+    const marker = L.marker([Number(asset.lat), Number(asset.lng)], {
+      icon: L.divIcon({
+        html: `<span class="tech-network-pin ${escMapHtml(asset.asset_type)} ${escMapHtml(asset.status)}"><i class="bi ${networkIcons[asset.asset_type] || 'bi-hdd-network'}"></i></span>`,
+        className: 'custom-div-icon', iconSize: [34,34], iconAnchor: [17,17]
+      })
+    }).addTo(networkLayer);
+    marker.bindPopup(`<div class="popup-dark"><h6>${escMapHtml(asset.name)}</h6><div class="map-popup-copy"><b>Jenis:</b> ${escMapHtml(networkLabels[asset.asset_type] || asset.asset_type)}<br><b>Status:</b> ${escMapHtml(asset.status)}<br><b>Induk:</b> ${escMapHtml(asset.parent_name || '-')}<br><b>Port:</b> ${Number(asset.port_used || 0)}/${Number(asset.port_total || asset.capacity || 0)}</div><a href="https://www.google.com/maps/dir/?api=1&destination=${asset.lat},${asset.lng}" target="_blank" class="btn btn-wa map-route-btn w-100 text-center mt-2"><i class="bi bi-signpost-2"></i> Petunjuk Arah</a></div>`);
+  });
+  L.control.layers(null, { 'Perangkat jaringan': networkLayer, 'Jalur kabel': cableLayer }, { collapsed: true }).addTo(map);
+
   // Add Customer Markers
   customers.forEach(cust => {
-    if (cust.lat && cust.lng) {
+    if (validMapPoint(cust.lat,cust.lng)) {
       const is_active = cust.status === 'active';
       const iconClass = is_active ? 'marker-cust-active' : 'marker-cust-suspended';
       const custLat = parseFloat(cust.lat);
@@ -194,14 +206,14 @@
               const cleaned = parsed
                 .filter(p => Array.isArray(p) && p.length >= 2)
                 .map(p => [parseFloat(p[0]), parseFloat(p[1])])
-                .filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+                .filter(p => validMapPoint(p[0],p[1]));
               if (cleaned.length >= 2) pathCoords = cleaned;
             }
           } catch (e) {}
         }
 
         L.polyline(pathCoords, {
-          color: is_active ? '#0b55f4' : '#ef4444',
+          color: is_active ? '#119bb5' : '#ef4444',
           weight: 3,
           opacity: 0.8,
           dashArray: '10, 10',
@@ -221,17 +233,17 @@
 
       marker.bindPopup(`
         <div class="popup-dark">
-          <h6>${cust.name}</h6>
-          <div style="font-size:11px">
-            <b>Alamat:</b> ${cust.address}<br>
-            <b>Paket:</b> ${cust.package_name || '-'}<br>
-            <b>Status:</b> ${cust.status}
+          <h6>${escMapHtml(cust.name)}</h6>
+          <div class="map-popup-copy">
+            <b>Alamat:</b> ${escMapHtml(cust.address || '-')}<br>
+            <b>Paket:</b> ${escMapHtml(cust.package_name || '-')}<br>
+            <b>Status:</b> ${escMapHtml(cust.status || '-')}
           </div>
           <div class="d-flex gap-1">
             <a href="${buildWhatsappLink(cust.phone)}" class="btn btn-wa flex-grow-1 text-center">
               <i class="bi bi-whatsapp"></i> Chat
             </a>
-            <a href="https://www.google.com/maps/dir/?api=1&destination=${cust.lat},${cust.lng}" target="_blank" class="btn btn-wa flex-grow-1 text-center" style="background:#0b55f4">
+            <a href="https://www.google.com/maps/dir/?api=1&destination=${cust.lat},${cust.lng}" target="_blank" class="btn btn-wa map-route-btn flex-grow-1 text-center">
               <i class="bi bi-geo-alt"></i> Rute
             </a>
           </div>
@@ -255,7 +267,7 @@
         
         L.marker([myLat, myLng], {
           icon: L.divIcon({
-            html: '<i class="bi bi-person-circle text-white" style="font-size:24px; text-shadow: 0 0 10px #0b55f4"></i>',
+            html: '<i class="bi bi-person-circle map-technician-marker"></i>',
             className: 'custom-div-icon',
             iconSize: [24, 24],
             iconAnchor: [12, 12]
@@ -266,9 +278,17 @@
   }
 
   // Auto zoom
-  const group = L.featureGroup([...map._layers].filter(l => l instanceof L.Marker || l instanceof L.CircleMarker));
+  const group = L.featureGroup();
+  map.eachLayer(layer => { if (layer instanceof L.Marker || layer instanceof L.CircleMarker) group.addLayer(layer); });
   if (group.getLayers().length > 0) {
     map.fitBounds(group.getBounds().pad(0.1));
+  }
+
+  const taskFocus=<%- JSON.stringify(typeof focusNetworkAsset==='undefined'?null:focusNetworkAsset).replace(/</g,'\u003c') %>;
+  if(taskFocus&&validMapPoint(taskFocus.lat,taskFocus.lng)){
+    map.setView([Number(taskFocus.lat),Number(taskFocus.lng)],18);
+    L.circleMarker([Number(taskFocus.lat),Number(taskFocus.lng)],{radius:25,color:'#f59e0b',weight:3,fillOpacity:.12}).addTo(map)
+      .bindPopup('<div class="popup-dark">Titik pemeriksaan: '+escMapHtml(taskFocus.asset_name)+'</div>').openPopup();
   }
 
   // Fix for blank map on load

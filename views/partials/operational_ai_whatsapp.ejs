@@ -1,0 +1,21 @@
+<script src="/js/operational-ai-whatsapp.js?v=20261105-1" defer></script>
+<dialog id="oc-wa-dialog" class="oc-dialog oc-wa-dialog" aria-labelledby="oc-wa-title">
+ <div class="oc-dialog-head"><h2 id="oc-wa-title">Pesan WhatsApp</h2><button type="button" class="oc-icon" data-oc-close aria-label="Tutup pesan WhatsApp">✕</button></div>
+ <div class="oc-dialog-body">
+  <div id="oc-wa-compose">
+   <form id="oc-wa-search-form" class="oc-wa-search" data-tech-no-loading>
+    <label>Nama / kode pelanggan<input id="oc-wa-search" maxlength="100" placeholder="Cari pelanggan…"></label>
+    <label>Status<select id="oc-wa-filter"><option value="suspended">Isolir</option><option value="active">Aktif</option><option value="inactive">Nonaktif</option><option value="all">Semua</option></select></label>
+    <label>Lama isolir<select id="oc-wa-months"><option value="0">Semua durasi</option><option value="1">Minimal 1 bulan</option><option value="2">Minimal 2 bulan</option><option value="3">Minimal 3 bulan</option></select></label>
+    <button type="submit" class="oc-button">Cari</button>
+   </form>
+   <div class="oc-wa-selection"><strong id="oc-wa-count">0 penerima dipilih</strong><button id="oc-wa-select-results" class="oc-button" type="button">Pilih hasil ini</button><button id="oc-wa-clear" class="oc-button" type="button">Kosongkan pilihan</button></div>
+   <p id="oc-wa-selected" class="oc-muted"></p><div id="oc-wa-recipients" class="oc-wa-recipients"></div><p id="oc-wa-search-note" class="oc-muted"></p>
+   <label for="oc-wa-message">Isi pesan</label><textarea id="oc-wa-message" rows="6" maxlength="2000" placeholder="Halo Kak {nama}, kami dari {perusahaan} ingin menanyakan kabar…"></textarea>
+   <p class="oc-muted">{nama} dan {perusahaan} diisi otomatis. Periksa pesan sebelum mengirim.</p>
+   <button type="button" id="oc-wa-preview" class="oc-button oc-primary">Tinjau pesan</button>
+  </div>
+  <div id="oc-wa-review" hidden><p id="oc-wa-summary"></p><div id="oc-wa-previews" class="oc-wa-previews"></div><p id="oc-wa-expiry" class="oc-muted"></p><div class="oc-row"><button id="oc-wa-confirm" type="button" class="oc-button oc-primary">Kirim WhatsApp</button><button id="oc-wa-edit" type="button" class="oc-button">Ubah draf</button><button id="oc-wa-cancel" type="button" class="oc-button">Batalkan draf</button><button id="oc-wa-refresh" type="button" class="oc-button">Periksa status</button><button id="oc-wa-new" type="button" class="oc-button" hidden>Pesan baru</button><a href="/admin/customer-messages" target="_top" class="oc-button">Riwayat pesan</a></div></div>
+  <p id="oc-wa-feedback" role="status" aria-live="polite"></p>
+ </div>
+</dialog>

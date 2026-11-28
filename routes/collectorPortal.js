@@ -7,6 +7,13 @@ const billingSvc = require('../services/billingService');
 const customerSvc = require('../services/customerService');
 const adminSvc = require('../services/adminService');
 const employeeLocationSvc = require('../services/employeeLocationService');
+const bookkeepingSvc = require('../services/bookkeepingService');
+const cashLedgerSvc = require('../services/cashLedgerService');
+const settlementSvc = require('../services/technicianSettlementService');
+const { persistCompressedImageUpload } = require('../services/imageUploadService');
+const multer = require('multer');
+const fs = require('fs');
+const collectorUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024 } });
 
 function requireCollectorSession(req, res, next) {
   if (req.session && req.session.isCollector && req.session.collectorId) return next();
@@ -14,10 +21,10 @@ function requireCollectorSession(req, res, next) {
 }
 
 function company() {
-  return getSetting('company_header', 'PT Media Solusi Sukses');
+  return getSetting('company_header', 'SICKAS');
 }
 function companyLogo() {
-  return String(getSetting('company_logo_url', '/img/mss-logo.png') || '/img/mss-logo.png').trim() || '/img/mss-logo.png';
+  return String(getSetting('company_logo_url', '/img/sickas-logo.png') || '/img/sickas-logo.png').trim() || '/img/sickas-logo.png';
 }
 
 router.use((req, res, next) => {
@@ -38,9 +45,9 @@ router.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json');
   return res.json({
     id: '/collector/',
-    name: 'Portal Kolektor',
+    name: 'SICKAS Kolektor',
     short_name: 'Kolektor',
-    description: `Portal Kolektor ${String(getSetting('company_header', 'PT Media Solusi Sukses') || 'PT Media Solusi Sukses').trim() || 'PT Media Solusi Sukses'}`,
+    description: 'Portal kolektor SICKAS',
     start_url: '/collector/login?source=pwa',
     scope: '/collector/',
     display: 'standalone',
@@ -49,8 +56,8 @@ router.get('/manifest.webmanifest', (req, res) => {
     background_color: '#f5f8ff',
     theme_color: '#073dcc',
     icons: [
-      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/mss-logo.png') || '/img/mss-logo.png').trim() || '/img/mss-logo.png', sizes: '192x192', purpose: 'any maskable' },
-      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/mss-logo.png') || '/img/mss-logo.png').trim() || '/img/mss-logo.png', sizes: '512x512', purpose: 'any maskable' },
+      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/sickas-logo.png') || '/img/sickas-logo.png').trim() || '/img/sickas-logo.png', sizes: '192x192', purpose: 'any maskable' },
+      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/sickas-logo.png') || '/img/sickas-logo.png').trim() || '/img/sickas-logo.png', sizes: '512x512', purpose: 'any maskable' },
       { src: '/img/pwa-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
     ]
   });
@@ -72,6 +79,7 @@ router.post('/login', express.urlencoded({ extended: true }), (req, res) => {
     req.session.collectorUsername = collector.username;
     return res.redirect('/collector');
   }
+  require('../services/securityWatchdogService').recordLogin(req);
   return res.render('collector/login', { title: 'Login Kolektor', company: company(), logoUrl: companyLogo(), error: 'Username atau password salah!', form: { username } });
 });
 
@@ -229,6 +237,54 @@ router.get('/', requireCollectorSession, (req, res) => {
     myReqs,
     msg: flashMsg(req)
   });
+});
+
+router.get('/settlements', requireCollectorSession, (req, res) => {
+  const collectorId = Number(req.session.collectorId || 0);
+  try {
+    bookkeepingSvc.syncPaidInvoiceIncomeEntries();
+    cashLedgerSvc.backfillBookkeepingHolders();
+    return res.render('collector/settlements', {
+      title: 'Kas & Setoran', company: company(), logoUrl: companyLogo(),
+      collectorName: String(req.session.collectorName || req.session.collectorUsername || 'Kolektor'),
+      cashState: settlementSvc.buildStaffCashState('collector', collectorId, { sync: false }),
+      requests: settlementSvc.listRequests({ role: 'collector', entityId: collectorId, limit: 100 }),
+      msg: flashMsg(req)
+    });
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Data kas gagal dimuat.' };
+    return res.redirect('/collector');
+  }
+});
+
+router.post('/settlements', requireCollectorSession, collectorUpload.single('proof'), async (req, res) => {
+  let proof = null;
+  try {
+    if (req.file) proof = await persistCompressedImageUpload(req.file, 'collector-settlement', { maxBytes: 500 * 1024, maxDimension: 1600 });
+    settlementSvc.createStaffRequest('collector', req.session.collectorId, {
+      method: req.body.method, entryIds: req.body.entry_ids,
+      includeOpening: req.body.include_opening, depositAll: req.body.deposit_all,
+      notes: req.body.notes, proofUrl: proof?.publicUrl || '', proofOriginalName: req.file?.originalname || '',
+      ip: req.ip, userAgent: req.headers['user-agent'] || ''
+    });
+    req.session._msg = { type: 'success', text: 'Pengajuan setoran dikirim dan menunggu persetujuan admin.' };
+  } catch (error) {
+    if (proof?.filePath) { try { fs.unlinkSync(proof.filePath); } catch (_cleanupError) {} }
+    req.session._msg = { type: 'error', text: error.message || 'Pengajuan setoran gagal.' };
+  }
+  return res.redirect('/collector/settlements');
+});
+
+router.post('/settlements/:id/cancel', requireCollectorSession, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    settlementSvc.cancelStaffRequest(req.params.id, 'collector', req.session.collectorId, {
+      name: req.session.collectorName, ip: req.ip, userAgent: req.headers['user-agent'] || ''
+    });
+    req.session._msg = { type: 'success', text: 'Pengajuan setoran dibatalkan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Pengajuan tidak dapat dibatalkan.' };
+  }
+  return res.redirect('/collector/settlements');
 });
 
 router.post('/api/location', requireCollectorSession, express.json({ limit: '32kb' }), (req, res) => {

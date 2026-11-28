@@ -1,5 +1,5 @@
-﻿/**
- * Route Admin Dashboard â€” termasuk Billing System
+/**
+ * Route Admin Dashboard — termasuk Billing System
  */
 const express = require('express');
 const router = express.Router();
@@ -14,7 +14,9 @@ const {
 const { logger } = require('../config/logger');
 const db = require('../config/database');
 const customerDevice = require('../services/customerDeviceService');
+const acsReconciliationSvc = require('../services/acsReconciliationService');
 const customerSvc = require('../services/customerService');
+const customerMessageSvc = require('../services/customerMessageService');
 const customerDetailSvc = require('../services/customerDetailService');
 const usageSvc = require('../services/usageService');
 const packageChangeSvc = require('../services/packageChangeService');
@@ -23,22 +25,34 @@ const whatsappGateway = require('../services/whatsappGatewayService');
 const whatsappTemplateMedia = require('../services/whatsappTemplateMediaService');
 const isolationWhatsappNotificationSvc = require('../services/isolationWhatsappNotificationService');
 const mikrotikService = require('../services/mikrotikService');
+const wireguardRouterSvc = require('../services/wireguardRouterService');
 const voucherCodeSvc = require('../services/voucherCodeService');
-const { buildHotspotVoucherUser } = require('../services/mikhmonVoucherService');
+const voucherReportSvc = require('../services/voucherReportService');
+const {
+  buildHotspotVoucherUser,
+  resolveVoucherProfile,
+  findHotspotUserProfile
+} = require('../services/mikhmonVoucherService');
 const monitoringCollectorSvc = require('../services/monitoringCollectorService');
 const massOutageSvc = require('../services/massOutageService');
+const adminDashboardOperationsSvc = require('../services/adminDashboardOperationsService');
+const serviceOrchestratorSvc = require('../services/serviceOrchestratorService');
 const adminSvc = require('../services/adminService');
 const agentSvc = require('../services/agentService');
 const techSvc = require('../services/techService');
+const technicianPayrollSvc = require('../services/technicianPayrollService');
+const technicianPayrollPdfSvc = require('../services/technicianPayrollPdfService');
 const oltSvc = require('../services/oltService');
 const odpSvc = require('../services/odpService');
 const networkMapLinkSvc = require('../services/networkMapLinkService');
+const networkPlanningSvc = require('../services/networkPlanningService');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync, spawn } = require('child_process');
 const XLSX = require('xlsx');
 const multer = require('multer');
+const { customerImageUpload, registrationResponse } = require('../middleware/customerImageUpload');
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 12 * 1024 * 1024 }
@@ -48,15 +62,25 @@ const backupUpload = multer({
   limits: { fileSize: 100 * 1024 * 1024 }
 });
 const backupSvc = require('../services/backupService');
+const { calendarDayDiff, buildJakartaEndOfDay, formatBillingDateTime } = require('../services/timeZoneService');
 const monitoringSvc = require('../services/monitoringService');
 const inventorySvc = require('../services/inventoryService');
 const bookkeepingSvc = require('../services/bookkeepingService');
+const financialReportSvc = require('../services/financialReportService');
 const cashLedgerSvc = require('../services/cashLedgerService');
+const financialAccountSvc = require('../services/financialAccountService');
+const technicianSettlementSvc = require('../services/technicianSettlementService');
+const customerCommercialSvc = require('../services/customerCommercialService');
+const salesIncentiveSvc = require('../services/salesIncentiveService');
 const accountingAttachmentSvc = require('../services/accountingAttachmentService');
 const auditSvc = require('../services/auditTrailService');
+const customerDeletionGuard = require('../services/customerDeletionGuard');
 const diagnosticsSvc = require('../services/diagnosticsService');
+const supportAssistantSvc = require('../services/supportAssistantService');
 const nocMonitoringSvc = require('../services/nocMonitoringService');
+const ispMonitoringSvc = require('../services/ispMonitoringService');
 const notificationQueueSvc = require('../services/notificationQueueService');
+const { notifyTicketAssigned } = require('../services/adminPaymentNotificationService');
 const networkIntegrationSvc = require('../services/networkIntegrationService');
 const employeeLocationSvc = require('../services/employeeLocationService');
 const axios = require('axios');
@@ -80,6 +104,7 @@ const {
   defaultPaidWhatsappTemplate,
   fillWhatsappTemplate,
   ensureDueDateLine,
+  ensureCustomerAddressLine,
   resolveAppBaseUrl,
   resolveRequestBaseUrl
 } = require('../services/publicLinkService');
@@ -92,7 +117,8 @@ const {
 const { verifyPassword } = require('../config/passwords');
 const {
   getRuntimeConfigurationWarnings,
-  isSelfUpdateEnabled
+  isSelfUpdateEnabled,
+  isUsablePaymentNotifSecret
 } = require('../config/runtimeSafety');
 const registerBillingRoutes = require('./admin/registerBillingRoutes');
 const registerCustomerRoutes = require('./admin/registerCustomerRoutes');
@@ -148,6 +174,15 @@ function authenticateAdminLogin(username, password) {
   return { ok: false, firstInstall: false };
 }
 
+function verifyCustomerDeletePassword(req, password) {
+  const username = String(req.session?.adminUser || getSetting('admin_username', 'admin')).trim();
+  return customerDeletionGuard.verifyCustomerDeletionPassword(
+    req,
+    password,
+    (candidate) => authenticateAdminLogin(username, candidate).ok
+  );
+}
+
 router.get('/manifest.webmanifest', (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.set('Pragma', 'no-cache');
@@ -155,9 +190,9 @@ router.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json');
   return res.json({
     id: '/admin/',
-    name: 'Admin',
-    short_name: 'Admin',
-    description: `Admin ${String(getSetting('company_header', 'PT Media Solusi Sukses') || 'PT Media Solusi Sukses').trim() || 'PT Media Solusi Sukses'}`,
+    name: 'SICKAS Admin',
+    short_name: 'SICKAS',
+    description: 'Panel administrasi dan billing SICKAS',
     start_url: '/admin?source=pwa',
     scope: '/admin/',
     display: 'standalone',
@@ -166,8 +201,8 @@ router.get('/manifest.webmanifest', (req, res) => {
     background_color: '#f5f8ff',
     theme_color: '#073dcc',
     icons: [
-      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/mss-logo.png') || '/img/mss-logo.png').trim() || '/img/mss-logo.png', sizes: '192x192', purpose: 'any maskable' },
-      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/mss-logo.png') || '/img/mss-logo.png').trim() || '/img/mss-logo.png', sizes: '512x512', purpose: 'any maskable' },
+      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/sickas-logo.png') || '/img/sickas-logo.png').trim() || '/img/sickas-logo.png', sizes: '192x192', purpose: 'any maskable' },
+      { src: String(getSetting('pwa_logo_url', '') || getSetting('company_logo_url', '/img/sickas-logo.png') || '/img/sickas-logo.png').trim() || '/img/sickas-logo.png', sizes: '512x512', purpose: 'any maskable' },
       { src: '/img/pwa-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }
     ]
   });
@@ -184,6 +219,7 @@ const REMEMBER_ME_SESSION_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
 const IMAGE_UPLOAD_FIELDS = [
   'company_logo_file',
   'pwa_logo_file',
+  'isp_logo_file',
   'partner_logo_file',
   'support_isp_logo_file',
   'invoice_signature_file',
@@ -386,6 +422,19 @@ async function persistCustomerUpload(file, prefix) {
   return saved.publicUrl;
 }
 
+async function persistCashierSettlementProof(file) {
+  if (!file?.buffer || Number(file.size || 0) <= 0) return null;
+  if (!/^image\/(jpeg|png|webp)$/i.test(String(file.mimetype || ''))) {
+    throw new Error('Bukti setoran harus berupa JPG, PNG, atau WebP.');
+  }
+  return persistCompressedImageUpload(file, 'setoran-kasir', {
+    maxBytes: 500 * 1024,
+    maxDimension: 1600,
+    uploadDir: path.join(__dirname, '..', 'public', 'uploads', 'settlement-proofs'),
+    publicUrlPrefix: '/uploads/settlement-proofs'
+  });
+}
+
 async function inspectQrisPayloadInput({ payload = '', qrUrl = '', uploadedFile = null } = {}) {
   const normalizedPayload = normalizeQrisPayload(payload || '');
   const trimmedQrUrl = String(qrUrl || '').trim();
@@ -489,6 +538,19 @@ function persistUploadedImageSetting(file, publicPrefix) {
   return `/uploads/${filename}`;
 }
 
+function validateBrandLogoUpload(file, label = 'Logo') {
+  if (!file) return;
+  const maxBytes = 3 * 1024 * 1024;
+  const mime = String(file.mimetype || '').toLowerCase();
+  const ext = path.extname(String(file.originalname || '')).toLowerCase();
+  if (Number(file.size || 0) > maxBytes) {
+    throw new Error(`${label} maksimal 3 MB.`);
+  }
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime) || !['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+    throw new Error(`${label} wajib berformat PNG, JPG, JPEG, atau WebP.`);
+  }
+}
+
 function isSvgUpload(file) {
   const mime = String(file?.mimetype || '').toLowerCase().trim();
   const ext = path.extname(String(file?.originalname || '')).toLowerCase().trim();
@@ -590,7 +652,7 @@ async function invokeRouterOsMenuCommand(menu, command, args) {
   return null;
 }
 
-// â”€â”€â”€ AUTH â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── AUTH ──────────────────────────────────────────────────────────────────
 function requireAdmin(req, res, next) {
   if (req.session?.isAdmin || req.session?.isCashier) return next();
   const adminKey = getSetting('admin_api_key', '');
@@ -609,6 +671,29 @@ function requireAdminSession(req, res, next) {
   }
   return res.redirect('/admin/login');
 }
+
+router.get('/payments/doku-review', requireAdminSession, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const exceptions = db.prepare(`SELECT e.*, a.order_id, a.amount, c.name AS customer_name
+    FROM payment_settlement_exceptions e JOIN payment_attempts a ON a.id=e.attempt_id
+    JOIN customers c ON c.id=a.customer_id ORDER BY e.id DESC LIMIT 100`).all();
+  const jobs = db.prepare(`SELECT id, attempt_id, status, attempts, run_at, last_error
+    FROM payment_callback_jobs WHERE status <> 'completed' ORDER BY id LIMIT 100`).all();
+  res.render('admin/doku_review', { exceptions, jobs });
+});
+
+router.post('/api/payments/doku/test', requireAdminSession, restrictToAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const doku = require('../services/dokuCheckoutAdapter');
+    const settings = getSettingsWithCache();
+    const result = await doku.probe(settings, settings.doku_environment || 'sandbox');
+    return res.status(result.ok ? 200 : 503).json(result);
+  } catch (error) {
+    logger.warn(`[DOKU] Configuration probe failed: ${error.message || error}`);
+    return res.status(503).json({ ok: false, message: 'Koneksi DOKU belum dapat diuji.' });
+  }
+});
 
 function resolvePaidByName(req, fallback) {
   const fb = String(fallback || '').trim();
@@ -737,9 +822,9 @@ function buildTechnicianTaskWhatsappMessage(task, technician, options = {}) {
   const priority = TECHNICIAN_TASK_PRIORITY_LABELS[String(task?.priority || '').trim()] || String(task?.priority || '-').trim() || '-';
   const status = TECHNICIAN_TASK_STATUS_LABELS[String(task?.status || '').trim()] || String(task?.status || '-').trim() || '-';
   const title =
-    mode === 'updated' ? 'ðŸ”„ *UPDATE TUGAS TEKNISI*'
-      : mode === 'done' ? 'âœ… *TUGAS TEKNISI SELESAI*'
-        : 'ðŸ“‹ *TUGAS TEKNISI BARU*';
+    mode === 'updated' ? '🔄 *UPDATE TUGAS TEKNISI*'
+      : mode === 'done' ? '✅ *TUGAS TEKNISI SELESAI*'
+        : '📋 *TUGAS TEKNISI BARU*';
   const customerName = String(task?.customer_name || task?.linked_customer_name || '-').trim() || '-';
   const customerPhone = String(task?.customer_phone || task?.linked_customer_phone || '-').trim() || '-';
   const customerAddress = String(task?.customer_address || '-').trim() || '-';
@@ -983,8 +1068,19 @@ function restrictCashierLimitedAccess(req, res, next) {
   return res.redirect('/admin');
 }
 
-function company() { return getSetting('company_header', 'PT Media Solusi Sukses'); }
-function companyLogo() { return String(getSetting('company_logo_url', '/img/mss-logo.png') || '/img/mss-logo.png').trim() || '/img/mss-logo.png'; }
+function company() { return getSetting('company_header', 'SICKAS'); }
+
+function initializeCustomerBilling(customer) {
+  if (!customer || String(customer.customer_type || 'existing') !== 'existing') return null;
+  if(customer.billing_type==='package')return require('../services/prepaidPackageService').createOrder(customer.id);
+  if (String(customer.billing_type || 'prepaid') !== 'prepaid' || !customer.package_id) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return billingSvc.generateInvoiceForCustomer(customer.id, Number(values.month), Number(values.year));
+}
+function companyLogo() { return String(getSetting('company_logo_url', '/img/sickas-logo.png') || '/img/sickas-logo.png').trim() || '/img/sickas-logo.png'; }
 
 function normalizeAdminReturnTo(value) {
   const raw = String(value || '').trim();
@@ -1017,6 +1113,8 @@ function shouldPreferAdminReturnTo(req, redirectTarget, returnTo) {
     if (parsedRedirect.origin !== 'http://admin.local') return false;
     const redirectPath = parsedRedirect.pathname || '';
     const returnPath = new URL(returnTo, 'http://admin.local').pathname || '';
+    // Setelah menyimpan pembukuan, tampilkan daftar hasilnya, bukan formulir lama.
+    if (redirectPath === '/admin/bookkeeping' && /^\/admin\/bookkeeping\/(?:new|\d+\/edit)\/?$/.test(returnPath)) return false;
     if (!redirectPath.startsWith('/admin') || !returnPath.startsWith('/admin')) return false;
     if (/^\/admin\/(?:login|logout)(?:\/|$)/i.test(redirectPath)) return false;
     if (/^\/admin\/api(?:\/|$)/i.test(redirectPath)) return false;
@@ -1068,6 +1166,7 @@ router.use([
   '/bulk',
   /^\/mikrotik(?:\/.*)?$/,
   /^\/vouchers(?:\/.*)?$/,
+  /^\/radius-vouchers(?:\/.*)?$/,
   /^\/routers(?:\/.*)?$/,
   /^\/api\/mikrotik(?:\/.*)?$/,
   /^\/api\/devices(?:\/.*)?$/,
@@ -1088,27 +1187,6 @@ router.use([
   /^\/cashiers\/reports(?:\/.*)?$/,
   /^\/agents\/reports(?:\/.*)?$/
 ], requireAdminSession, restrictCashierLimitedAccess);
-
-function buildManualPaymentMessage(settings = getSettings()) {
-  const bank = String(settings?.manual_payment_bank || '').trim();
-  const accountNumber = String(settings?.manual_payment_account_number || '').trim();
-  const accountName = String(settings?.manual_payment_account_name || '').trim();
-  const notes = String(settings?.manual_payment_notes || '').trim();
-
-  if (!bank || !accountNumber) return '';
-
-  const lines = [
-    '',
-    '*Transfer Manual*',
-    `Bank: ${bank}`,
-    `No. Rek: ${accountNumber}`
-  ];
-
-  if (accountName) lines.push(`Atas Nama: ${accountName}`);
-  if (notes) lines.push(`Catatan: ${notes}`);
-
-  return lines.join('\n');
-}
 
 function formatInvoicePeriods(invoices = []) {
   const monthNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -1158,46 +1236,8 @@ function computeWhatsappTaxBreakdown(amount, taxSource = {}) {
   return { saleAmount, ppnAmount, nominalInvoice, ppnPercent };
 }
 
-function buildPaymentGuideMessage(customer, invoices = [], fallbackInvoice = null, options = {}) {
-  const invoiceList = Array.isArray(invoices) ? invoices.filter(Boolean) : [];
-  const primaryInvoice = fallbackInvoice || invoiceList[0] || null;
-  const effectiveInvoices = invoiceList.length ? invoiceList : (primaryInvoice ? [primaryInvoice] : []);
-  const totalTagihan = effectiveInvoices.reduce((sum, inv) => sum + (Number(inv.amount || 0) || 0), 0);
-  const taxSource = resolveInvoiceTaxSource(primaryInvoice, customer);
-  const breakdown = computeWhatsappTaxBreakdown(totalTagihan || Number(primaryInvoice?.amount || 0), taxSource);
-  const baseInvoiceAmount = Math.max(0, Number(primaryInvoice?.amount || 0) || 0);
-  const qrisAmountUnique = Math.max(0, Number(primaryInvoice?.qris_amount_unique || 0) || 0);
-  const qrisCode = Math.max(0, Number(primaryInvoice?.qris_unique_code || 0) || 0);
-  const uniqueDelta = qrisAmountUnique > baseInvoiceAmount ? (qrisAmountUnique - baseInvoiceAmount) : qrisCode;
-  const lines = [];
-
-  if (breakdown.ppnAmount > 0) {
-    lines.push(
-      '',
-      `Rincian: Dasar Rp ${formatRupiahValue(breakdown.saleAmount)} + PPN ${Number(breakdown.ppnPercent || 0).toLocaleString('id-ID')}% Rp ${formatRupiahValue(breakdown.ppnAmount)}`
-    );
-  }
-
-  if (effectiveInvoices.length > 1) {
-    lines.push(
-      '',
-      `Total semua tagihan aktif: Rp ${formatRupiahValue(totalTagihan)} (${effectiveInvoices.length} bulan/tagihan)`,
-      'Bayar Online bisa sekaligus semua tagihan atau pilih 1 bulan saja.',
-      'Jika transfer manual, bayar sesuai total bulan yang dipilih lalu kirim bukti ke admin.'
-    );
-    return lines.join('\n').trim();
-  }
-
-  if (baseInvoiceAmount > 0 && qrisAmountUnique > 0 && uniqueDelta > 0) {
-    lines.push(
-      '',
-      `Nominal transfer: Rp ${formatRupiahValue(qrisAmountUnique)}`,
-      `Kode pembayaran: ${String(qrisCode || uniqueDelta).padStart(3, '0')}`,
-      'Transfer sesuai nominal tersebut, lalu kirim bukti pembayaran ke admin.'
-    );
-  }
-
-  return lines.join('\n').trim();
+function buildPaymentGuideMessage() {
+  return "Pilih metode pembayaran dan ikuti nominal yang tertera di halaman Cek & Bayar.";
 }
 
 function resolveStaticQrisPaymentSettings(settings = getSettings()) {
@@ -1267,6 +1307,8 @@ function buildWhatsappCustomerPayload(customer, invoices = [], fallbackInvoice =
     .filter(Boolean);
   return {
     nama: customer?.name || 'Pelanggan',
+    id_pelanggan: require('../services/publicLinkService').customerMessageCode(customer),
+    alamat: String(customer?.address || '').trim() || '-',
     paket: packageLabel,
     tagihan: Number(effectiveTotalTagihan || 0).toLocaleString('id-ID'),
     tagihan_dasar: formatRupiahValue(taxBreakdown.saleAmount),
@@ -1318,7 +1360,8 @@ function buildBillingWhatsappMessage(customer, invoices = [], fallbackInvoice = 
   if (!hasPaymentGuideToken && payload.payment_guide) {
     message += `\n\n${payload.payment_guide}`;
   }
-  return message;
+  const amountDetail = require('../services/invoiceAmountPresentationService').invoiceMessageBreakdown(invoices.length ? invoices : [fallbackInvoice].filter(Boolean), customer);
+  return amountDetail ? message + '\n\n' + amountDetail : message;
 }
 
 function buildIsolationWhatsappMessage(customer, invoices = [], reasonText = '', options = {}) {
@@ -1354,6 +1397,7 @@ function buildWelcomeWhatsappMessage(customer, options = {}) {
   const payload = buildWhatsappCustomerPayload(customer, [], null, options);
   return fillWhatsappTemplate(template, {
     ...payload,
+    welcome_due_line: `Tanggal pembayaran: *${Math.max(1, Math.min(31, parseInt(customer?.isolate_day, 10) || 10))} setiap bulan* (ikuti tanggal pada tagihan).`,
     company: getSetting('company_header', 'ISP')
   });
 }
@@ -1379,14 +1423,14 @@ function buildPaidWhatsappMessage(customer, invoices = [], fallbackInvoice = nul
   const payload = buildWhatsappCustomerPayload(customer, invoices, fallbackInvoice, options);
   const paymentProofLink = payload.receipt_link || payload.invoice_link || payload.link || '';
   const billingLink = buildCustomerCheckBillingLink(customer, options);
-  return ensureDueDateLine(fillWhatsappTemplate(template, {
+  return fillWhatsappTemplate(template, {
     ...payload,
     link: paymentProofLink || payload.link,
     billing_link: billingLink,
     company: getSetting('company_header', 'ISP'),
     paid_by: formatPublicPaidByName(options.paidBy || '-'),
-    paid_at: String(options.paidAt || new Date().toLocaleString('id-ID')).trim()
-  }), payload.jatuh_tempo);
+    paid_at: formatBillingDateTime(options.paidAt || new Date())
+  });
 }
 
 async function sendPaidWhatsappNotification(customer, invoices = [], fallbackInvoice = null, options = {}) {
@@ -1613,10 +1657,11 @@ function getPendingCustomerRequestCount() {
   const technicianRequests = Number(db.prepare("SELECT COUNT(1) AS c FROM technician_customer_requests WHERE status = 'pending'").get()?.c || 0);
   const packageChangeRequests = packageChangeSvc.countPendingRequests();
   const profileChangeRequests = Number(db.prepare("SELECT COUNT(1) AS c FROM customer_profile_change_requests WHERE status = 'pending'").get()?.c || 0);
-  return technicianRequests + packageChangeRequests + profileChangeRequests;
+  return technicianRequests + packageChangeRequests + profileChangeRequests + require('../services/publicCustomerRequestService').count();
 }
 
 function getPendingApprovalBreakdown() {
+  const publicCustomerRequests = require('../services/publicCustomerRequestService').count();
   const technicianCustomerRequests = Number(db.prepare("SELECT COUNT(1) AS c FROM technician_customer_requests WHERE status = 'pending'").get()?.c || 0);
   const packageChangeRequests = packageChangeSvc.countPendingRequests();
   const profileChangeRequests = Number(db.prepare("SELECT COUNT(1) AS c FROM customer_profile_change_requests WHERE status = 'pending'").get()?.c || 0);
@@ -1626,8 +1671,8 @@ function getPendingApprovalBreakdown() {
     packageChangeRequests,
     profileChangeRequests,
     collectorRequests,
-    customerRequests: technicianCustomerRequests + packageChangeRequests + profileChangeRequests,
-    total: technicianCustomerRequests + packageChangeRequests + profileChangeRequests + collectorRequests
+    customerRequests: technicianCustomerRequests + packageChangeRequests + profileChangeRequests + publicCustomerRequests,
+    total: technicianCustomerRequests + packageChangeRequests + profileChangeRequests + collectorRequests + publicCustomerRequests
   };
 }
 
@@ -1639,8 +1684,8 @@ function getAdminHomeSummary({ billing = null, custStats = null } = {}) {
     totalCustomers: Number(custStats?.total || 0),
     activeCustomers: Number(custStats?.active || 0),
     suspendedCustomers: Number(custStats?.suspended || 0),
-    openTickets: safeCount("SELECT COUNT(1) AS c FROM tickets WHERE status IN ('open','in_progress')"),
-    openOnlyTickets: safeCount("SELECT COUNT(1) AS c FROM tickets WHERE status = 'open'"),
+    openTickets: safeCount("SELECT COUNT(1) AS c FROM tickets WHERE archived_at IS NULL AND status IN ('open','assigned','en_route','in_progress','waiting_customer')"),
+    openOnlyTickets: safeCount("SELECT COUNT(1) AS c FROM tickets WHERE archived_at IS NULL AND status = 'open'"),
     activeTechnicians: safeCount("SELECT COUNT(1) AS c FROM technicians WHERE is_active = 1"),
     totalRouters: Array.isArray(mikrotikService.getAllRouters()) ? mikrotikService.getAllRouters().length : 0,
     pendingCollectorApprovals: safeCount("SELECT COUNT(1) AS c FROM collector_payment_requests WHERE status = 'pending'"),
@@ -1753,6 +1798,16 @@ function buildAdminHomeShortcuts(req, summary = {}) {
   ];
 
   if (req.session?.isAdmin) {
+    shortcuts.unshift({
+      label: 'Perlu Tindakan',
+      shortLabel: 'Tindakan',
+      desc: 'Retry layanan dan kegagalan operasional',
+      href: '/admin/service-operations',
+      icon: 'bi-signpost-split',
+      tone: Number(summary.serviceActionCount || 0) > 0 ? 'danger' : 'emerald',
+      countLabel: Number(summary.serviceActionCount || 0) > 0 ? String(summary.serviceActionCount) : '',
+      badge: Number(summary.serviceActionCount || 0) > 0 ? `${summary.serviceActionCount} terbuka` : 'normal'
+    });
     shortcuts.splice(7, 0, {
       label: 'Pengelolaan Akun',
       shortLabel: 'Akun',
@@ -1791,7 +1846,7 @@ function buildAdminHomeShortcuts(req, summary = {}) {
     return shortcuts.filter((item) => ['Tagihan', 'Pelanggan', 'Pembukuan'].includes(item.shortLabel || item.label));
   }
 
-  const shortcutOrder = ['Tagihan', 'Pelanggan', 'MikroTik', 'Peta', 'Gangguan', 'Teknisi', 'Approve', 'Pembukuan', 'Isolir', 'Voucher', 'WA', 'Approval', 'Setting'];
+  const shortcutOrder = ['Tindakan', 'Tagihan', 'Pelanggan', 'MikroTik', 'Peta', 'Gangguan', 'Teknisi', 'Approve', 'Pembukuan', 'Isolir', 'Voucher', 'WA', 'Approval', 'Setting'];
   shortcuts.sort((a, b) => {
     const left = shortcutOrder.indexOf(a.shortLabel || a.label);
     const right = shortcutOrder.indexOf(b.shortLabel || b.label);
@@ -1857,12 +1912,10 @@ function getDashboardFinanceSnapshot({ year, month } = {}) {
     net_amount: 0
   };
 
-  const recentPaymentsRaw = billingSvc.getRecentPayments(40);
-  const recentPayments = (Array.isArray(recentPaymentsRaw) ? recentPaymentsRaw : []).filter((row) => {
-    if (!row?.paid_at) return false;
-    const paidAt = new Date(row.paid_at);
-    return paidAt.getFullYear() === filterYear && (paidAt.getMonth() + 1) === filterMonth;
-  }).slice(0, 6);
+  const periodPayments = billingSvc.getAllInvoices({ month: filterMonth, year: filterYear, status: 'paid', periodBasis: 'paid', sort: 'paid_latest', limit: 0 });
+  const recentPayments = periodPayments.slice(0, 6);
+  selectedMonthData.payment_amount = periodPayments.reduce((sum,row) => sum + Number(row.amount || 0), 0);
+  selectedMonthData.payment_count = periodPayments.length;
 
   return {
     filterYear,
@@ -1908,8 +1961,8 @@ function getDashboardPriorityCollections(limit = 6, options = {}) {
     const fallbackDay = Math.max(1, Number(row.due_day_snapshot || 1));
     const lastDay = new Date(year, month, 0).getDate() || 31;
     const dueDay = Math.min(fallbackDay, lastDay);
-    const dueDate = new Date(year, month - 1, dueDay, 23, 59, 59, 999);
-    const daysLeft = Math.ceil((dueDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
+    const dueDate = buildJakartaEndOfDay(year, month, dueDay);
+    const daysLeft = calendarDayDiff({ year, month, day: dueDay }, now);
     return {
       ...row,
       dueDay,
@@ -2521,17 +2574,55 @@ async function resolveAvailablePppoeProfile(profileName, routerId = null, fallba
   }
 }
 
+async function validateCustomerSelectedPppoeProfile(body, previousCustomer = null) {
+  const selected = String(body.normal_pppoe_profile || '').trim();
+  body.normal_pppoe_profile = selected;
+  if (String(body.connection_type || 'pppoe') !== 'pppoe' || !selected) return;
+  const routerId = body.router_id ? Number(body.router_id) : null;
+  const selection = resolveRouterSelection(routerId, { fallbackToNull: false });
+  if (selection.missingRequestedRouter) throw new Error('Router MikroTik yang dipilih tidak ditemukan.');
+  const unchanged = previousCustomer
+    && selected === String(previousCustomer.normal_pppoe_profile || '').trim()
+    && Number(previousCustomer.router_id || 0) === Number(routerId || 0);
+  let profiles;
+  try {
+    profiles = await mikrotikService.getPppoeProfiles(routerId);
+  } catch (error) {
+    if (unchanged) return;
+    throw new Error('Daftar profil MikroTik tidak dapat diperiksa. Coba lagi setelah router terhubung.');
+  }
+  if ((Array.isArray(profiles) ? profiles : []).some(profile => String(profile?.name || '').trim() === selected)) return;
+  if (unchanged) return;
+  throw new Error(`Profil PPPoE "${selected}" tidak tersedia di router terpilih. Pilih profil dari daftar MikroTik.`);
+}
+
+async function validatePackageSelectedPppoeProfile(body, previousPackage = null) {
+  const selected = String(body.pppoe_profile || '').trim();
+  body.pppoe_profile = selected;
+  if (!selected) throw new Error('Profil PPPoE Normal wajib dipilih dari daftar MikroTik.');
+  const unchanged = previousPackage && selected === String(previousPackage.pppoe_profile || '').trim();
+  let profiles;
+  try {
+    profiles = await mikrotikService.getPppoeProfiles(null);
+  } catch (error) {
+    if (unchanged) return;
+    throw new Error('Daftar profil MikroTik tidak dapat diperiksa. Coba lagi setelah router terhubung.');
+  }
+  if ((Array.isArray(profiles) ? profiles : []).some(profile => String(profile?.name || '').trim() === selected)) return;
+  if (unchanged) return;
+  throw new Error(`Profil PPPoE "${selected}" tidak tersedia di MikroTik. Pilih profil dari daftar.`);
+}
+
 async function getExistingPppoeSecretByUsername(username, routerId = null) {
   let conn = null;
   try {
     conn = await mikrotikService.getConnection(routerId);
     const results = await conn.client.menu('/ppp/secret')
-      .where('service', 'pppoe')
       .where('name', username)
       .get();
     return Array.isArray(results) && results.length ? results[0] : null;
   } finally {
-    if (conn && conn.api) conn.api.close();
+    if (conn && conn.api) await conn.api.close();
   }
 }
 
@@ -2540,11 +2631,11 @@ async function createVoucherBatchAsync(batchId) {
   if (!batch) return;
 
   const routerId = batch.router_id ?? null;
-  const vouchers = db.prepare('SELECT id, code, profile_name FROM vouchers WHERE batch_id = ? ORDER BY id ASC').all(batchId);
+  const vouchers = db.prepare("SELECT id, code, password, profile_name, status FROM vouchers WHERE batch_id = ? AND status = 'pending' ORDER BY id ASC").all(batchId);
   let profileOnLogin = '';
   try {
     const profiles = await mikrotikService.getHotspotUserProfiles(routerId);
-    const profile = (profiles || []).find((item) => String(item?.name || '') === String(batch.profile_name || ''));
+    const profile = findHotspotUserProfile(profiles, batch.profile_name);
     profileOnLogin = profile?.onLogin || profile?.['on-login'] || '';
   } catch (error) {
     logger.warn(`Gagal membaca on-login profile voucher ${batch.profile_name}: ${error.message}`);
@@ -2589,6 +2680,7 @@ async function createVoucherBatchAsync(batchId) {
       const current = vouchers[idx++];
       let generated = { userCode: current.code, passCode: current.password || current.code };
       let attempt = 0;
+      let finalized = false;
       while (attempt < 10) {
         attempt++;
 
@@ -2622,11 +2714,23 @@ async function createVoucherBatchAsync(batchId) {
             markVoucherCreated.run('created', current.id);
           }
           incCreated.run(batchId);
+          finalized = true;
           break;
         } catch (e) {
           const msg = String(e?.message || e || '');
           const isDup = msg.toLowerCase().includes('already') || msg.toLowerCase().includes('exist') || msg.toLowerCase().includes('duplicate');
           if (isDup) {
+            const existingUser = e?.existingUser;
+            const samePendingVoucher = generated.userCode === current.code
+              && existingUser
+              && String(existingUser.password || '') === String(current.password || current.code)
+              && String(existingUser.profile || '').trim().toLowerCase() === String(batch.profile_name || '').trim().toLowerCase();
+            if (samePendingVoucher) {
+              markVoucherCreated.run('created', current.id);
+              incCreated.run(batchId);
+              finalized = true;
+              break;
+            }
             if (generated.reservation) {
               voucherCodeSvc.finalizeReservation(generated.reservation, { source: 'mikrotik-existing', routerId });
             }
@@ -2636,10 +2740,11 @@ async function createVoucherBatchAsync(batchId) {
           if (generated.reservation) voucherCodeSvc.releaseReservation(generated.reservation);
           markVoucherCreated.run('failed', current.id);
           incFailed.run(batchId);
+          finalized = true;
           break;
         }
       }
-      if (attempt >= 10) {
+      if (!finalized) {
         if (generated?.reservation) voucherCodeSvc.releaseReservation(generated.reservation);
         markVoucherCreated.run('failed', current.id);
         incFailed.run(batchId);
@@ -2657,6 +2762,25 @@ async function createVoucherBatchAsync(batchId) {
   else setBatchStatus.run('failed', batchId);
 }
 
+// Batch dibuat asynchronous. Jika proses aplikasi restart di tengah pekerjaan,
+// lanjutkan hanya voucher yang masih pending agar operator tidak terjebak pada
+// status "creating" selamanya.
+setTimeout(() => {
+  const interrupted = db.prepare(`
+    SELECT id
+    FROM voucher_batches
+    WHERE status = 'creating'
+      AND EXISTS (SELECT 1 FROM vouchers v WHERE v.batch_id = voucher_batches.id AND v.status = 'pending')
+    ORDER BY id ASC
+    LIMIT 20
+  `).all();
+  for (const batch of interrupted) {
+    createVoucherBatchAsync(batch.id).catch((error) => {
+      logger.error(`[VoucherBatch] Gagal melanjutkan batch #${batch.id}: ${error.message || error}`);
+    });
+  }
+}, 15000).unref?.();
+
 // Global locals middleware
 router.use((req, res, next) => {
   res.locals.session = req.session;
@@ -2664,20 +2788,32 @@ router.use((req, res, next) => {
     ? getPendingApprovalBreakdown()
     : { technicianCustomerRequests: 0, packageChangeRequests: 0, collectorRequests: 0, customerRequests: 0, total: 0 };
   res.locals.adminPendingCustomerRequests = approvalBreakdown.customerRequests;
+  res.locals.adminPendingSales = require('../services/salesPortalService').countAdminPending();
   res.locals.adminPendingTechnicianCustomerRequests = approvalBreakdown.technicianCustomerRequests;
   res.locals.adminPendingPackageChangeRequests = approvalBreakdown.packageChangeRequests;
   res.locals.adminPendingCollectorApprovals = approvalBreakdown.collectorRequests;
   res.locals.adminPendingApprovalsTotal = approvalBreakdown.total;
+  res.locals.adminPendingSettlementRequests = req.session?.isAdmin
+    ? technicianSettlementSvc.countPendingRequests()
+    : 0;
+  res.locals.adminUnreadTickets = (req.session?.isAdmin || req.session?.isCashier)
+    ? require('../services/ticketService').getUnreadTicketCount('admin', 0)
+    : 0;
   const adminOneSignalAppId = String(getSetting('onesignal_app_id', '') || '').trim();
-  res.locals.adminPushEnabled = Boolean(req.session?.isAdmin && getSetting('onesignal_enabled', false) === true && adminOneSignalAppId);
+  res.locals.adminPushEnabled = Boolean((req.session?.isAdmin || req.session?.isCashier) && getSetting('onesignal_enabled', false) === true && adminOneSignalAppId);
   res.locals.adminOneSignalAppId = adminOneSignalAppId;
-  res.locals.adminPushExternalId = req.session?.isAdmin
-    ? buildAdminPushExternalId({ username: req.session.adminUser || getSetting('admin_username', 'admin') || 'admin' })
-    : '';
+  res.locals.nativeAdminApp = /SICKASAdminApp\//i.test(String(req.get('user-agent') || ''));
+  res.locals.adminPushExternalId = req.session?.isCashier
+    ? buildAdminPushExternalId({ username: req.session.cashierUsername || req.session.cashierId || 'cashier' })
+    : req.session?.isAdmin
+      ? buildAdminPushExternalId({ username: req.session.adminUser || getSetting('admin_username', 'admin') || 'admin' })
+      : '';
   next();
 });
 
-// â”€â”€â”€ AUTH ROUTES â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── AUTH ROUTES ───────────────────────────────────────────────────────────
+router.use('/announcements',require('./announcements'));
+
 router.get('/login', (req, res) => {
   if (req.session?.isAdmin || req.session?.isCashier) return res.redirect('/admin');
   res.render('admin/login', {
@@ -2714,6 +2850,7 @@ router.post('/login', express.urlencoded({ extended: true }), (req, res) => {
     return req.session.save(() => res.redirect('/admin'));
   }
 
+  require('../services/securityWatchdogService').recordLogin(req);
   res.render('admin/login', {
     title: 'Admin Login',
     company: company(),
@@ -2739,7 +2876,7 @@ router.get('/logout', (req, res) => {
   });
 });
 
-// â”€â”€â”€ OLT MANAGEMENT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── OLT MANAGEMENT ────────────────────────────────────────────────────────
 router.get('/olts', requireAdminSession, async (req, res) => {
   const olts = oltSvc.getAllOlts();
   
@@ -2876,17 +3013,34 @@ router.post('/olts/:id/delete', requireAdminSession, restrictToAdmin, (req, res)
   res.redirect('/admin/olts');
 });
 
-// â”€â”€â”€ ODP & MAP MANAGEMENT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── ODP & MAP MANAGEMENT ───────────────────────────────────────────────────
+router.get('/network-impact', requireAdminSession, restrictToAdmin, (req, res, next) => {
+  try {
+    const impact = require('../services/networkImpactService').getNetworkImpact(req.query);
+    res.render('admin/network_impact', { title: 'Cakupan ODP / PON', company: company(), activePage: 'map', impact, filters: req.query });
+  } catch (error) {
+    if (/tidak valid|Pilih satu|tidak ditemukan/.test(error.message)) return res.status(400).send('Pilihan jalur tidak valid. Buka kembali /admin/network-impact untuk memilih ODP atau PON.');
+    next(error);
+  }
+});
+
 router.get('/map', requireAdminSession, async (req, res) => {
   const customers = customerSvc.getAllCustomers();
   const odps = odpSvc.getAllOdps();
   const networkLinks = networkMapLinkSvc.listAllNetworkMapLinks();
   const staffLocations = employeeLocationSvc.getLiveEmployeeLocations({ maxAgeMinutes: 180 });
+  const networkWorkspace = networkPlanningSvc.getWorkspaceSnapshot();
   let deviceByTag = new Map();
   let deviceByPppoe = new Map();
 
   try {
-    const deviceResult = await customerDevice.listAllDevices(1500);
+    const deviceResult = await customerDevice.listAllDevices(1500, {
+      profile: 'summary',
+      cacheOnly: true,
+      timeoutMs: 8000,
+      cacheTtlMs: 60000,
+      staleTtlMs: 300000
+    });
     if (deviceResult?.ok && Array.isArray(deviceResult.devices)) {
       deviceResult.devices.forEach((device) => {
         const mapped = customerDevice.mapDeviceData(device, device?._tags?.[0] || device?._id || '');
@@ -2928,10 +3082,250 @@ router.get('/map', requireAdminSession, async (req, res) => {
     customers: enrichedCustomers, 
     odps,
     networkLinks,
+    networkWorkspace,
     staffLocations,
+    canEditNetwork: Boolean(req.session?.isAdmin),
     msg: flashMsg(req),
     settings: getSettings()
   });
+});
+
+function networkActor(req) {
+  return String(req.session?.adminUser || req.session?.cashierName || 'Admin').trim() || 'Admin';
+}
+
+function networkAudit(req, action, entityType, entityId, details = {}) {
+  auditSvc.logAuditTrail({
+    action,
+    entity_type: entityType,
+    entity_id: String(entityId || ''),
+    actor_type: req.session?.isAdmin ? 'admin' : 'cashier',
+    actor_name: networkActor(req),
+    details,
+    ip_address: req.ip,
+    user_agent: req.headers['user-agent'] || ''
+  });
+}
+
+for (const name of ['audit','trace','history']) {
+  router.get('/api/network-operations/' + name, requireAdminSession, (req, res) => {
+    if (!req.session?.isAdmin) return res.status(403).json({ ok:false, error:'Akun ini tidak memiliki akses ke data jaringan.' });
+    try {
+      const service = require('../services/networkOperationsService');
+      res.set('Cache-Control', 'private, no-store');
+      if (name === 'trace') return res.json({ ok: true, result: service.trace(req.query) });
+      if (name === 'history') return res.json({ ok: true, rows: service.history() });
+      return res.json({ ok: true, ...service.audit(req.query) });
+    } catch (error) { return res.status(400).json({ ok: false, error: error.message }); }
+  });
+}
+
+router.get('/api/network-operations/incidents', requireAdminSession, restrictToAdmin, (req,res)=>{
+  try{res.set('Cache-Control','private, no-store');res.json({ok:true,...require('../services/networkOperationsService').incidents(req.query)});}
+  catch(error){res.status(400).json({ok:false,error:error.message});}
+});
+for(const action of ['assign','verify']) {
+  router.post('/api/network-operations/incidents/:id/'+action, requireAdminSession, restrictToAdmin, express.json({limit:'16kb'}),(req,res)=>{
+    try {
+      const ops=require('../services/networkOperationsService');
+      const result=action==='assign'?ops.assignIncident(req.params.id,req.body,networkActor(req)):ops.verifyIncident(req.params.id,req.body,networkActor(req));
+      if(!result.replayed)networkAudit(req,action==='assign'?'ASSIGN':'VERIFY','network_incident',result.id,{taskId:result.task_id});
+      res.json({ok:true,result});
+    }catch(error){res.status(400).json({ok:false,error:error.message});}
+  });
+}
+
+function saveNetworkEditorEntity(req, res, kind) {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw new Error('Data editor tidak valid.');
+    const ops = require('../services/networkOperationsService');
+    const target = req.params.id || '';
+    if (target && (!/^[1-9]\d*$/.test(target) || !Number.isSafeInteger(Number(target)))) throw new Error('ID jaringan tidak valid.');
+    const action = target ? 'update' : 'create';
+    const saved = ops.mutate(kind + ':' + action, req.body._mutation_key, networkActor(req), { ...req.body, _entity_id: target || null }, () => {
+      if (kind === 'asset') return target ? ops.guardedUpdate('asset', target, req.body.expected_revision, () => networkPlanningSvc.updateAsset(target, req.body, networkActor(req))) : networkPlanningSvc.createAsset(req.body, networkActor(req));
+      return target ? ops.guardedUpdate('cable', target, req.body.expected_revision, () => networkPlanningSvc.saveCable(req.body, networkActor(req), target)) : networkPlanningSvc.saveCable(req.body, networkActor(req));
+    });
+    if (!saved.replayed) networkAudit(req, action.toUpperCase(), 'network_' + kind, saved.entity.id, { name: saved.entity.name });
+    return res.status(action === 'create' && !saved.replayed ? 201 : 200).json({ ok: true, [kind]: saved.entity, replayed: saved.replayed });
+  } catch (error) { return res.status(error.status || 400).json({ ok: false, error: error.message }); }
+}
+
+router.get('/api/network-editor-requests/:key', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    const saved = require('../services/networkOperationsService').editorRequest(req.params.key, networkActor(req));
+    if (!saved) return res.status(404).json({ ok:false, error:'Penyimpanan belum tercatat. Anda dapat mencoba mengirim permintaan yang sama kembali.' });
+    return res.json({ ok:true, [saved.kind]:saved.entity, replayed:true });
+  } catch (error) { return res.status(error.status || 400).json({ ok:false, error:error.message }); }
+});
+
+router.get('/api/network-workspace', requireAdminSession, (req, res) => {
+  try {
+    const snapshot = networkPlanningSvc.getWorkspaceSnapshot({
+      type: String(req.query.type || '').trim().toLowerCase(),
+      status: String(req.query.status || '').trim().toLowerCase(),
+      area: String(req.query.area || '').trim(),
+      minLat: req.query.min_lat,
+      minLng: req.query.min_lng,
+      maxLat: req.query.max_lat,
+      maxLng: req.query.max_lng
+    });
+    res.set('Cache-Control', 'private, no-store');
+    if (req.query.fragments === '1') {
+      const legacyOdps = odpSvc.getAllOdps();
+      const networkLinks = networkMapLinkSvc.listAllNetworkMapLinks();
+      return res.render('admin/partials/network_workspace', { networkWorkspace:snapshot, canEditNetwork:Boolean(req.session?.isAdmin), customers:customerSvc.getAllCustomers() }, (error,html) => {
+        if(error) return res.status(500).json({ok:false,error:'Data tersimpan, tetapi tampilan jaringan belum dapat dimuat ulang.'});
+        return res.json({ ok:true, ...snapshot, legacyOdps, networkLinks, html });
+      });
+    }
+    return res.json({ ok: true, ...snapshot });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/api/network-assets', requireAdminSession, restrictToAdmin, express.json({ limit: '128kb' }), (req, res) => saveNetworkEditorEntity(req, res, 'asset'));
+
+router.get('/api/network-assets/:id', requireAdminSession, (req, res) => {
+  try {
+    return res.json({ ok: true, asset: networkPlanningSvc.getAssetDetail(req.params.id) });
+  } catch (error) {
+    return res.status(404).json({ ok: false, error: error.message });
+  }
+});
+
+router.put('/api/network-assets/:id', requireAdminSession, restrictToAdmin, express.json({ limit: '128kb' }), (req, res) => saveNetworkEditorEntity(req, res, 'asset'));
+
+router.delete('/api/network-assets/:id', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const asset = networkPlanningSvc.archiveAsset(req.params.id, networkActor(req));
+    networkAudit(req, 'ARCHIVE', 'network_asset', asset.id, { name: asset.name });
+    return res.json({ ok: true, asset: { ...asset, revision: require('../services/networkOperationsService').revision('asset', asset.id) } });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/api/network-assets/:id/photo', requireAdminSession, restrictToAdmin, upload.single('photo'), async (req, res) => {
+  try {
+    if (!req.file?.buffer) throw new Error('Foto perangkat belum dipilih.');
+    if (!/^image\/(jpeg|png|webp)$/i.test(String(req.file.mimetype || ''))) throw new Error('Format foto harus JPG, PNG, atau WebP.');
+    const saved = await persistCompressedImageUpload(req.file, `network-asset-${req.params.id}`, {
+      maxBytes: 500 * 1024,
+      maxDimension: 1600,
+      uploadDir: path.join(__dirname, '..', 'public', 'uploads', 'network-assets'),
+      publicUrlPrefix: '/uploads/network-assets'
+    });
+    const asset = networkPlanningSvc.updateAsset(req.params.id, { photo_url: saved.publicUrl }, networkActor(req));
+    networkAudit(req, 'UPDATE_PHOTO', 'network_asset', asset.id, { photoUrl: saved.publicUrl });
+    return res.json({ ok: true, asset, photoUrl: saved.publicUrl });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/api/network-cables', requireAdminSession, restrictToAdmin, express.json({ limit: '256kb' }), (req, res) => saveNetworkEditorEntity(req, res, 'cable'));
+
+router.get('/api/network-cables/:id', requireAdminSession, (req, res) => {
+  try {
+    return res.json({ ok: true, cable: networkPlanningSvc.getCableDetail(req.params.id) });
+  } catch (error) {
+    return res.status(404).json({ ok: false, error: error.message });
+  }
+});
+
+router.put('/api/network-cables/:id', requireAdminSession, restrictToAdmin, express.json({ limit: '256kb' }), (req, res) => saveNetworkEditorEntity(req, res, 'cable'));
+
+router.delete('/api/network-cables/:id', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const cable = networkPlanningSvc.archiveCable(req.params.id, networkActor(req));
+    networkAudit(req, 'ARCHIVE', 'network_cable', cable.id, { name: cable.name });
+    return res.json({ ok: true, cable });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.put('/api/network-ports/:id', requireAdminSession, restrictToAdmin, express.json({ limit: '32kb' }), (req, res) => {
+  try {
+    const port = networkPlanningSvc.updatePort(req.params.id, req.body, networkActor(req));
+    networkAudit(req, 'UPDATE', 'network_port', port.id, { status: port.status, customerId: port.customer_id });
+    return res.json({ ok: true, port });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.put('/api/network-cores/:id', requireAdminSession, restrictToAdmin, express.json({ limit: '32kb' }), (req, res) => {
+  try {
+    const core = networkPlanningSvc.updateCore(req.params.id, req.body, networkActor(req));
+    networkAudit(req, 'UPDATE', 'network_cable_core', core.id, { status: core.status, cableId: core.cable_id });
+    return res.json({ ok: true, core });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/api/network-plans', requireAdminSession, restrictToAdmin, express.json({ limit: '32kb' }), (req, res) => {
+  try {
+    const plan = networkPlanningSvc.createPlan(req.body, networkActor(req));
+    networkAudit(req, 'CREATE', 'network_plan', plan.id, { name: plan.name });
+    return res.status(201).json({ ok: true, plan });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/api/network-plans/:id/materials', requireAdminSession, restrictToAdmin, express.json({ limit: '32kb' }), (req, res) => {
+  try {
+    networkPlanningSvc.reserveMaterial(req.params.id, req.body, networkActor(req));
+    networkAudit(req, 'RESERVE_MATERIAL', 'network_plan', req.params.id, req.body);
+    return res.json({ ok: true, estimate: networkPlanningSvc.estimatePlanMaterials(req.params.id) });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/api/network-plans/:id/validate', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const validation = networkPlanningSvc.validatePlan(req.params.id);
+    networkAudit(req, 'VALIDATE', 'network_plan', req.params.id, validation);
+    return res.status(validation.ok ? 200 : 422).json({ ok: validation.ok, validation });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/api/network-plans/:id/activate', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const plan = networkPlanningSvc.activatePlan(req.params.id, networkActor(req));
+    networkAudit(req, 'ACTIVATE', 'network_plan', plan.id, { name: plan.name });
+    return res.json({ ok: true, plan });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.post('/api/network-plans/:id/cancel', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const plan = networkPlanningSvc.cancelPlan(req.params.id, networkActor(req));
+    networkAudit(req, 'CANCEL', 'network_plan', plan.id, { name: plan.name });
+    return res.json({ ok: true, plan });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+});
+
+router.put('/api/network-optical-settings', requireAdminSession, restrictToAdmin, express.json({ limit: '16kb' }), (req, res) => {
+  try {
+    const settings = networkPlanningSvc.saveOpticalSettings(req.body, networkActor(req));
+    networkAudit(req, 'UPDATE', 'network_optical_settings', 1, settings);
+    return res.json({ ok: true, settings, optical: networkPlanningSvc.calculateOpticalOverview() });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
 });
 
 router.post('/api/staff-location', requireAdminSession, express.json({ limit: '32kb' }), (req, res) => {
@@ -3205,16 +3599,71 @@ router.get('/technicians', requireAdminSession, restrictToAdmin, (req, res) => {
 });
 
 router.get('/accounts', requireAdminSession, restrictToAdmin, (req, res) => {
-  const filterRole = ['all', 'technician', 'cashier', 'collector'].includes(String(req.query.role || '').trim())
+  const filterRole = ['all', 'admin', 'technician', 'cashier', 'collector'].includes(String(req.query.role || '').trim())
     ? String(req.query.role || '').trim()
     : 'all';
-  const accounts = adminSvc.listManagedAccounts(filterRole);
+  const search = String(req.query.search || '').trim().toLowerCase();
+  const accountStatus = ['all', 'active', 'inactive', 'holding', 'pending'].includes(String(req.query.status || '').trim())
+    ? String(req.query.status || '').trim()
+    : 'all';
+  try {
+    bookkeepingSvc.syncPaidInvoiceIncomeEntries();
+    cashLedgerSvc.backfillBookkeepingHolders();
+  } catch (error) {
+    logger.warn(`[ACCOUNTS] Sinkronisasi kas gagal: ${error.message || String(error)}`);
+  }
+  const balances = cashLedgerSvc.getCashBalances();
+  const balanceMap = new Map(balances.map((row) => [`${row.role}:${Number(row.entityId || 0)}`, row]));
+  const allManaged = adminSvc.listManagedAccounts('all').map((account) => {
+    let overview = null;
+    try { overview = technicianSettlementSvc.getStaffOverview(account.role, account.id, { sync: false }); } catch (_error) {}
+    const balance = balanceMap.get(`${account.role}:${Number(account.id || 0)}`) || {};
+    return {
+      ...account,
+      held_amount: Number(balance.currentBalance || overview?.state?.heldAmount || 0),
+      cash_shortfall: Number(balance.cashShortfall || 0),
+      pending_amount: Number(overview?.pendingAmount || 0),
+      pending_count: Number(overview?.pendingCount || 0),
+      selectable_count: Number(overview?.state?.collections?.length || 0),
+      last_settlement_at: overview?.lastSettlementAt || '',
+      has_financial_history: adminSvc.hasManagedAccountFinancialHistory(account.role, account.id)
+    };
+  });
+  const adminBalance = balanceMap.get('admin:0') || {};
+  const settings = getSettingsWithCache();
+  const adminAccount = {
+    id: 0,
+    role: 'admin',
+    role_label: 'Admin Utama',
+    name: 'Admin Utama',
+    username: String(settings.admin_username || req.session.adminUser || 'admin'),
+    phone: String(settings.company_phone || ''),
+    area: 'Akses penuh',
+    is_active: 1,
+    held_amount: Number(adminBalance.currentBalance || 0),
+    cash_shortfall: Number(adminBalance.cashShortfall || 0),
+    pending_amount: technicianSettlementSvc.listRequests({ status: 'pending', limit: 500 }).reduce((sum, row) => sum + Number(row.amount || 0), 0),
+    pending_count: technicianSettlementSvc.countPendingRequests(),
+    selectable_count: 0,
+    last_settlement_at: '',
+    has_financial_history: true
+  };
+  let accounts = [adminAccount, ...allManaged];
+  if (filterRole !== 'all') accounts = accounts.filter((item) => item.role === filterRole);
+  if (search) accounts = accounts.filter((item) => [item.name, item.username, item.phone, item.area].some((value) => String(value || '').toLowerCase().includes(search)));
+  if (accountStatus === 'active') accounts = accounts.filter((item) => Number(item.is_active || 0) === 1);
+  if (accountStatus === 'inactive') accounts = accounts.filter((item) => Number(item.is_active || 0) !== 1);
+  if (accountStatus === 'holding') accounts = accounts.filter((item) => Number(item.held_amount || 0) > 0);
+  if (accountStatus === 'pending') accounts = accounts.filter((item) => Number(item.pending_count || 0) > 0);
   const allAccounts = adminSvc.listManagedAccounts('all');
   const stats = {
-    all: allAccounts.length,
+    all: allAccounts.length + 1,
+    active: allAccounts.filter((item) => Number(item.is_active || 0) === 1).length + 1,
     technician: allAccounts.filter((item) => item.role === 'technician').length,
     cashier: allAccounts.filter((item) => item.role === 'cashier').length,
-    collector: allAccounts.filter((item) => item.role === 'collector').length
+    collector: allAccounts.filter((item) => item.role === 'collector').length,
+    heldAmount: allManaged.reduce((sum, item) => sum + Number(item.held_amount || 0), 0),
+    pendingAmount: allManaged.reduce((sum, item) => sum + Number(item.pending_amount || 0), 0)
   };
   res.render('admin/accounts', {
     title: 'Pengelolaan Akun',
@@ -3223,8 +3672,131 @@ router.get('/accounts', requireAdminSession, restrictToAdmin, (req, res) => {
     accounts,
     stats,
     filterRole,
+    search: String(req.query.search || '').trim(),
+    accountStatus,
+    trackingConfig: technicianSettlementSvc.getTrackingConfig(),
     msg: flashMsg(req)
   });
+});
+
+router.post('/accounts/tracking-start', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    technicianSettlementSvc.setTrackingStartDate(req.body.tracking_start_date);
+    req.session._msg = { type: 'success', text: 'Tanggal mulai pelacakan setoran berhasil disimpan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Tanggal pelacakan gagal disimpan.' };
+  }
+  return res.redirect('/admin/accounts');
+});
+
+router.get('/accounts/:role/:id', requireAdminSession, restrictToAdmin, (req, res, next) => {
+  const role = String(req.params.role || '').trim().toLowerCase();
+  const id = Number(req.params.id || 0);
+  if (!['admin', 'technician', 'cashier', 'collector'].includes(role)) return next();
+  try {
+    bookkeepingSvc.syncPaidInvoiceIncomeEntries();
+    cashLedgerSvc.backfillBookkeepingHolders();
+    let overview;
+    let payments;
+    let transactions;
+    if (role === 'admin') {
+      const settings = getSettingsWithCache();
+      const balance = cashLedgerSvc.getCashBalances().find((row) => row.role === 'admin') || {};
+      overview = {
+        staff: { id: 0, role: 'admin', roleLabel: 'Admin Utama', name: 'Admin Utama', username: settings.admin_username || 'admin', phone: settings.company_phone || '', is_active: 1 },
+        state: { heldAmount: Number(balance.currentBalance || 0), reservedAmount: 0, availableAmount: Number(balance.currentBalance || 0), selectableAmount: 0, openingAmount: 0, collections: [] },
+        pendingCount: technicianSettlementSvc.countPendingRequests(),
+        pendingAmount: technicianSettlementSvc.listRequests({ status: 'pending', limit: 500 }).reduce((sum, row) => sum + Number(row.amount || 0), 0),
+        settledAmount: Number(balance.settlementIn || 0),
+        lastSettlementAt: ''
+      };
+      payments = [];
+      transactions = cashLedgerSvc.listCashHolderTransactions({ role: 'admin', entityId: 0, limit: 300 });
+    } else {
+      overview = technicianSettlementSvc.getStaffOverview(role, id, { sync: false });
+      payments = technicianSettlementSvc.listStaffPayments(role, id, {
+        sync: false,
+        search: req.query.search,
+        status: req.query.status,
+        limit: 400
+      });
+      transactions = cashLedgerSvc.listCashHolderTransactions({ role, entityId: id, limit: 300 });
+    }
+    return res.render('admin/account_detail', {
+      title: `${overview.staff.roleLabel} ${overview.staff.name || overview.staff.username}`,
+      company: company(), activePage: 'accounts', overview, payments, transactions,
+      requests: role === 'admin' ? technicianSettlementSvc.listRequests({ limit: 250 }) : overview.requests,
+      trackingConfig: technicianSettlementSvc.getTrackingConfig(),
+      filterStatus: String(req.query.status || 'all'), search: String(req.query.search || ''), msg: flashMsg(req)
+    });
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Detail petugas gagal dimuat.' };
+    return res.redirect('/admin/accounts');
+  }
+});
+
+router.post('/accounts/:role/:id/settlements/direct', requireAdminSession, restrictToAdmin, upload.single('proof'), async (req, res) => {
+  const role = String(req.params.role || '').trim().toLowerCase();
+  const id = Number(req.params.id || 0);
+  const fallbackUrl = `/admin/accounts/${encodeURIComponent(role)}/${id}`;
+  const requestedReturnUrl = String(req.body.return_to || '').trim();
+  const returnUrl = requestedReturnUrl === '/admin/bookkeeping' || requestedReturnUrl.startsWith('/admin/bookkeeping?')
+    ? requestedReturnUrl
+    : fallbackUrl;
+  let proof = null;
+  try {
+    if (req.file) proof = await persistCompressedImageUpload(req.file, 'settlement-proof', { maxBytes: 500 * 1024, maxDimension: 1600 });
+    const actor = resolveAccountingActor(req);
+    technicianSettlementSvc.createDirectSettlement(role, id, {
+      method: req.body.method,
+      entryIds: req.body.entry_ids,
+      includeOpening: req.body.include_opening,
+      notes: req.body.notes,
+      proofUrl: proof?.publicUrl || '',
+      proofOriginalName: req.file?.originalname || ''
+    }, {
+      role: actor.role, id: actor.id, name: actor.name,
+      notes: 'Dicatat langsung oleh admin utama', ip: actor.ip, userAgent: actor.userAgent
+    });
+    req.session._msg = { type: 'success', text: 'Pembayaran terpilih sudah ditandai sebagai setoran yang diterima.' };
+  } catch (error) {
+    if (proof?.filePath) { try { fs.unlinkSync(proof.filePath); } catch (_cleanupError) {} }
+    req.session._msg = { type: 'error', text: error.message || 'Setoran gagal dicatat.' };
+  }
+  return res.redirect(returnUrl);
+});
+
+router.post('/accounts/settlement-requests/:id/approve', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const actor = resolveAccountingActor(req);
+    technicianSettlementSvc.approveRequest(req.params.id, { ...actor, notes: req.body.notes });
+    req.session._msg = { type: 'success', text: 'Setoran disetujui dan saldo petugas telah dipindahkan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Setoran gagal disetujui.' };
+  }
+  return redirectBack(res, '/admin/accounts');
+});
+
+router.post('/accounts/settlement-requests/:id/reject', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const actor = resolveAccountingActor(req);
+    technicianSettlementSvc.rejectRequest(req.params.id, { ...actor, notes: req.body.notes });
+    req.session._msg = { type: 'success', text: 'Pengajuan ditolak dan invoice kembali tersedia.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Setoran gagal ditolak.' };
+  }
+  return redirectBack(res, '/admin/accounts');
+});
+
+router.post('/accounts/settlement-requests/:id/reverse', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const actor = resolveAccountingActor(req);
+    technicianSettlementSvc.reverseRequest(req.params.id, { ...actor, notes: req.body.notes });
+    req.session._msg = { type: 'success', text: 'Setoran dibalik. Saldo kembali ke petugas dan koreksi tercatat di audit.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Setoran gagal dibalik.' };
+  }
+  return redirectBack(res, '/admin/accounts');
 });
 
 router.post('/accounts', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
@@ -3249,8 +3821,8 @@ router.post('/accounts/:role/:id/update', requireAdminSession, restrictToAdmin, 
 
 router.post('/accounts/:role/:id/delete', requireAdminSession, restrictToAdmin, (req, res) => {
   try {
-    adminSvc.deleteManagedAccount(req.params.role, req.params.id);
-    req.session._msg = { type: 'success', text: 'Akun pengguna berhasil dihapus.' };
+    const result = adminSvc.deleteManagedAccount(req.params.role, req.params.id);
+    req.session._msg = { type: 'success', text: result?.deactivated ? 'Akun dinonaktifkan karena memiliki riwayat keuangan.' : 'Akun pengguna berhasil dihapus.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
@@ -3289,11 +3861,17 @@ router.post('/technicians/:id/delete', requireAdminSession, restrictToAdmin, (re
 });
 
 router.get('/technician-tasks', requireAdminSession, restrictToAdmin, (req, res) => {
-  const status = String(req.query.status || 'all').trim() || 'all';
+  if(req.query.task_id!=null&&(!/^[1-9]\d*$/.test(String(req.query.task_id))||!Number.isSafeInteger(Number(req.query.task_id))))return res.status(400).send('ID tugas tidak valid.');
+  res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  const status = ['active', 'all', 'assigned', 'en_route', 'in_progress', 'waiting_customer', 'done', 'cancelled'].includes(String(req.query.status || 'active')) ? String(req.query.status || 'active') : 'active';
   const taskType = String(req.query.task_type || 'all').trim() || 'all';
   const technicianId = Number(req.query.technician_id || 0) || 0;
-  const tasks = techSvc.listAdminTechnicianTasks({ status, taskType, technicianId }) || [];
-  const stats = techSvc.getAdminTechnicianTaskStats() || { total: 0, assigned: 0, inProgress: 0, done: 0 };
+  const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
+  const taskPage = techSvc.listAdminTechnicianTasks({ status, taskType, technicianId, taskId:req.query.task_id, statuses: status === 'active' ? ['assigned', 'en_route', 'in_progress', 'waiting_customer'] : [], limit: 51, offset: (page - 1) * 50 }) || [];
+  const tasks = taskPage.slice(0, 50);
+  const stats = techSvc.getAdminTechnicianTaskStats() || { total: 0, active: 0, assigned: 0, enRoute: 0, inProgress: 0, waitingCustomer: 0, done: 0, doneThisMonth: 0, cancelled: 0, needsReview: 0 };
   const technicians = (adminSvc.getAllTechnicians() || []).filter((tech) => Number(tech.is_active || 0) === 1);
   res.render('admin/technician_tasks', {
     title: 'Tugas Teknisi',
@@ -3302,9 +3880,12 @@ router.get('/technician-tasks', requireAdminSession, restrictToAdmin, (req, res)
     tasks,
     stats,
     technicians,
+    availableInventoryStock: techSvc.listAvailableInventoryStock(),
+    taskPagination: { page, hasNext: taskPage.length > 50 },
     filterStatus: status,
     filterTaskType: taskType,
     filterTechnicianId: technicianId,
+    generatedAt: new Date().toISOString(),
     msg: flashMsg(req)
   });
 });
@@ -3327,6 +3908,8 @@ router.post('/technician-tasks', requireAdminSession, restrictToAdmin, express.u
       status: 'assigned',
       scheduled_date: String(req.body.scheduled_date || '').trim() || null,
       due_date: String(req.body.due_date || '').trim() || null,
+      scheduled_start_at: String(req.body.scheduled_start_at || '').trim() || null,
+      scheduled_end_at: String(req.body.scheduled_end_at || '').trim() || null,
       create_pppoe_secret: Number(req.body.create_pppoe_secret || 0) || 0,
       pppoe_username: String(req.body.pppoe_username || '').trim(),
       pppoe_password: String(req.body.pppoe_password || '').trim(),
@@ -3378,13 +3961,19 @@ router.post('/technician-tasks/:id/update', requireAdminSession, restrictToAdmin
       status: String(req.body.status || 'assigned').trim() || 'assigned',
       scheduled_date: String(req.body.scheduled_date || '').trim() || null,
       due_date: String(req.body.due_date || '').trim() || null,
+      scheduled_start_at: String(req.body.scheduled_start_at || '').trim() || null,
+      scheduled_end_at: String(req.body.scheduled_end_at || '').trim() || null,
       create_pppoe_secret: Number(req.body.create_pppoe_secret || 0) || 0,
       pppoe_username: String(req.body.pppoe_username || '').trim(),
       pppoe_password: String(req.body.pppoe_password || '').trim(),
       normal_pppoe_profile: String(req.body.normal_pppoe_profile || '').trim(),
-      completion_note: String(req.body.completion_note || '').trim()
+      completion_note: String(req.body.completion_note || '').trim(),
+      updated_by_name: resolvePaidByName(req, 'Admin')
     });
     const updatedTask = techSvc.getTechnicianTaskById(taskId, null);
+    if (updatedTask?.status === 'done' && previousTask?.status !== 'done') {
+      technicianPayrollSvc.submitTaskForPayroll(taskId, updatedTask.technician_id, payrollActor(req));
+    }
     const technicians = adminSvc.getAllTechnicians() || [];
     const assignedTechnician = updatedTask
       ? technicians.find((tech) => Number(tech.id || 0) === Number(updatedTask.technician_id || 0))
@@ -3413,6 +4002,299 @@ router.post('/technician-tasks/:id/update', requireAdminSession, restrictToAdmin
     req.session._msg = { type: 'error', text: 'Gagal memperbarui tugas teknisi: ' + (e.message || String(e)) };
   }
   res.redirect('/admin/technician-tasks');
+});
+
+router.post('/technician-tasks/:id/materials', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    techSvc.assignTechnicianTaskMaterial(req.params.id, req.body, resolvePaidByName(req, 'Admin'));
+    req.session._msg = { type: 'success', text: 'Material berhasil disiapkan dan terhubung ke tugas.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal menyiapkan material: ' + (e.message || String(e)) };
+  }
+  res.redirect('/admin/technician-tasks');
+});
+
+function payrollActor(req) {
+  return resolvePaymentActor(req, req.session?.isCashier ? 'Kasir' : 'Admin') || {
+    type: 'admin', name: 'Admin', ip: req.ip, userAgent: req.headers['user-agent'] || ''
+  };
+}
+
+function respondPayrollAction(req, res, { ok, message, state = null, redirect, type = null }) {
+  if (wantsJsonResponse(req)) {
+    return res.status(ok ? 200 : 422).json({ ok, message, state, fieldErrors: {} });
+  }
+  req.session._msg = { type: type || (ok ? 'success' : 'error'), text: message };
+  return res.redirect(redirect);
+}
+
+router.get('/technician-payroll', requireAdminSession, (req, res) => {
+  const isAdmin = Boolean(req.session?.isAdmin);
+  const allowedViews = isAdmin
+    ? ['overview', 'review', 'slips', 'payments', 'rates', 'archive']
+    : ['overview', 'payments', 'archive'];
+  const view = allowedViews.includes(String(req.query.view || 'overview')) ? String(req.query.view || 'overview') : 'overview';
+  const reviewStatus = String(req.query.review_status || 'pending').trim() || 'pending';
+  const requestedPayrollStatus = String(req.query.payroll_status || 'all').trim() || 'all';
+  const payrollStatus = isAdmin
+    ? requestedPayrollStatus
+    : (['all', 'finalized', 'paid'].includes(requestedPayrollStatus) ? requestedPayrollStatus : 'all');
+  const config = technicianPayrollSvc.getPayrollConfig();
+  const previousMonth = technicianPayrollSvc.currentJakartaMonth() === '0000-00'
+    ? config.monthlyStartMonth
+    : (() => {
+        const current = new Date(`${technicianPayrollSvc.currentJakartaMonth()}-01T12:00:00+07:00`);
+        current.setUTCMonth(current.getUTCMonth() - 1);
+        return current.toISOString().slice(0, 7);
+      })();
+  const periodMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.period_month || ''))
+    ? String(req.query.period_month)
+    : (previousMonth >= config.monthlyStartMonth ? previousMonth : config.monthlyStartMonth);
+  const technicianId = Number(req.query.technician_id || 0) || 0;
+  const search = String(req.query.search || '').trim();
+  const area = String(req.query.area || '').trim();
+  const periodType = view === 'archive' ? 'weekly' : 'monthly';
+  const nextSalaryMonth = technicianPayrollSvc.shiftMonth(technicianPayrollSvc.currentJakartaMonth(), 1);
+  const payrollDashboard = technicianPayrollSvc.getAdminPayrollDashboard(periodMonth);
+  const selectedId = Number(req.query.payroll_id || 0) || 0;
+  const payrolls = technicianPayrollSvc.listPayrolls({
+    status: payrollStatus,
+    statuses: isAdmin ? [] : ['finalized', 'paid'],
+    periodType,
+    periodMonth: String(req.query.period_month || ''),
+    technicianId,
+    search,
+    area
+  });
+  const selectedPayrollCandidate = selectedId ? technicianPayrollSvc.getPayrollById(selectedId) : null;
+  const selectedPayroll = selectedPayrollCandidate && (isAdmin || ['finalized', 'paid'].includes(selectedPayrollCandidate.status))
+    ? selectedPayrollCandidate
+    : null;
+  let reviewItems = isAdmin ? technicianPayrollSvc.listReviewItems(reviewStatus) : [];
+  if (technicianId) reviewItems = reviewItems.filter((row) => Number(row.technician_id) === technicianId);
+  if (search) reviewItems = reviewItems.filter((row) => `${row.title || ''} ${row.technician_name || ''}`.toLowerCase().includes(search.toLowerCase()));
+  const technicians = adminSvc.getAllTechnicians();
+  res.render('admin/technician_payroll', {
+    title: 'Gaji Teknisi',
+    company: company(),
+    activePage: 'technician_payroll',
+    isAdmin,
+    view,
+    payrollDashboard,
+    monthlyStartMonth: config.monthlyStartMonth,
+    nextSalaryMonth,
+    baseSalaryProfiles: isAdmin ? technicianPayrollSvc.listBaseSalaryProfiles(nextSalaryMonth) : [],
+    filters: { search, area, technicianId, periodMonth: String(req.query.period_month || '') },
+    taskTypes: technicianPayrollSvc.TASK_TYPES,
+    rates: isAdmin ? technicianPayrollSvc.getRates() : [],
+    reviewStatus,
+    reviewItems,
+    payrollStatus,
+    payrolls,
+    selectedPayroll,
+    technicians,
+    areas: [...new Set(technicians.map((row) => String(row.area || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id')),
+    currentWeek: technicianPayrollSvc.getWeekBounds(),
+    currentDate: technicianPayrollSvc.currentJakartaDate(),
+    paymentMethods: bookkeepingSvc.getPaymentMethods(),
+    msg: flashMsg(req)
+  });
+});
+
+router.post('/technician-payroll/base-salary', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const result = technicianPayrollSvc.setBaseSalary(req.body.technician_id, req.body.amount, payrollActor(req));
+    return respondPayrollAction(req, res, { ok: true, message: `Gaji pokok ${result.technicianName} disimpan untuk periode ${result.effectiveMonth}.`, state: result, redirect: '/admin/technician-payroll?view=rates#base-salary' });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Gaji pokok gagal disimpan.', redirect: '/admin/technician-payroll?view=rates#base-salary' });
+  }
+});
+
+router.post('/technician-payroll/generate-monthly', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const payroll = technicianPayrollSvc.generateMonthlyPayroll(req.body.technician_id, req.body.period_month, payrollActor(req));
+    return respondPayrollAction(req, res, { ok: true, message: 'Draft slip bulanan berhasil disiapkan.', state: payroll, redirect: `/admin/technician-payroll?view=slips&payroll_status=draft&payroll_id=${payroll.id}#slips` });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Draft slip bulanan gagal dibuat.', redirect: `/admin/technician-payroll?view=overview&period_month=${encodeURIComponent(req.body.period_month || '')}#candidates` });
+  }
+});
+
+router.post('/technician-payroll/generate-monthly-bulk', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const result = technicianPayrollSvc.generateMonthlyPayrolls(req.body.period_month, payrollActor(req));
+    const message = `${result.generated.length} draft dibuat, ${result.skipped.length} dilewati${result.errors.length ? `, ${result.errors.length} gagal` : ''}.`;
+    return respondPayrollAction(req, res, { ok: result.errors.length === 0, message, state: { generated: result.generated.length, skipped: result.skipped.length, errors: result.errors }, type: result.errors.length ? 'warning' : 'success', redirect: '/admin/technician-payroll?view=slips&payroll_status=draft#slips' });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Draft massal gagal dibuat.', redirect: '/admin/technician-payroll?view=overview#candidates' });
+  }
+});
+
+router.get('/technician-payroll/export.csv', requireAdminSession, (req, res) => {
+  const isAdmin = Boolean(req.session?.isAdmin);
+  const requestedStatus = String(req.query.payroll_status || 'paid');
+  const status = isAdmin ? requestedStatus : (requestedStatus === 'paid' ? 'paid' : 'finalized');
+  const rows = technicianPayrollSvc.listPayrolls({
+    status,
+    statuses: isAdmin ? [] : ['finalized', 'paid'],
+    periodType: 'monthly',
+    periodMonth: String(req.query.period_month || ''),
+    technicianId: Number(req.query.technician_id || 0),
+    search: String(req.query.search || ''),
+    area: String(req.query.area || '')
+  });
+  const csvCell = (value) => {
+    let text = String(value ?? '');
+    if (/^[=+@-]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  const lines = [['ID Slip', 'Teknisi', 'Area', 'Periode', 'Status', 'Gaji Pokok', 'Insentif', 'Bonus', 'Potongan', 'Bersih', 'Tanggal Bayar', 'Metode', 'Referensi']]
+    .concat(rows.map((row) => [row.id, row.technician_name, row.technician_area, row.period_start.slice(0, 7), row.status, row.base_salary_snapshot, row.work_total, row.bonus_total, row.deduction_total, row.net_total, row.paid_at || '', row.payment_method || '', row.payment_reference || '']))
+    .map((row) => row.map(csvCell).join(','));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="gaji-teknisi.csv"');
+  res.send(`\uFEFF${lines.join('\r\n')}`);
+});
+
+router.get('/technician-payroll/:id/print', requireAdminSession, (req, res) => {
+  const payroll = technicianPayrollSvc.getPayrollById(req.params.id);
+  if (!payroll) return res.status(404).send('Slip tidak ditemukan.');
+  if (!req.session?.isAdmin && !['finalized', 'paid'].includes(payroll.status)) return res.status(403).send('Slip belum tersedia.');
+  return technicianPayrollPdfSvc.streamPayrollPdf(res, payroll, getSettingsWithCache());
+});
+
+router.post('/technician-payroll/rates', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const state = technicianPayrollSvc.updateRates(req.body || {}, payrollActor(req));
+    return respondPayrollAction(req, res, { ok: true, message: 'Tarif pekerjaan teknisi berhasil diperbarui.', state, redirect: '/admin/technician-payroll?view=rates#rates' });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Gagal memperbarui tarif teknisi.', redirect: '/admin/technician-payroll?view=rates#rates' });
+  }
+});
+
+router.post('/technician-payroll/items/:id/approve', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const state = technicianPayrollSvc.approveCompensation(req.params.id, req.body || {}, payrollActor(req));
+    return respondPayrollAction(req, res, { ok: true, message: 'Upah pekerjaan berhasil disetujui.', state, redirect: '/admin/technician-payroll?view=review&review_status=pending#review' });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Gagal menyetujui upah pekerjaan.', redirect: '/admin/technician-payroll?view=review&review_status=pending#review' });
+  }
+});
+
+router.post('/technician-payroll/items/:id/reject', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const state = technicianPayrollSvc.rejectCompensation(req.params.id, req.body.reason, payrollActor(req));
+    return respondPayrollAction(req, res, { ok: true, message: 'Pengajuan upah ditolak dan dapat diajukan ulang teknisi.', state, redirect: '/admin/technician-payroll?view=review&review_status=pending#review' });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Gagal menolak pengajuan upah.', redirect: '/admin/technician-payroll?view=review&review_status=pending#review' });
+  }
+});
+
+router.post('/technician-payroll/generate', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const payroll = technicianPayrollSvc.generatePayroll(req.body.technician_id, req.body.period_start, payrollActor(req));
+    req.session._msg = { type: 'success', text: 'Draft slip mingguan berhasil disiapkan.' };
+    return res.redirect(`/admin/technician-payroll?payroll_id=${payroll.id}#slips`);
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Gagal membuat draft slip.' };
+    return res.redirect('/admin/technician-payroll#slips');
+  }
+});
+
+router.post('/technician-payroll/:id/adjustments', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const state = technicianPayrollSvc.addAdjustment(req.params.id, req.body || {}, payrollActor(req));
+    return respondPayrollAction(req, res, { ok: true, message: 'Bonus atau potongan berhasil ditambahkan.', state, redirect: `/admin/technician-payroll?view=slips&payroll_id=${req.params.id}#slips` });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Gagal menambahkan penyesuaian.', redirect: `/admin/technician-payroll?view=slips&payroll_id=${req.params.id}#slips` });
+  }
+});
+
+router.post('/technician-payroll/:id/adjustments/:adjustmentId/delete', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const state = technicianPayrollSvc.deleteAdjustment(req.params.id, req.params.adjustmentId, payrollActor(req));
+    return respondPayrollAction(req, res, { ok: true, message: 'Penyesuaian berhasil dihapus.', state, redirect: `/admin/technician-payroll?view=slips&payroll_id=${req.params.id}#slips` });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Gagal menghapus penyesuaian.', redirect: `/admin/technician-payroll?view=slips&payroll_id=${req.params.id}#slips` });
+  }
+});
+
+router.post('/technician-payroll/:id/finalize', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const state = technicianPayrollSvc.finalizePayroll(req.params.id, payrollActor(req));
+    return respondPayrollAction(req, res, { ok: true, message: 'Slip sudah final dan siap dibayar.', state, redirect: `/admin/technician-payroll?view=slips&payroll_status=finalized&payroll_id=${req.params.id}#slips` });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Gagal memfinalkan slip.', redirect: `/admin/technician-payroll?view=slips&payroll_id=${req.params.id}#slips` });
+  }
+});
+
+router.post('/technician-payroll/:id/pay', requireAdminSession, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
+  let paidPayroll = null;
+  const actor = payrollActor(req);
+  try {
+    const prepared = await accountingAttachmentSvc.prepareAttachmentFiles(req.files || []);
+    paidPayroll = technicianPayrollSvc.markPayrollPaid(req.params.id, req.body || {}, actor);
+    if (prepared.length) {
+      accountingAttachmentSvc.insertPreparedAttachments({
+        bookkeepingEntryId: paidPayroll.bookkeeping_entry_id,
+        prepared,
+        actor: { role: actor.type, name: actor.name }
+      });
+    }
+    return respondPayrollAction(req, res, { ok: true, message: 'Pembayaran upah berhasil dicatat ke pembukuan.', state: paidPayroll, redirect: `/admin/technician-payroll?view=payments&payroll_status=paid&payroll_id=${req.params.id}#slips` });
+  } catch (error) {
+    if (paidPayroll?.status === 'paid') {
+      try {
+        technicianPayrollSvc.voidPayrollPayment(paidPayroll.id, 'Rollback otomatis karena bukti pembayaran gagal disimpan.', {
+          type: 'system', name: 'Sistem', ip: req.ip, userAgent: req.headers['user-agent'] || ''
+        });
+      } catch (rollbackError) {}
+    }
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Gagal mencatat pembayaran upah.', redirect: `/admin/technician-payroll?view=payments&payroll_status=finalized&payroll_id=${req.params.id}#slips` });
+  }
+});
+
+router.post('/technician-payroll/:id/void-payment', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const state = technicianPayrollSvc.voidPayrollPayment(req.params.id, req.body.reason, payrollActor(req));
+    return respondPayrollAction(req, res, { ok: true, message: 'Pembayaran dibatalkan dan jurnal pembukuan sudah di-void.', state, redirect: `/admin/technician-payroll?view=payments&payroll_status=finalized&payroll_id=${req.params.id}#slips` });
+  } catch (error) {
+    return respondPayrollAction(req, res, { ok: false, message: error.message || 'Gagal membatalkan pembayaran.', redirect: `/admin/technician-payroll?view=payments&payroll_id=${req.params.id}#slips` });
+  }
+});
+
+router.get('/customer-messages', requireAdminSession, restrictToAdmin, (req, res) => {
+  const filters = {
+    search: String(req.query.search || '').trim(),
+    kind: String(req.query.kind || 'all').trim().toLowerCase(),
+    status: String(req.query.status || 'all').trim().toLowerCase(),
+    channel: String(req.query.channel || 'all').trim().toLowerCase(),
+    dateFrom: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date_from || '')) ? String(req.query.date_from) : '',
+    dateTo: /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date_to || '')) ? String(req.query.date_to) : '',
+    page: Math.max(1, Number(req.query.page || 1) || 1)
+  };
+  const result = customerMessageSvc.listAdminMessages(filters);
+  res.render('admin/customer_messages', {
+    title: 'Pusat Pesan',
+    company: company(),
+    activePage: 'customer_messages',
+    filters,
+    result,
+    msg: flashMsg(req)
+  });
+});
+
+router.post('/customer-messages/:id/withdraw', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const actor = String(req.session?.adminUser || req.session?.adminName || req.session?.adminUsername || req.session?.username || 'Admin').trim() || 'Admin';
+    const result = customerMessageSvc.withdrawMessage(req.params.id, actor);
+    req.session._msg = {
+      type: 'success',
+      text: `Pesan berhasil ditarik dari ${result.hiddenCount} Inbox pelanggan.`
+    };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Gagal menarik pesan.' };
+  }
+  return res.redirect('/admin/customer-messages');
 });
 
 router.get('/customer-requests', requireAdminSession, restrictToAdmin, (req, res) => {
@@ -3477,20 +4359,31 @@ router.get('/customer-requests', requireAdminSession, restrictToAdmin, (req, res
     .slice(0, 300);
 
   res.render('admin/customer_requests', {
-    title: 'Approval Pelanggan Teknisi',
+    publicRequests: require('../services/publicCustomerRequestService').list(status),
+    title: 'Approval Pelanggan dan Perubahan Data',
     company: company(),
     activePage: 'customer_requests',
     status,
     rows,
+    serviceAreas: customerCommercialSvc.listAreas({ includeInactive: true }),
+    salesPeople: customerCommercialSvc.listSales({ includeInactive: true }),
     msg: flashMsg(req)
   });
+});
+
+router.post('/public-customer-requests/:id/reject', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    require('../services/publicCustomerRequestService').reject(req.params.id, req.body.review_note, req.session.adminUser || 'Admin');
+    req.session._msg = {type:'success',text:'Pengajuan formulir ditolak. Tidak ada pelanggan atau tagihan yang dibuat.'};
+  } catch (error) { req.session._msg = {type:'error',text:error.message}; }
+  return res.redirect('/admin/customer-requests');
 });
 
 router.post('/package-change-requests/:id/approve', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
   try {
     const id = Number(req.params.id || 0);
     if (!Number.isFinite(id) || id <= 0) throw new Error('ID request tidak valid');
-    const reviewNote = String(req.body.review_note || '').trim();
+    const reviewNote = String(req.body.review_note || '').trim().slice(0, 240);
     const row = packageChangeSvc.getRequestById(id);
     if (!row) throw new Error('Request pindah paket tidak ditemukan');
     if (String(row.status || '') !== 'pending') throw new Error('Request sudah diproses');
@@ -3535,7 +4428,7 @@ router.post('/profile-change-requests/:id/approve', requireAdminSession, restric
   try {
     const id = Number(req.params.id || 0);
     if (!Number.isFinite(id) || id <= 0) throw new Error('ID request tidak valid');
-    const reviewNote = String(req.body.review_note || '').trim();
+    const reviewNote = String(req.body.review_note || '').trim().slice(0, 240);
     const row = db.prepare(`
       SELECT r.*, c.name AS customer_name
       FROM customer_profile_change_requests r
@@ -3550,6 +4443,8 @@ router.post('/profile-change-requests/:id/approve', requireAdminSession, restric
     const requestedNik = String(row.requested_nik || row.current_nik || '').trim();
     const requestedAddress = String(row.requested_address || row.current_address || '').trim();
     if (!requestedName || !requestedPhone || !requestedAddress) throw new Error('Data request belum lengkap');
+    if (requestedPhone.length < 10 || requestedPhone.length > 15) throw new Error('Nomor HP pada pengajuan tidak valid');
+    if (requestedNik && !/^[0-9A-Za-z]{1,32}$/.test(requestedNik)) throw new Error('NIK pada pengajuan tidak valid');
 
     const existingPhone = db.prepare('SELECT id, name FROM customers WHERE phone = ? AND id != ? LIMIT 1').get(requestedPhone, row.customer_id);
     if (existingPhone) throw new Error(`Nomor HP sudah dipakai pelanggan lain: ${existingPhone.name}`);
@@ -3577,7 +4472,7 @@ router.post('/profile-change-requests/:id/approve', requireAdminSession, restric
       kind: 'profile',
       tab: 'profile',
       title: 'Perubahan profil disetujui',
-      body: 'Data profil Anda sudah diperbarui.'
+      body: reviewNote ? `Data profil Anda sudah diperbarui. Catatan admin: ${reviewNote}` : 'Data profil Anda sudah diperbarui.'
     }, { dedupeWindowMs: 60 * 1000 });
 
     req.session._msg = { type: 'success', text: `Perubahan profil ${row.customer_name || requestedName} disetujui.` };
@@ -3591,7 +4486,8 @@ router.post('/profile-change-requests/:id/reject', requireAdminSession, restrict
   try {
     const id = Number(req.params.id || 0);
     if (!Number.isFinite(id) || id <= 0) throw new Error('ID request tidak valid');
-    const reviewNote = String(req.body.review_note || '').trim();
+    const reviewNote = String(req.body.review_note || '').trim().slice(0, 240);
+    if (!reviewNote) throw new Error('Alasan penolakan wajib diisi agar pelanggan dapat memperbaiki data');
     const row = db.prepare('SELECT id, customer_id, status FROM customer_profile_change_requests WHERE id = ?').get(id);
     if (!row) throw new Error('Request perubahan profil tidak ditemukan');
     if (String(row.status || '') !== 'pending') throw new Error('Request sudah diproses');
@@ -3661,12 +4557,30 @@ router.post('/customer-requests/:id/approve', requireAdminSession, restrictToAdm
     if (String(row.status || '') !== 'pending') throw new Error('Request sudah diproses');
 
     const payload = JSON.parse(String(row.payload_json || '{}') || '{}');
+    require('../services/customerRegistrationService').assignInstaller(payload, row.technician_id);
+    const editableFields = [
+      'area_id', 'customer_type', 'billing_type', 'billing_started_at', 'connection_type',
+      'router_id', 'package_id', 'onu_name', 'genieacs_tag', 'device_serial_number',
+      'sales_id', 'incentive_mode', 'incentive_value', 'isolate_day', 'auto_isolate',
+      'kind', 'pic_name', 'pic_role', 'npwp', 'nik', 'email', 'name', 'phone', 'address', 'lat', 'lng', 'location_landmark', 'location_source', 'location_accuracy_m', 'location_confirmed', 'shared_phone_confirmed'
+    ];
+    for (const field of editableFields) {
+      if (Object.prototype.hasOwnProperty.call(req.body || {}, field)) payload[field] = req.body[field];
+    }
+    // Approval requires the reviewing operator's own confirmation, not the
+    // technician's saved checkbox from the original submission.
+    payload.location_confirmed = req.body.location_confirmed || '';
+    payload._registrationRequestId = id;
+    require('../services/customerRegistrationService').validateRegistration(payload);
+    const commercial = customerCommercialSvc.normalizeCommercialPayload(payload);
+    customerCommercialSvc.assertReferences(commercial);
+    const isSurvey = commercial.customerType === 'survey';
     const shouldCreateSecret = payload.create_pppoe_secret === true || payload.create_pppoe_secret === 1 || payload.create_pppoe_secret === '1' || payload.create_pppoe_secret === 'true' || payload.create_pppoe_secret === 'on';
     const pppoeUsername = String(payload.pppoe_username || '').trim();
     const pppoePassword = String(payload.pppoe_password || '').trim();
     const routerId = payload.router_id ? Number(payload.router_id) : null;
     const syncWarnings = [];
-    if (pppoeUsername) {
+    if (!isSurvey && String(payload.connection_type || 'pppoe') === 'pppoe' && pppoeUsername) {
       const existing = db.prepare('SELECT id, name FROM customers WHERE router_id IS ? AND pppoe_username = ? LIMIT 1').get(routerId ?? null, pppoeUsername);
       if (existing) throw new Error(`PPPoE Username sudah dipakai pelanggan lain: ${existing.name}`);
 
@@ -3676,15 +4590,21 @@ router.post('/customer-requests/:id/approve', requireAdminSession, restrictToAdm
         payload.isolir_profile,
         payload.normal_pppoe_profile
       );
-      const targetProfile = await resolveAvailablePppoeProfile(desiredProfile, routerId, 'default');
+      const targetProfile = desiredProfile;
       try {
         const existingSecret = await getExistingPppoeSecretByUsername(pppoeUsername, routerId);
-        if (existingSecret && existingSecret.id) {
+        if (shouldCreateSecret && existingSecret && existingSecret.comment !== customerSvc.formatPppoeComment(payload)) {
+          const conflict = new Error('ID akun baru sudah ada di MikroTik dan belum terverifikasi sebagai milik pendaftaran ini. Periksa akun router terlebih dahulu.');
+          conflict.code = 'PPPOE_ID_CONFLICT';
+          throw conflict;
+        }
+        if (existingSecret && (existingSecret['.id'] || existingSecret.id)) {
           const updatePayload = {};
+          updatePayload.comment = customerSvc.formatPppoeComment(payload, existingSecret.comment);
           if (pppoePassword) updatePayload.password = pppoePassword;
           if (targetProfile) updatePayload.profile = targetProfile;
           if (Object.keys(updatePayload).length) {
-            await mikrotikService.updatePppoeSecret(existingSecret.id, updatePayload, routerId);
+            await mikrotikService.updatePppoeSecret(existingSecret['.id'] || existingSecret.id, updatePayload, routerId);
           }
         } else if (shouldCreateSecret) {
           await mikrotikService.addPppoeSecret({
@@ -3692,19 +4612,23 @@ router.post('/customer-requests/:id/approve', requireAdminSession, restrictToAdm
             password: pppoePassword || pppoeUsername,
             service: 'pppoe',
             profile: targetProfile,
-            comment: payload.name ? `Customer: ${String(payload.name).trim()}` : ''
+            comment: customerSvc.formatPppoeComment(payload)
           }, routerId);
         } else {
           syncWarnings.push('Secret PPPoE belum ditemukan di router, jadi admin perlu mengecek akun existing sebelum layanan dipakai.');
         }
       } catch (syncErr) {
+        if (syncErr.code === 'PPPOE_ID_CONFLICT') throw syncErr;
         syncWarnings.push(`Sinkron akun internet belum sempurna: ${syncErr.message}`);
       }
     }
 
+    if (db.prepare('SELECT status FROM technician_customer_requests WHERE id=?').get(id)?.status !== 'pending') throw new Error('Pengajuan sudah diproses. Muat ulang daftar.');
     const createResult = customerSvc.createCustomer(payload);
     const customerId = Number(createResult.lastInsertRowid || 0) || null;
     const createdCustomer = customerId ? customerSvc.getCustomerById(customerId) : null;
+    if (createdCustomer) { const verification = await require('../services/customerActivationService').verify(customerId, { password: String(payload.pppoe_password || payload.pppoe_username || '').trim() }); if (!verification.ok) syncWarnings.push(verification.message); }
+    initializeCustomerBilling(createdCustomer);
     const approvedByName = resolvePaidByName(req, 'Admin');
     const approvalBaseUrl = resolveRequestBaseUrl(req, resolveAppBaseUrl());
     db.prepare(`
@@ -3713,9 +4637,10 @@ router.post('/customer-requests/:id/approve', requireAdminSession, restrictToAdm
           review_note=?,
           reviewed_by_name=?,
           approved_customer_id=?,
+          payload_json=?,
           reviewed_at=CURRENT_TIMESTAMP
       WHERE id=?
-    `).run(reviewNote, approvedByName, customerId, id);
+    `).run(reviewNote, approvedByName, customerId, JSON.stringify(payload), id);
 
     setImmediate(() => {
       notifyTechnicianCustomerApproval({
@@ -3728,11 +4653,13 @@ router.post('/customer-requests/:id/approve', requireAdminSession, restrictToAdm
         logger.warn(`[CustomerApproval] Gagal kirim notif approve ke teknisi request #${id}: ${error.message || String(error)}`);
       });
 
-      notifyCustomerWelcomeAfterApproval(createdCustomer || { id: customerId, ...payload }, {
-        baseUrl: approvalBaseUrl
-      }).catch((error) => {
-        logger.warn(`[CustomerApproval] Gagal kirim welcome pelanggan request #${id}: ${error.message || String(error)}`);
-      });
+      if (!isSurvey) {
+        notifyCustomerWelcomeAfterApproval(createdCustomer || { id: customerId, ...payload }, {
+          baseUrl: approvalBaseUrl
+        }).catch((error) => {
+          logger.warn(`[CustomerApproval] Gagal kirim welcome pelanggan request #${id}: ${error.message || String(error)}`);
+        });
+      }
     });
 
     const warningText = syncWarnings.length ? ` Catatan: ${syncWarnings.join(' | ')}` : '';
@@ -3924,12 +4851,12 @@ router.post('/collector-payments/:id/approve', requireAdminSession, express.urle
     if (customer && customer.phone) {
       try {
       const msg =
-        `âœ… *PEMBAYARAN BERHASIL*\n\n` +
-        `ðŸ‘¤ *Pelanggan:* ${customer.name}\n` +
-        `ðŸ§¾ *Invoice:* #${inv.id}\n` +
-        `ðŸ“… *Periode:* ${inv.period_month}/${inv.period_year}\n` +
-        `ðŸ’° *Nominal Tagihan:* Rp ${Number(inv.amount || 0).toLocaleString('id-ID')}\n` +
-        `ðŸ·ï¸ *Dibayar Via:* ${collectorLabel}\n\n` +
+        `✅ *PEMBAYARAN BERHASIL*\n\n` +
+        `👤 *Pelanggan:* ${customer.name}\n` +
+        `🧾 *Invoice:* #${inv.id}\n` +
+        `📅 *Periode:* ${inv.period_month}/${inv.period_year}\n` +
+        `💰 *Nominal Tagihan:* Rp ${Number(inv.amount || 0).toLocaleString('id-ID')}\n` +
+        `🏷️ *Dibayar Via:* ${collectorLabel}\n\n` +
         `Terima kasih.`;
       await sendPaidWhatsappNotification(customer, [inv], inv, {
         baseUrl: resolveRequestBaseUrl(req),
@@ -3942,7 +4869,7 @@ router.post('/collector-payments/:id/approve', requireAdminSession, express.urle
     }
 
     const freshCustomer = customerSvc.getAllCustomers().find(c => Number(c.id) === Number(inv.customer_id));
-    const prepaidCoverage = billingSvc.getPrepaidCoverage(inv.customer_id);
+    const prepaidCoverage = billingSvc.getPaymentCoverage(inv.customer_id);
     if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
       await customerSvc.activateCustomer(inv.customer_id);
     }
@@ -3975,6 +4902,7 @@ router.post('/collector-payments/:id/reject', requireAdminSession, express.urlen
   return redirectBack(res, '/admin/collector-payments');
 });
 
+require('./admin/registerCashierSettlementRoutes')(router, { express, requireAdminSession, restrictToAdmin, company, resolveAccountingActor });
 router.get('/cashiers/reports', requireAdminSession, (req, res) => {
   const allCashiers = adminSvc.getAllCashiers();
   const isAdmin = Boolean(req.session?.isAdmin);
@@ -4000,6 +4928,8 @@ router.get('/cashiers/reports', requireAdminSession, (req, res) => {
   const invWhere = [];
   const invParams = [];
   invWhere.push(`i.status='paid'`);
+  invWhere.push(`strftime('%Y-%m', i.paid_at, '+7 hours') = ?`);
+  invParams.push(res.locals.adminReportingPeriod.ym);
   invWhere.push(`i.paid_by_name LIKE 'Kasir %'`);
   if (paidByExact) {
     invWhere.push(`i.paid_by_name = ?`);
@@ -4040,6 +4970,8 @@ router.get('/cashiers/reports', requireAdminSession, (req, res) => {
   const topupWhere = [];
   const topupParams = [];
   topupWhere.push(`t.type='topup'`);
+  topupWhere.push(`strftime('%Y-%m', t.created_at, '+7 hours') = ?`);
+  topupParams.push(res.locals.adminReportingPeriod.ym);
   topupWhere.push(`t.note LIKE 'Kasir %:%'`);
   if (paidByExact) {
     topupWhere.push(`t.note LIKE ?`);
@@ -4100,6 +5032,22 @@ router.get('/cashiers/reports', requireAdminSession, (req, res) => {
       ? [selectedCashier]
       : [];
 
+  let cashierCashState = null;
+  let cashierSettlementRequests = [];
+  let cashierCashError = '';
+  if (selectedCashier) {
+    try {
+      cashierCashState = technicianSettlementSvc.buildStaffCashState('cashier', selectedCashier.id);
+      cashierSettlementRequests = technicianSettlementSvc.listRequests({
+        role: 'cashier',
+        entityId: selectedCashier.id,
+        limit: 80
+      });
+    } catch (error) {
+      cashierCashError = error.message || 'Data kas kasir gagal dimuat.';
+    }
+  }
+
   res.render('admin/cashier_reports', {
     title: 'Laporan Kasir',
     company: company(),
@@ -4108,6 +5056,10 @@ router.get('/cashiers/reports', requireAdminSession, (req, res) => {
     cashierId: cashierId || '',
     paidByExact: paidByExact || '',
     rows,
+    cashierCashState,
+    cashierSettlementRequests,
+    cashierCashError,
+    canSubmitCashierSettlement: Boolean(isCashier && !isAdmin && selectedCashier),
     summary: {
       count: Number(invSumRow?.cnt || 0) + Number(topupSumRow?.cnt || 0),
       total: Number(invSumRow?.total || 0) + Number(topupSumRow?.total || 0),
@@ -4120,7 +5072,66 @@ router.get('/cashiers/reports', requireAdminSession, (req, res) => {
   });
 });
 
+router.post('/cashiers/settlements', requireAdminSession, upload.single('proof'), async (req, res) => {
+  if (!req.session?.isCashier || req.session?.isAdmin) {
+    req.session._msg = { type: 'error', text: 'Pengajuan setoran hanya dapat dibuat dari akun kasir.' };
+    return res.redirect('/admin/cashiers/reports');
+  }
+  let savedProof = null;
+  try {
+    savedProof = await persistCashierSettlementProof(req.file);
+    technicianSettlementSvc.createStaffRequest('cashier', req.session.cashierId, {
+      method: req.body.method,
+      entryIds: req.body.entry_ids,
+      depositAll: req.body.deposit_all,
+      includeOpening: req.body.include_opening,
+      notes: req.body.notes,
+      proofUrl: savedProof?.publicUrl || '',
+      proofOriginalName: req.file?.originalname || '',
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] || ''
+    });
+    req.session._msg = { type: 'success', text: 'Pengajuan setoran dikirim. Admin sudah mendapat notifikasi.' };
+  } catch (error) {
+    if (savedProof?.filePath) {
+      try { fs.unlinkSync(savedProof.filePath); } catch (_cleanupError) {}
+    }
+    req.session._msg = { type: 'error', text: error.message || 'Pengajuan setoran kasir gagal dibuat.' };
+  }
+  return res.redirect('/admin/cashiers/reports');
+});
+
+router.post('/cashiers/settlements/:id/cancel', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+  if (!req.session?.isCashier || req.session?.isAdmin) {
+    req.session._msg = { type: 'error', text: 'Pengajuan ini hanya dapat dibatalkan oleh kasir pemiliknya.' };
+    return res.redirect('/admin/cashiers/reports');
+  }
+  try {
+    technicianSettlementSvc.cancelStaffRequest(req.params.id, 'cashier', req.session.cashierId, {
+      name: req.session.cashierName || req.session.cashierUsername || 'Kasir',
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] || ''
+    });
+    req.session._msg = { type: 'success', text: 'Pengajuan setoran dibatalkan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: error.message || 'Pengajuan setoran gagal dibatalkan.' };
+  }
+  return res.redirect('/admin/cashiers/reports');
+});
+
 // --- AGENT MANAGEMENT ---
+router.get('/agents/voucher-history', requireAdminSession, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const result = await require('../services/voucherHistoryService').lookup({
+      q: req.query.q, status: req.query.status, check: req.query.check === '1'
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(error.status === 400 ? 400 : 500).json({ error: error.status === 400 ? error.message : 'Riwayat voucher belum dapat dimuat.' });
+  }
+});
+
 router.get('/agents', requireAdminSession, (req, res) => {
   const agents = agentSvc.getAllAgents();
   const routers = mikrotikService.getAllRouters();
@@ -4191,17 +5202,11 @@ router.post('/agents/:id/withdraw', requireAdminSession, restrictToAdmin, expres
 });
 
 router.get('/agents/reports', requireAdminSession, restrictToAdmin, (req, res) => {
+  const report = require('../services/voucherReportService').getMonthlyAgentReport(req.query);
   const agents = agentSvc.getAllAgents();
-  const agentId = req.query.agentId ? Number(req.query.agentId) : null;
-  const txs = agentSvc.listAgentTransactions({ agentId, limit: 500 });
   res.render('admin/agent_reports', {
-    title: 'Laporan Agent',
-    company: company(),
-    activePage: 'agents_reports',
-    agents,
-    agentId,
-    txs,
-    msg: flashMsg(req)
+    title:'Laporan Agen',company:company(),activePage:'agents_reports',agents,
+    agentId:report.agentId,report,txs:report.transactions,msg:flashMsg(req)
   });
 });
 
@@ -4235,7 +5240,130 @@ router.post('/api/agents/:id/prices/:priceId/delete', requireAdmin, restrictToAd
   }
 });
 
-// â”€â”€â”€ DASHBOARD â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── DASHBOARD ─────────────────────────────────────────────────────────────
+router.get('/speed-boost', requireAdminSession, restrictToAdmin, (req,res) => {
+  const boost = require('../services/customerSpeedBoostService');
+  res.render('admin/speed_boost',{title:'Speed Boost',company:company(),settings:getSettings(),msg:flashMsg(req),labels:boost.LABELS,
+    orders:db.prepare('SELECT o.*,c.name AS customer_name FROM customer_speed_boost_orders o LEFT JOIN customers c ON c.id=o.customer_id ORDER BY o.id DESC LIMIT 150').all()});
+});
+router.post('/speed-boost/process',requireAdminSession,restrictToAdmin,async(req,res)=>{
+  await require('../services/customerSpeedBoostService').tick();
+  res.redirect(303,'/admin/speed-boost');
+});
+router.post('/speed-boost/availability',requireAdminSession,restrictToAdmin,async(req,res)=>{
+  try {
+    const enabled=req.body.enabled==='1';
+    if(enabled && !require('../services/qrisService').isStaticQrisPaymentReady(getSettings())) throw Error('QRIS dan notifikasi pembayaran belum siap.');
+    saveSettings({customer_speed_boost_enabled:enabled});
+    req.session._msg={type:'success',text:enabled?'Pembelian boost dibuka. Router tetap diperiksa sebelum setiap pesanan.':'Pembelian baru dinonaktifkan. Pesanan yang sudah dibayar tetap diproses.'};
+  } catch(e) {req.session._msg={type:'error',text:e.message};}
+  res.redirect(303,'/admin/speed-boost');
+});
+require('./admin/registerOperationalAiRoutes')(router, {
+  express, db, overview: () => serviceOrchestratorSvc.getOverview(), company,
+  audit: auditSvc.logAuditTrail, diagnose: id => diagnosticsSvc.diagnoseCustomer(id)
+});
+require('./admin/registerSecurityWatchdogRoutes')(router,{express,company});
+router.get('/service-operations', requireAdminSession, restrictToAdmin, (req, res) => {
+  serviceOrchestratorSvc.refreshHealthExceptions();
+  const pendingPreview = req.session.workflowRetryPreview;
+  let workflowRetryPreview = null;
+  if (pendingPreview && pendingPreview.expiresAt > Date.now()) {
+    workflowRetryPreview = serviceOrchestratorSvc.previewWorkflowRetries(pendingPreview.ids);
+    workflowRetryPreview.token = pendingPreview.token;
+    workflowRetryPreview.stale = workflowRetryPreview.fingerprint !== pendingPreview.fingerprint;
+  } else delete req.session.workflowRetryPreview;
+  res.render('admin/service_operations', {
+    title: 'Pusat Kendali Layanan',
+    company: company(),
+    activePage: 'service_operations',
+    overview: serviceOrchestratorSvc.getOverview(),
+    actionItems: serviceOrchestratorSvc.listActionItems(150),
+    resolvedItems: serviceOrchestratorSvc.listResolvedItems(30),
+    workflows: serviceOrchestratorSvc.listWorkflows(150),
+    workflowRetryPreview,
+    formatOperationTime: require('../services/timeZoneService').formatBillingDateTime,
+    msg: flashMsg(req),
+    settings: getSettings()
+  });
+});
+
+router.post('/service-operations/workflows/retry-preview', requireAdminSession, restrictToAdmin, express.urlencoded({extended:true}), (req,res) => {
+  try {
+    const preview = serviceOrchestratorSvc.previewWorkflowRetries(req.body.workflow_ids);
+    req.session.workflowRetryPreview = {ids:preview.ids,fingerprint:preview.fingerprint,
+      token:require('crypto').randomBytes(24).toString('hex'),expiresAt:Date.now()+5*60000};
+  } catch (error) {
+    delete req.session.workflowRetryPreview;
+    req.session._msg = {type:'error',text:error.message};
+  }
+  res.redirect('/admin/service-operations#workflow-bulk-preview');
+});
+
+router.post('/service-operations/workflows/retry-confirm', requireAdminSession, restrictToAdmin, express.urlencoded({extended:true}), (req,res) => {
+  try {
+    const preview = req.session.workflowRetryPreview;
+    if (!preview || preview.expiresAt <= Date.now() || preview.token !== req.body.preview_token) throw new Error('Pratinjau kedaluwarsa atau sudah digunakan. Pilih proses dan periksa kembali.');
+    const result = serviceOrchestratorSvc.retryWorkflows(preview.ids,preview.fingerprint);
+    delete req.session.workflowRetryPreview;
+    auditSvc.logAuditTrail({action:'RETRY_SERVICE_WORKFLOWS',entity_type:'service_workflow',entity_id:result.queued.join(','),
+      actor_type:'admin',actor_name:req.session.adminUser || 'Admin',details:{workflowIds:result.queued,skipped:result.blocked}});
+    req.session._msg = {type:'success',text:`${result.queued.length} proses masuk antrean pemulihan; ${result.blocked} dilewati. Pemulihan berjalan otomatis; pantau hasil di daftar proses. Pembayaran tidak dicatat ulang.`};
+  } catch (error) {
+    delete req.session.workflowRetryPreview;
+    req.session._msg = {type:'error',text:error.message};
+  }
+  res.redirect('/admin/service-operations');
+});
+
+router.post('/service-operations/process', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    const result = await serviceOrchestratorSvc.processDue(25);
+    req.session._msg = {
+      type: result.failed ? 'warning' : 'success',
+      text: `Antrean diproses: ${result.completed} selesai, ${result.retried} dijadwalkan ulang, ${result.failed} gagal.`
+    };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Gagal memproses antrean: ${error.message}` };
+  }
+  res.redirect('/admin/service-operations');
+});
+
+router.post('/service-operations/workflows/:id/retry', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const result = serviceOrchestratorSvc.retryWorkflow(req.params.id);
+    if (!result.changes) throw new Error('Hanya proses gagal atau menunggu percobaan ulang yang dapat diantrekan ulang.');
+    req.session._msg = { type: 'success', text: 'Workflow dimasukkan kembali ke antrean.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Retry gagal: ${error.message}` };
+  }
+  res.redirect('/admin/service-operations');
+});
+
+router.post('/service-operations/exceptions/:id/acknowledge', requireAdminSession, restrictToAdmin, (req, res) => {
+  const actor = String(req.session?.adminUser || 'Admin').trim() || 'Admin';
+  try {
+    const result = serviceOrchestratorSvc.acknowledgeException(req.params.id, actor);
+    if (!result.changes) throw new Error('Item sudah ditangani atau tidak ditemukan.');
+    req.session._msg = { type: 'success', text: 'Item ditandai sedang ditangani.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Tidak dapat menandai item: ${error.message}` };
+  }
+  res.redirect('/admin/service-operations');
+});
+
+router.post('/service-operations/exceptions/:id/resolve', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  const actor = String(req.session?.adminUser || 'Admin').trim() || 'Admin';
+  try {
+    const result = serviceOrchestratorSvc.resolveException(req.params.id, actor, req.body?.note);
+    if (!result.changes) throw new Error('Item sudah selesai atau tidak ditemukan.');
+    req.session._msg = { type: 'success', text: 'Item operasional diselesaikan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Tidak dapat menyelesaikan item: ${error.message}` };
+  }
+  res.redirect('/admin/service-operations');
+});
+
 router.get('/', requireAdminSession, async (req, res) => {
   try {
     const dashboardFinance = getDashboardFinanceSnapshot({
@@ -4245,18 +5373,31 @@ router.get('/', requireAdminSession, async (req, res) => {
     const billing = billingSvc.getDashboardStats();
     const custStats = customerSvc.getCustomerStats();
     const opsSummary = getAdminHomeSummary({ billing, custStats });
+    opsSummary.allPeriodUnpaidInvoices = opsSummary.unpaidInvoices;
+    opsSummary.unpaidInvoices = Number(dashboardFinance.selectedMonthData.unpaid_count || 0);
+    opsSummary.pendingAmount = Number(dashboardFinance.selectedMonthData.unpaid_amount || 0);
+    if (req.session?.isAdmin) {
+      const serviceOverview = serviceOrchestratorSvc.getOverview();
+      opsSummary.serviceActionCount = Math.max(
+        Number(serviceOverview.openExceptions || 0),
+        Number(serviceOverview.failedWorkflows || 0)
+      );
+    }
     const recentPayments = dashboardFinance.recentPayments;
     const topUnpaid = getDashboardPriorityCollections(6, {
       month: dashboardFinance.filterMonth,
       year: dashboardFinance.filterYear
     });
-    const ticketStats = ticketSvc.getTicketStats();
-    const allActiveTickets = ticketSvc
-      .getAllTickets()
-      .filter((ticket) => ['open', 'in_progress'].includes(String(ticket?.status || '').toLowerCase()));
-    const recentActiveTickets = allActiveTickets.slice(0, 5);
-    const allOpenOutages = massOutageSvc.listOpenIncidents();
-    const openOutages = allOpenOutages.slice(0, 6);
+    const operationalSnapshot = adminDashboardOperationsSvc.getOperationalCounts();
+    const {
+      ticketStats,
+      activeTicketCount,
+      openOutageCount,
+      activeTechTaskCount
+    } = operationalSnapshot;
+    const recentActiveTickets = [];
+    const openOutages = [];
+    const activeTechTasks = [];
     const approvalBreakdown = getPendingApprovalBreakdown();
     const technicianApprovalItems = db.prepare(`
       SELECT r.id,
@@ -4295,19 +5436,16 @@ router.get('/', requireAdminSession, async (req, res) => {
     const dashboardApprovals = [...technicianApprovalItems, ...packageApprovalItems, ...profileApprovalItems]
       .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
       .slice(0, 6);
-    const allTechTasks = techSvc.listAdminTechnicianTasks({}) || [];
-    const activeTechTasks = allTechTasks
-      .filter((task) => ['assigned', 'in_progress'].includes(String(task?.status || '').toLowerCase()))
-      .slice(0, 6);
-    const activeTechTaskCount = allTechTasks
-      .filter((task) => ['assigned', 'in_progress'].includes(String(task?.status || '').toLowerCase()))
-      .length;
+    const notificationAudience = req.session?.isCashier && !req.session?.isAdmin
+      ? `cashier:${Number(req.session.cashierId || 0)}`
+      : '';
     const adminNotifications = db.prepare(`
       SELECT id, kind, title, body, target_url, delivery_status, created_at
       FROM admin_notifications
+      ${notificationAudience ? 'WHERE audience = ?' : ''}
       ORDER BY datetime(created_at) DESC, id DESC
       LIMIT 6
-    `).all();
+    `).all(...(notificationAudience ? [notificationAudience] : []));
     const adminHomeShortcuts = buildAdminHomeShortcuts(req, opsSummary);
     res.render('admin/dashboard', {
       title: 'Dashboard', company: company(), version: '2.0.0',
@@ -4320,10 +5458,11 @@ router.get('/', requireAdminSession, async (req, res) => {
       ticketStats,
       recentActiveTickets,
       openOutages,
-      activeTicketCount: allActiveTickets.length,
-      openOutageCount: allOpenOutages.length,
+      activeTicketCount,
+      openOutageCount,
       approvalBreakdown,
       dashboardApprovals,
+      customerServiceHealth: require('../services/customerServiceHealth').getOverview(),
       activeTechTasks,
       activeTechTaskCount,
       adminNotifications,
@@ -4345,7 +5484,7 @@ router.get('/api/outages', requireAdminSession, (req, res) => {
     const status = String(req.query.status || 'open').trim().toLowerCase();
     const outages = status === 'recent'
       ? massOutageSvc.listRecentIncidents(limit)
-      : massOutageSvc.listOpenIncidents().slice(0, limit);
+      : massOutageSvc.listOpenIncidents(limit);
     res.json({
       success: true,
       status,
@@ -4358,7 +5497,21 @@ router.get('/api/outages', requireAdminSession, (req, res) => {
   }
 });
 
-// â”€â”€â”€ DEVICE ROUTES (existing) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+router.get('/api/dashboard/operations', requireAdminSession, (req, res) => {
+  try {
+    const force = String(req.query.refresh || '') === '1';
+    res.set('Cache-Control', 'private, max-age=5');
+    return res.json({
+      success: true,
+      ...adminDashboardOperationsSvc.getOperationalSnapshot({ force })
+    });
+  } catch (error) {
+    logger.error('Admin dashboard operations API error:', error);
+    return res.status(500).json({ success: false, error: error.message || 'Gagal memuat ringkasan operasional.' });
+  }
+});
+
+// ─── DEVICE ROUTES (existing) ───────────────────────────────────────────────
 router.get('/devices', requireAdminSession, (req, res) => {
   res.redirect('/admin/monitoring');
 });
@@ -4367,7 +5520,7 @@ router.get('/bulk', requireAdminSession, (req, res) => {
   res.render('admin/dashboard', { title: 'Konfigurasi Massal', company: company(), version: '2.0.0', activePage: 'bulk', billing: null, custStats: null });
 });
 
-// â”€â”€â”€ CUSTOMERS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── CUSTOMERS ─────────────────────────────────────────────────────────────
 function buildInvoiceSummaryFromList(invoices = [], options = {}) {
   const summary = {
     total: { count: 0, total: 0 },
@@ -4429,7 +5582,6 @@ router.get('/customers', requireAdminSession, (req, res) => {
   const now = new Date();
   const selectedMonth = Math.min(12, Math.max(1, parseInt(rawMonth, 10) || (now.getMonth() + 1)));
   const selectedYear = parseInt(rawYear, 10) || now.getFullYear();
-  const currentPage = Math.max(1, parseInt(rawPage, 10) || 1);
   const pageSize = 25;
   const normalizedFilterStatus = String(filterStatus || '').trim().toLowerCase() === 'all'
     ? ''
@@ -4441,76 +5593,24 @@ router.get('/customers', requireAdminSession, (req, res) => {
   const normalizedBillingDayEnd = Math.max(0, parseInt(billingDayEnd, 10) || 0);
   const monthKey = String(selectedMonth).padStart(2, '0');
   const yearKey = String(selectedYear);
-  const customers = customerSvc.getAllCustomers(search);
+  const customerPage = customerSvc.getCustomersPage({
+    search,
+    status: normalizedFilterStatus,
+    segment: filterSegment,
+    billingDayStart: normalizedBillingDayStart,
+    billingDayEnd: normalizedBillingDayEnd,
+    month: selectedMonth,
+    year: selectedYear,
+    page: rawPage,
+    pageSize,
+    sortBy,
+    sortDir
+  });
   const stats = customerSvc.getCustomerStats();
   const packages = customerSvc.getAllPackages();
   const routers = mikrotikService.getAllRouters();
   const olts = oltSvc.getAllOlts();
   const odps = odpSvc.getAllOdps();
-
-  // Apply status filter in JS if provided
-  let filteredCustomers = normalizedFilterStatus
-    ? customers.filter(c => c.status === normalizedFilterStatus)
-    : customers;
-
-  if (filterSegment === 'new') {
-    filteredCustomers = filteredCustomers.filter((c) => {
-      const createdAt = String(c?.created_at || '');
-      return createdAt.slice(5, 7) === monthKey && createdAt.slice(0, 4) === yearKey;
-    });
-  }
-
-  if (normalizedBillingDayStart || normalizedBillingDayEnd) {
-    filteredCustomers = filteredCustomers.filter((c) => {
-      const dueDay = Number(c?.isolate_day || 0);
-      if (!Number.isFinite(dueDay) || dueDay <= 0) return false;
-      if (normalizedBillingDayStart && dueDay < normalizedBillingDayStart) return false;
-      if (normalizedBillingDayEnd && dueDay > normalizedBillingDayEnd) return false;
-      return true;
-    });
-  }
-
-  const compareText = (left, right) => String(left || '').localeCompare(String(right || ''), 'id', { sensitivity: 'base' });
-  filteredCustomers = [...filteredCustomers].sort((left, right) => {
-    let result = 0;
-    if (sortBy === 'address') {
-      result = compareText(left?.address, right?.address);
-      if (result === 0) result = compareText(left?.name, right?.name);
-    } else if (sortBy === 'package') {
-      result = compareText(left?.package_name, right?.package_name);
-      if (result === 0) result = compareText(left?.name, right?.name);
-    } else if (sortBy === 'status') {
-      const resolveStatusOrder = (customer) => {
-        const statusKey = String(customer?.status || '').trim().toLowerCase();
-        if (statusKey === 'suspended') return 0;
-        if (statusKey === 'active') return 1;
-        if (statusKey === 'inactive') return 2;
-        return 3;
-      };
-      const resolveIsolateDay = (customer) => {
-        if (Number(customer?.auto_isolate || 0) === 0) return 99;
-        const day = Number(customer?.isolate_day || 0);
-        return Number.isFinite(day) && day > 0 ? day : 99;
-      };
-      result = resolveIsolateDay(left) - resolveIsolateDay(right);
-      if (result === 0) result = resolveStatusOrder(left) - resolveStatusOrder(right);
-      if (result === 0) result = compareText(left?.name, right?.name);
-    } else if (sortBy === 'billing') {
-      const leftUnpaid = Number(left?.unpaid_count || 0);
-      const rightUnpaid = Number(right?.unpaid_count || 0);
-      result = leftUnpaid - rightUnpaid;
-      if (result === 0) {
-        const leftDueDay = Number(left?.isolate_day || 0);
-        const rightDueDay = Number(right?.isolate_day || 0);
-        result = leftDueDay - rightDueDay;
-      }
-      if (result === 0) result = compareText(left?.name, right?.name);
-    } else {
-      result = compareText(left?.name, right?.name);
-      if (result === 0) result = compareText(left?.address, right?.address);
-    }
-    return sortDir === 'desc' ? (result * -1) : result;
-  });
 
   const activeRevenue = db.prepare(`
     SELECT COALESCE(SUM(COALESCE(p.price, 0)), 0) AS total
@@ -4570,15 +5670,16 @@ router.get('/customers', requireAdminSession, (req, res) => {
     inactiveCustomers: Number(stats.inactive || 0)
   };
 
-  const totalCustomersCount = filteredCustomers.length;
-  const totalPages = Math.max(1, Math.ceil(totalCustomersCount / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedCustomers = filteredCustomers.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const totalCustomersCount = customerPage.total;
+  const totalPages = customerPage.totalPages;
+  const safePage = customerPage.page;
+  const paginatedCustomers = customerPage.rows;
 
   res.render('admin/customers', {
     title: 'Data Pelanggan', company: company(), activePage: 'customers',
     customers: paginatedCustomers, stats, packages, routers, olts, odps, search, filterStatus: normalizedFilterStatus, filterSegment,
     selectedMonth, selectedYear, customerOverview,
+    installerTechnicians: db.prepare('SELECT id, name FROM technicians WHERE is_active=1 ORDER BY name').all(),
     billingDayStart: normalizedBillingDayStart || '',
     billingDayEnd: normalizedBillingDayEnd || '',
     sortBy,
@@ -4592,26 +5693,36 @@ router.get('/customers', requireAdminSession, (req, res) => {
   });
 });
 
-router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CUSTOMER_IMAGE_UPLOAD_FIELDS), async (req, res) => {
+router.post('/customers', requireAdminSession, restrictToAdmin, customerImageUpload, async (req, res) => {
   const createdUploadUrls = [];
   let customerCreated = false;
+  let registration = null;
+  let registrationPassword = null;
   try {
+    req.body = req.body || {};
+    require('../services/customerRegistrationService').assignInstaller(req.body, req.body.installer_technician_id);
+    require('../services/customerRegistrationService').validateRegistration(req.body);
+    const prospectId = Number(req.body.prospect_id || 0);
+    if (!Number.isSafeInteger(prospectId) || prospectId < 0) throw new Error('ID prospek tidak valid.');
+    const prospectPhotos = prospectId ? require('../services/salesPhotoService').customerPhotos(require('../services/salesPortalService').assertConversion(prospectId, req.body)) : {};
+    for (const kind of ['ktp','house']) if (!getUploadedSingleFile(req, kind+'_photo_file') && !prospectPhotos[kind+'_photo_url']) throw new Error('Foto '+(kind==='ktp'?'KTP pelanggan / penanggung jawab':'lokasi pemasangan')+' wajib dilampirkan.');
+    await validateCustomerSelectedPppoeProfile(req.body);
     const housePhotoUrl = await persistCustomerUpload(getUploadedSingleFile(req, 'house_photo_file'), 'admin-house-photo');
-    const ktpPhotoUrl = await persistCustomerUpload(getUploadedSingleFile(req, 'ktp_photo_file'), 'admin-ktp-photo');
     if (housePhotoUrl) createdUploadUrls.push(housePhotoUrl);
+    const ktpPhotoUrl = await persistCustomerUpload(getUploadedSingleFile(req, 'ktp_photo_file'), 'admin-ktp-photo');
     if (ktpPhotoUrl) createdUploadUrls.push(ktpPhotoUrl);
     req.body = req.body || {};
     req.body.nik = String(req.body.nik || '').trim();
     req.body.npwp = String(req.body.npwp || '').trim();
-    req.body.house_photo_url = housePhotoUrl;
-    req.body.ktp_photo_url = ktpPhotoUrl;
+    req.body.house_photo_url = housePhotoUrl || prospectPhotos.house_photo_url || '';
+    req.body.ktp_photo_url = ktpPhotoUrl || prospectPhotos.ktp_photo_url || '';
     const syncWarnings = [];
-    if (String(req.body.connection_type || '') === 'pppoe_radius' && req.body.pppoe_username) {
+    if (req.body.customer_type !== 'survey' && String(req.body.connection_type || '') === 'pppoe_radius' && req.body.pppoe_username) {
       const username = String(req.body.pppoe_username || '').trim();
       const existing = db.prepare('SELECT id, name FROM customers WHERE pppoe_username = ? LIMIT 1').get(username);
       if (existing) throw new Error(`Username FreeRADIUS sudah dipakai pelanggan lain: ${existing.name}`);
     }
-    if (String(req.body.connection_type || 'pppoe') === 'pppoe' && req.body.pppoe_username) {
+    if (req.body.customer_type !== 'survey' && String(req.body.connection_type || 'pppoe') === 'pppoe' && req.body.pppoe_username) {
       const routerId = req.body.router_id ? Number(req.body.router_id) : null;
       const username = String(req.body.pppoe_username || '').trim();
       const shouldCreateSecret = isTruthyFormValue(req.body.create_pppoe_secret);
@@ -4630,6 +5741,12 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
         syncWarnings.push(`Secret PPPoE belum bisa dicek ke MikroTik: ${lookupErr.message}`);
       }
 
+      if (existingSecret && typeof existingSecret.password === 'string') registrationPassword = existingSecret.password;
+
+      if (shouldCreateSecret && existingSecret && existingSecret.comment !== customerSvc.formatPppoeComment(req.body)) {
+        throw new Error('ID akun baru sudah ada di MikroTik dan belum terverifikasi sebagai milik pendaftaran ini. Periksa akun router terlebih dahulu.');
+      }
+
       if (!existingSecret && !lookupFailed) {
         if (!shouldCreateSecret) {
           syncWarnings.push('PPPoE Username belum ditemukan di MikroTik, tetapi data pelanggan tetap disimpan.');
@@ -4640,7 +5757,7 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
             req.body.isolir_profile,
             req.body.normal_pppoe_profile
           );
-          const targetProfile = await resolveAvailablePppoeProfile(desiredProfile, routerId, 'default');
+          const targetProfile = desiredProfile;
           const secretPassword = pppoePassword || username;
           try {
             await mikrotikService.addPppoeSecret({
@@ -4648,8 +5765,9 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
               password: secretPassword,
               service: 'pppoe',
               profile: targetProfile,
-              comment: req.body.name ? `Customer: ${String(req.body.name).trim()}` : ''
+              comment: customerSvc.formatPppoeComment(req.body)
             }, routerId);
+            registrationPassword = secretPassword;
             if (targetProfile !== desiredProfile) {
               syncWarnings.push(`Secret PPPoE dibuat dengan profile "${targetProfile}" karena profile "${desiredProfile}" belum tersedia di router.`);
             }
@@ -4660,26 +5778,31 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
       }
     }
 
-    const createResult = customerSvc.createCustomer(req.body);
+    const createResult = db.transaction(() => {
+      if (prospectId) require('../services/salesPortalService').assertConversion(prospectId, req.body);
+      const created = customerSvc.createCustomer(req.body);
+      if (prospectId) require('../services/salesPortalService').linkConverted(prospectId, created.lastInsertRowid, req.session.adminUser || 'Admin');
+      return created;
+    })();
     customerCreated = true;
     const createdCustomer = customerSvc.getCustomerById(createResult.lastInsertRowid);
+    registration = require('../services/customerRegistrationService').registrationSummary(createdCustomer, {
+      password: req.body.connection_type === 'pppoe_radius' ? (req.body.pppoe_password || req.body.pppoe_username) : registrationPassword,
+      printUrl: `/admin/customers/${Number(createResult.lastInsertRowid)}/form`
+    });
     
     // Sync to MikroTik if username provided
-    if (String(req.body.connection_type || 'pppoe') === 'pppoe' && req.body.pppoe_username) {
+    if (req.body.customer_type !== 'survey' && String(req.body.connection_type || 'pppoe') === 'pppoe' && req.body.pppoe_username) {
       const desiredProfile = resolveCustomerPppoeProfile(
         req.body.package_id,
         req.body.status,
         req.body.isolir_profile,
         req.body.normal_pppoe_profile
       );
-      const targetProfile = await resolveAvailablePppoeProfile(
-        desiredProfile,
-        req.body.router_id ? Number(req.body.router_id) : null,
-        'default'
-      );
+      const targetProfile = desiredProfile;
       if (targetProfile) {
         try {
-          await mikrotikService.setPppoeProfile(req.body.pppoe_username, targetProfile, req.body.router_id);
+          await mikrotikService.setPppoeProfile(req.body.pppoe_username, targetProfile, req.body.router_id, { comment: customerSvc.formatPppoeComment(createdCustomer) });
           if (targetProfile !== desiredProfile) {
             syncWarnings.push(`Profile PPPoE pelanggan disetel ke "${targetProfile}" karena profile "${desiredProfile}" belum tersedia di router.`);
           }
@@ -4690,15 +5813,11 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
       }
     }
 
-    if (createdCustomer && networkIntegrationSvc.isRadiusCustomer(createdCustomer)) {
-      try {
-        const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(createdCustomer, 'create');
-        if (!radiusResult.ok) syncWarnings.push(radiusResult.message || 'FreeRADIUS belum tersinkron');
-      } catch (radiusError) {
-        syncWarnings.push(`FreeRADIUS belum berhasil disinkronkan: ${radiusError.message}`);
-      }
+    if (createdCustomer) {
+      const verification = await require('../services/customerActivationService').verify(createdCustomer.id, { password: String(req.body.pppoe_password || req.body.pppoe_username || '').trim() });
+      if (!verification.ok) syncWarnings.push(verification.message);
+      initializeCustomerBilling(createdCustomer);
     }
-
     if (createdCustomer && createdCustomer.phone) {
       const welcomeMessage = buildWelcomeWhatsappMessage(createdCustomer, { baseUrl: resolveRequestBaseUrl(req) });
       if (welcomeMessage) {
@@ -4718,9 +5837,11 @@ router.post('/customers', requireAdminSession, restrictToAdmin, upload.fields(CU
       }
     }
     logger.error(`[AdminCustomers] Gagal menambahkan pelanggan: ${e.stack || e.message || e}`);
-    req.session._msg = { type: 'error', text: 'Gagal menambahkan pelanggan: ' + e.message };
+    req.session._msg = customerCreated
+      ? { type: 'success', text: 'Pelanggan sudah tersimpan. Proses lanjutan perlu diperiksa: ' + e.message }
+      : { type: 'error', text: 'Gagal menambahkan pelanggan: ' + e.message };
   }
-  res.redirect('/admin/customers');
+  return registrationResponse(req, res, '/admin/customers', customerCreated, registration);
 });
 
 router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, upload.fields(CUSTOMER_IMAGE_UPLOAD_FIELDS), async (req, res) => {
@@ -4729,6 +5850,8 @@ router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, uploa
   let customerUpdated = false;
   try {
     const previousCustomer = customerSvc.getCustomerById(req.params.id) || {};
+    req.body = req.body || {};
+    await validateCustomerSelectedPppoeProfile(req.body, previousCustomer);
     const housePhotoFile = getUploadedSingleFile(req, 'house_photo_file');
     const ktpPhotoFile = getUploadedSingleFile(req, 'ktp_photo_file');
     req.body = req.body || {};
@@ -4760,16 +5883,20 @@ router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, uploa
       try {
         conn = await mikrotikService.getConnection(routerId);
         const results = await conn.client.menu('/ppp/secret')
-          .where('service', 'pppoe')
           .where('name', username)
           .get();
         if (!Array.isArray(results) || results.length === 0) throw new Error('PPPoE Username tidak ditemukan di MikroTik');
       } finally {
-        if (conn && conn.api) conn.api.close();
+        if (conn && conn.api) await conn.api.close();
       }
     }
 
     customerSvc.updateCustomer(req.params.id, req.body);
+    const afterOperationUpdate = customerSvc.getCustomerById(req.params.id);
+    const operationChanges = [['package_id','Paket'],['status','Status layanan'],['router_id','Router'],['connection_type','Jenis koneksi']]
+      .filter(([key]) => String(previousCustomer[key] || '') !== String(afterOperationUpdate?.[key] || ''))
+      .map(([key,label]) => `${label}: ${key === 'package_id' ? (previousCustomer.package_name || previousCustomer[key] || '—') : (previousCustomer[key] || '—')} → ${key === 'package_id' ? (afterOperationUpdate?.package_name || afterOperationUpdate?.[key] || '—') : (afterOperationUpdate?.[key] || '—')}`);
+    if (operationChanges.length) require('../services/operationsWorkspaceService').recordCustomerAction(req.params.id, 'Layanan pelanggan diperbarui', operationChanges.join(' · '), require('../services/paymentReviewClaimService').identity(req.session));
     customerUpdated = true;
     if (req.body.house_photo_url && req.body.house_photo_url !== previousCustomer.house_photo_url) {
       safeRemoveUploadAsset(previousCustomer.house_photo_url, /^\/uploads\/admin-house-photo-\d+\.(png|jpg|jpeg|webp)$/i);
@@ -4793,7 +5920,7 @@ router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, uploa
       );
       if (targetProfile) {
         try {
-          await mikrotikService.setPppoeProfile(req.body.pppoe_username, targetProfile, req.body.router_id);
+          await mikrotikService.setPppoeProfile(req.body.pppoe_username, targetProfile, req.body.router_id, { comment: customerSvc.formatPppoeComment(req.body) });
         } catch (mErr) {
           console.error('Mikrotik sync error (update):', mErr);
         }
@@ -4803,7 +5930,10 @@ router.post('/customers/:id/update', requireAdminSession, restrictToAdmin, uploa
     const updatedCustomer = customerSvc.getCustomerById(req.params.id);
     if (updatedCustomer && networkIntegrationSvc.isRadiusCustomer(updatedCustomer)) {
       try {
-        const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(updatedCustomer, 'update');
+        const radiusResult = await networkIntegrationSvc.syncRadiusCustomer({
+          ...updatedCustomer,
+          pppoe_password: String(req.body.pppoe_password || '').trim()
+        }, 'update');
         if (!radiusResult.ok) syncWarnings.push(radiusResult.message || 'FreeRADIUS belum tersinkron');
       } catch (radiusError) {
         syncWarnings.push(`FreeRADIUS belum berhasil disinkronkan: ${radiusError.message}`);
@@ -4831,9 +5961,10 @@ router.post('/customers/:id/network-sync', requireAdminSession, restrictToAdmin,
     const provider = String(req.body.provider || 'auto').trim().toLowerCase();
     const messages = [];
 
-    if ((provider === 'auto' || provider === 'freeradius') && networkIntegrationSvc.isRadiusCustomer(customer)) {
-      const radiusResult = await networkIntegrationSvc.syncRadiusCustomer(customer, 'manual_sync');
-      messages.push(radiusResult.ok ? 'FreeRADIUS tersinkron' : radiusResult.message);
+    if (provider === 'auto' || provider === 'router' || provider === 'freeradius') {
+      const result = await require('../services/customerActivationService').verify(customer.id, { retry: true });
+      if (!result.ok) throw new Error(result.message);
+      messages.push(result.message);
     }
     if ((provider === 'auto' || provider === 'genieacs') && (customer.genieacs_tag || customer.pppoe_username)) {
       const genieResult = await networkIntegrationSvc.syncGenieAcsCustomer(customer, 'manual_refresh');
@@ -4849,15 +5980,35 @@ router.post('/customers/:id/network-sync', requireAdminSession, restrictToAdmin,
 
 router.post('/customers/:id/delete', requireAdminSession, restrictToAdmin, async (req, res) => {
   try {
-    await customerSvc.deleteCustomer(req.params.id);
+    const customer = customerSvc.getCustomerById(req.params.id);
+    if (!customer) throw new Error('Pelanggan tidak ditemukan.');
+    const verification = verifyCustomerDeletePassword(req, req.body?.confirm_password);
+    if (!verification.ok) {
+      auditSvc.logAuditTrail({
+        action: 'DELETE_CUSTOMER_DENIED', entity_type: 'customer', entity_id: String(customer.id),
+        actor_type: 'admin', actor_name: req.session?.adminUser || 'Admin',
+        details: { customerCode: customer.customer_code, customerName: customer.name, reason: verification.code },
+        ip_address: req.ip, user_agent: req.get('user-agent') || ''
+      });
+      throw new Error(verification.message);
+    }
+    const result = await customerSvc.deleteCustomer(customer.id);
+    if (!result || Number(result.changes || 0) !== 1) throw new Error('Pelanggan tidak berhasil dihapus.');
+    auditSvc.logAuditTrail({
+      action: 'DELETE_CUSTOMER', entity_type: 'customer', entity_id: String(customer.id),
+      actor_type: 'admin', actor_name: req.session?.adminUser || 'Admin',
+      details: { customerCode: customer.customer_code, customerName: customer.name, phone: customer.phone || '' },
+      ip_address: req.ip, user_agent: req.get('user-agent') || ''
+    });
     req.session._msg = { type: 'success', text: 'Pelanggan berhasil dihapus.' };
   } catch (e) {
+    logger.error(`[AdminCustomers] Gagal menghapus pelanggan ${req.params.id}: ${e.stack || e.message || e}`);
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect('/admin/customers');
 });
 
-// â”€â”€â”€ EXPORT/IMPORT CUSTOMERS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── EXPORT/IMPORT CUSTOMERS ──────────────────────────────────────
 function buildCustomerImportTemplateWorkbook() {
   const headers = [
     'ID Pelanggan',
@@ -5150,6 +6301,7 @@ router.post('/customers/:id/isolate', requireAdminSession, restrictToAdmin, asyn
   let redirectTarget = buildPostIsolationRedirect(req);
   try {
     await customerSvc.suspendCustomer(req.params.id);
+    require('../services/operationsWorkspaceService').recordCustomerAction(req.params.id, 'Isolir manual', 'Akses layanan diisolir oleh admin.', require('../services/paymentReviewClaimService').identity(req.session));
     const customer = customerSvc.getCustomerById(req.params.id);
     const unpaidInvoices = customer ? billingSvc.getUnpaidInvoicesByCustomerId(customer.id) : [];
     if (customer) {
@@ -5163,11 +6315,19 @@ router.post('/customers/:id/isolate', requireAdminSession, restrictToAdmin, asyn
   return forceAdminRedirect(res, redirectTarget);
 });
 
-router.post('/customers/:id/unisolate', requireAdminSession, restrictToAdmin, async (req, res) => {
+router.post('/customers/:id/unisolate', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
   try {
-    await customerSvc.activateCustomer(req.params.id);
+    const actorName = String(req.session?.adminName || req.session?.adminUser || req.session?.username || 'Admin');
+    const isolationHold = customerSvc.createIsolationHoldFromInput(req.body || {}, { createdBy: actorName });
+    await customerSvc.activateCustomer(req.params.id, { isolationHold });
+    require('../services/operationsWorkspaceService').recordCustomerAction(req.params.id, 'Buka isolir', isolationHold?.mode === 'grace' ? `Kelonggaran pembayaran sampai ${isolationHold.until}.` : isolationHold?.mode === 'manual' ? 'Dibuka sementara sampai isolir manual kembali.' : 'Layanan dibuka dengan aturan isolir otomatis.', require('../services/paymentReviewClaimService').identity(req.session));
     const customer = customerSvc.getCustomerById(req.params.id);
-    req.session._msg = { type: 'success', text: `Layanan pelanggan "${customer.name}" berhasil diaktifkan kembali.` };
+    const holdText = isolationHold?.mode === 'grace'
+      ? ` Kelonggaran aktif sampai ${new Date(isolationHold.until).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'long', year: 'numeric' })}; setelah itu isolir otomatis berlaku kembali bila tagihan belum lunas.`
+      : isolationHold?.mode === 'manual'
+        ? ' Isolir otomatis ditahan sampai admin mengisolir manual atau pembayaran diproses.'
+        : ' Isolir otomatis tetap aktif sesuai status tagihan.';
+    req.session._msg = { type: 'success', text: `Layanan pelanggan "${customer.name}" berhasil dibuka.${holdText}` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal aktivasi: ' + e.message };
   }
@@ -5250,12 +6410,12 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
       if (customer && customer.phone && done > 0) {
         const monthsText = (sum.paidMonths || []).join(', ');
         const msg =
-          `âœ… *PEMBAYARAN BERHASIL*\n\n` +
-          `ðŸ‘¤ *Pelanggan:* ${customer.name}\n` +
-          `ðŸ“… *Tahun:* ${sum.year}\n` +
-          `ðŸ§¾ *Bulan Dibayar:* ${monthsText || '-'}\n` +
-          `ðŸ’° *Total:* Rp ${Number(total || 0).toLocaleString('id-ID')}\n` +
-          `ðŸ·ï¸ *Dibayar Via:* ${paidBy}\n\n` +
+          `✅ *PEMBAYARAN BERHASIL*\n\n` +
+          `👤 *Pelanggan:* ${customer.name}\n` +
+          `📅 *Tahun:* ${sum.year}\n` +
+          `🧾 *Bulan Dibayar:* ${monthsText || '-'}\n` +
+          `💰 *Total:* Rp ${Number(total || 0).toLocaleString('id-ID')}\n` +
+          `🏷️ *Dibayar Via:* ${paidBy}\n\n` +
           `Terima kasih.`;
         const paidInvoicesLegacy = (Array.isArray(sum.paidMonths) ? sum.paidMonths : [])
           .map((paidMonth) => {
@@ -5292,12 +6452,12 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
           const inv = (Array.isArray(invs) ? invs : []).find(i => Number(i?.period_month) === Number(m) && Number(i?.period_year) === Number(y)) || null;
           const amount = inv ? Number(inv.amount || 0) : 0;
           const msg =
-            `âœ… *PEMBAYARAN BERHASIL*\n\n` +
-            `ðŸ‘¤ *Pelanggan:* ${customer.name}\n` +
-            `ðŸ“… *Periode:* ${m}/${y}\n` +
-            `${inv ? `ðŸ§¾ *Invoice:* #${inv.id}\n` : ''}` +
-            `ðŸ’° *Nominal Tagihan:* Rp ${amount.toLocaleString('id-ID')}\n` +
-            `ðŸ·ï¸ *Dibayar Via:* ${paidBy}\n\n` +
+            `✅ *PEMBAYARAN BERHASIL*\n\n` +
+            `👤 *Pelanggan:* ${customer.name}\n` +
+            `📅 *Periode:* ${m}/${y}\n` +
+            `${inv ? `🧾 *Invoice:* #${inv.id}\n` : ''}` +
+            `💰 *Nominal Tagihan:* Rp ${amount.toLocaleString('id-ID')}\n` +
+            `🏷️ *Dibayar Via:* ${paidBy}\n\n` +
             `Terima kasih.`;
           try {
             await sendPaidWhatsappNotification(customer, inv ? [inv] : [], inv, {
@@ -5313,7 +6473,7 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
     }
 
     const freshCustomer = customerSvc.getAllCustomers().find(c => String(c.id) === String(req.params.id));
-    const prepaidCoverage = billingSvc.getPrepaidCoverage(req.params.id);
+    const prepaidCoverage = billingSvc.getPaymentCoverage(req.params.id);
     if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
       await customerSvc.activateCustomer(req.params.id);
     }
@@ -5326,7 +6486,7 @@ router.post('/customers/:id/billing/pay', requireAdminSession, express.urlencode
   return redirectBack(res, '/admin/customers');
 });
 
-// â”€â”€â”€ PACKAGES â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── PACKAGES ──────────────────────────────────────────────────────────────
 router.get('/packages', requireAdminSession, (req, res) => {
   res.render('admin/packages', {
     title: 'Paket Internet', company: company(), activePage: 'packages',
@@ -5334,8 +6494,9 @@ router.get('/packages', requireAdminSession, (req, res) => {
   });
 });
 
-router.post('/packages', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/packages', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
+    await validatePackageSelectedPppoeProfile(req.body);
     customerSvc.createPackage(req.body);
     req.session._msg = { type: 'success', text: `Paket "${req.body.name}" berhasil ditambahkan.` };
   } catch (e) {
@@ -5344,8 +6505,11 @@ router.post('/packages', requireAdminSession, express.urlencoded({ extended: tru
   res.redirect('/admin/packages');
 });
 
-router.post('/packages/:id/update', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/packages/:id/update', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
+    const previousPackage = customerSvc.getPackageById(req.params.id);
+    if (!previousPackage) throw new Error('Paket tidak ditemukan.');
+    await validatePackageSelectedPppoeProfile(req.body, previousPackage);
     customerSvc.updatePackage(req.params.id, req.body);
     req.session._msg = { type: 'success', text: 'Paket berhasil diperbarui.' };
   } catch (e) {
@@ -5364,7 +6528,7 @@ router.post('/packages/:id/delete', requireAdminSession, (req, res) => {
   res.redirect('/admin/packages');
 });
 
-// â”€â”€â”€ BILLING â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── BILLING ───────────────────────────────────────────────────────────────
 */
 registerCustomerRoutes(router, {
   express,
@@ -5393,11 +6557,16 @@ registerCustomerRoutes(router, {
   trySendWhatsappPayment,
   redirectBack,
   resolvePaidByName,
+  resolvePaymentActor,
   sendPaidWhatsappNotification,
   usageSvc,
   isPushConfigured,
   sendPushToCustomer,
-  networkIntegrationSvc
+  networkIntegrationSvc,
+  customerDevice,
+  auditSvc,
+  verifyCustomerDeletePassword,
+  financialAccountSvc
 });
 /*
 router.get('/billing', requireAdminSession, (req, res) => {
@@ -5455,7 +6624,7 @@ router.get('/billing/:id/print', requireAdminSession, (req, res) => {
   res.render('admin/print_invoice', {
     invoice: inv,
     customer,
-    company: settings.company_header || 'PT Media Solusi Sukses',
+    company: settings.company_header || 'SICKAS',
     settings,
     printStyle,
     viewerRole: 'admin',
@@ -5525,6 +6694,10 @@ router.get('/api/customers/suggest', requireAdmin, (req, res) => {
       hotspot_username: String(row.hotspot_username || '').trim(),
       mac_address: String(row.mac_address || '').trim(),
       genieacs_tag: String(row.genieacs_tag || '').trim(),
+      customer_code: String(row.customer_code || '').trim(),
+      device_serial_number: String(row.device_serial_number || '').trim(),
+      onu_name: String(row.onu_name || '').trim(),
+      static_ip: String(row.static_ip || '').trim(),
       address: String(row.address || '').trim()
     }));
     res.json(suggestions);
@@ -5547,9 +6720,15 @@ router.post('/billing/pay-bulk', requireAdminSession, express.urlencoded({ exten
     for (const id of ids) {
       const inv = billingSvc.getInvoiceById(id);
       if (inv) {
+        const paymentData = financialAccountSvc.resolvePaymentDestination({
+          payment_channel: req.body.payment_channel,
+          payment_provider: req.body.payment_provider,
+          paid_by_name: paidBy,
+          invoice: inv
+        });
         customerId = inv.customer_id;
         const wasPaid = String(inv.status || '').toLowerCase() === 'paid';
-        billingSvc.markAsPaid(id, paidBy, notes, resolvePaymentActor(req, paidBy));
+        billingSvc.markAsPaid(id, paidBy, notes, resolvePaymentActor(req, paidBy), paymentData);
         if (!wasPaid) {
           paidInvoices.push({
             id: inv.id,
@@ -5564,7 +6743,7 @@ router.post('/billing/pay-bulk', requireAdminSession, express.urlencoded({ exten
     // Un-isolate logic
     if (customerId) {
       const freshCustomer = customerSvc.getAllCustomers().find(c => c.id === customerId);
-      const prepaidCoverage = billingSvc.getPrepaidCoverage(customerId);
+      const prepaidCoverage = billingSvc.getPaymentCoverage(customerId);
       if (freshCustomer && ['suspended', 'inactive'].includes(String(freshCustomer.status || '').toLowerCase()) && prepaidCoverage.covered) {
         await customerSvc.activateCustomer(customerId);
       }
@@ -5579,12 +6758,12 @@ router.post('/billing/pay-bulk', requireAdminSession, express.urlencoded({ exten
           .slice(0, 10)
           .join(', ') + (paidInvoices.length > 10 ? `, +${paidInvoices.length - 10} lainnya` : '');
         const msg =
-          `âœ… *PEMBAYARAN BERHASIL*\n\n` +
-          `ðŸ‘¤ *Pelanggan:* ${customer.name}\n` +
-          `ðŸ§¾ *Tagihan Dibayar:* ${paidInvoices.length} invoice\n` +
-          `ðŸ“… *Periode:* ${periods}\n` +
-          `ðŸ’° *Total:* Rp ${Number(total || 0).toLocaleString('id-ID')}\n` +
-          `ðŸ·ï¸ *Dibayar Via:* ${paidBy}\n\n` +
+          `✅ *PEMBAYARAN BERHASIL*\n\n` +
+          `👤 *Pelanggan:* ${customer.name}\n` +
+          `🧾 *Tagihan Dibayar:* ${paidInvoices.length} invoice\n` +
+          `📅 *Periode:* ${periods}\n` +
+          `💰 *Total:* Rp ${Number(total || 0).toLocaleString('id-ID')}\n` +
+          `🏷️ *Dibayar Via:* ${paidBy}\n\n` +
           `Terima kasih.`;
         try {
           await sendPaidWhatsappNotification(customer, paidInvoices, paidInvoices[0] || null, {
@@ -5611,20 +6790,26 @@ router.post('/billing/:id/pay', requireAdminSession, express.urlencoded({ extend
     if (!inv) throw new Error('Tagihan tidak ditemukan');
 
     const paidBy = resolvePaidByName(req, req.body.paid_by_name);
+    const paymentData = financialAccountSvc.resolvePaymentDestination({
+      payment_channel: req.body.payment_channel,
+      payment_provider: req.body.payment_provider,
+      paid_by_name: paidBy,
+      invoice: inv
+    });
     const wasPaid = String(inv.status || '').toLowerCase() === 'paid';
     let whatsappWarning = '';
-    billingSvc.markAsPaid(req.params.id, paidBy, req.body.notes, resolvePaymentActor(req, paidBy));
+    billingSvc.markAsPaid(req.params.id, paidBy, req.body.notes, resolvePaymentActor(req, paidBy), paymentData);
     
     // Check if customer is currently suspended and has no more unpaid invoices
     const customer = customerSvc.getCustomerById(inv.customer_id);
     if (!wasPaid && customer && customer.phone) {
       const msg =
-        `âœ… *PEMBAYARAN BERHASIL*\n\n` +
-        `ðŸ‘¤ *Pelanggan:* ${customer.name}\n` +
-        `ðŸ§¾ *Invoice:* #${inv.id}\n` +
-        `ðŸ“… *Periode:* ${inv.period_month}/${inv.period_year}\n` +
-        `ðŸ’° *Nominal Tagihan:* Rp ${Number(inv.amount || 0).toLocaleString('id-ID')}\n` +
-        `ðŸ·ï¸ *Dibayar Via:* ${paidBy}\n\n` +
+        `✅ *PEMBAYARAN BERHASIL*\n\n` +
+        `👤 *Pelanggan:* ${customer.name}\n` +
+        `🧾 *Invoice:* #${inv.id}\n` +
+        `📅 *Periode:* ${inv.period_month}/${inv.period_year}\n` +
+        `💰 *Nominal Tagihan:* Rp ${Number(inv.amount || 0).toLocaleString('id-ID')}\n` +
+        `🏷️ *Dibayar Via:* ${paidBy}\n\n` +
         `Terima kasih.`;
       try {
         await sendPaidWhatsappNotification(customer, [inv], inv, {
@@ -5637,7 +6822,7 @@ router.post('/billing/:id/pay', requireAdminSession, express.urlencoded({ extend
       }
     }
     if (customer && ['suspended', 'inactive'].includes(String(customer.status || '').toLowerCase())) {
-      const prepaidCoverage = billingSvc.getPrepaidCoverage(inv.customer_id);
+      const prepaidCoverage = billingSvc.getPaymentCoverage(inv.customer_id);
       if (prepaidCoverage.covered) {
         await customerSvc.activateCustomer(inv.customer_id);
       }
@@ -5723,8 +6908,6 @@ router.post('/billing/:id/whatsapp', requireAdminSession, async (req, res) => {
 
         const unpaidInvoices = billingSvc.getUnpaidInvoicesByCustomerId(queuedCustomer.id);
         let finalMessage = buildBillingWhatsappMessage(queuedCustomer, unpaidInvoices, queuedInvoice, { baseUrl: requestBaseUrl });
-        const manualPaymentInfo = buildManualPaymentMessage();
-        if (manualPaymentInfo) finalMessage += `\n${manualPaymentInfo}`;
 
         const qrisAmountUnique = Number(queuedInvoice.qris_amount_unique || 0) || 0;
         const qrisImageBuffer = qrisAmountUnique > 0 ? await buildInvoiceQrisImageBuffer(queuedInvoice) : Buffer.alloc(0);
@@ -5786,7 +6969,7 @@ router.post('/billing/:id/push', requireAdminSession, async (req, res) => {
     const requestBaseUrl = resolveRequestBaseUrl(req);
     const dueText = formatInvoiceDueDate(inv, customer);
     const title = `Tagihan INV-${inv.id}`;
-    const body = `Tagihan ${inv.period_month}/${inv.period_year} sebesar Rp ${Number(inv.amount || 0).toLocaleString('id-ID')} jatuh tempo ${dueText}.`;
+    const body = `Tagihan ${inv.period_month}/${inv.period_year} sebesar Rp ${Number(inv.amount || 0).toLocaleString('id-ID')} jatuh tempo ${dueText}.` + (require('../services/invoiceAmountPresentationService').invoiceMessageBreakdown([inv], customer) ? '\n' + require('../services/invoiceAmountPresentationService').invoiceMessageBreakdown([inv], customer) : '');
     const result = await sendPushToCustomer(customer, {
       settings,
       title,
@@ -5801,7 +6984,9 @@ router.post('/billing/:id/push', requireAdminSession, async (req, res) => {
     });
 
     if (!result || result.success !== true) {
-      throw new Error(result?.reason || result?.error || 'OneSignal tidak menerima push.');
+      throw new Error(result?.reason === 'no-subscribed-recipients'
+        ? 'Belum ada perangkat pelanggan yang mengaktifkan notifikasi. Minta pelanggan membuka aplikasi, masuk ke akunnya, dan mengizinkan notifikasi.'
+        : 'Layanan notifikasi belum menerima pesan. Silakan coba kembali nanti.');
     }
 
     customerSvc.addPortalNotification(customer.id, {
@@ -5817,7 +7002,7 @@ router.post('/billing/:id/push', requireAdminSession, async (req, res) => {
       }
     }, { dedupeWindowMs: 60 * 1000 });
 
-    req.session._msg = { type: 'success', text: `Notifikasi tagihan push berhasil dikirim ke ${customer.name}.` };
+    req.session._msg = { type: 'success', text: `Notifikasi tagihan untuk ${customer.name} sudah diterima layanan push untuk dikirim ke perangkat aktif.` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal kirim push tagihan: ' + e.message };
   }
@@ -5853,12 +7038,11 @@ router.post('/_legacy-disabled/billing/:id/whatsapp', requireAdminSession, async
     // Generate Link Login
     const loginLink = `${requestBaseUrl}/customer/login`;
 
-    const templateQris = `Yth. *{{nama}}*,\n\nTagihan internet Anda untuk periode *{{periode}}*.\n\nðŸ“¦ *Paket:* {{paket}}\nðŸ’³ *Bayar Online / Payment Gateway*\nðŸ’° *Nominal (WAJIB tepat):* Rp {{qris_nominal}}\nðŸ·ï¸ *Kode pembayaran:* {{qris_kode}}\n{{qris_qr}}\n\nCatatan: nominal harus sama persis agar sistem dapat mendeteksi pembayaran.\n\nTerima kasih.\nSalam,\nAdmin ${getSetting('company_header', 'ISP')}`;
+    const templateQris = `Yth. *{{nama}}*,\n\nTagihan internet Anda untuk periode *{{periode}}*.\n\n📦 *Paket:* {{paket}}\n💳 *Bayar Online / Payment Gateway*\n💰 *Nominal (WAJIB tepat):* Rp {{qris_nominal}}\n🏷️ *Kode pembayaran:* {{qris_kode}}\n{{qris_qr}}\n\nCatatan: nominal harus sama persis agar sistem dapat mendeteksi pembayaran.\n\nTerima kasih.\nSalam,\nAdmin ${getSetting('company_header', 'ISP')}`;
 
     // Pesan Template (Sama dengan Broadcast Unpaid)
-    const template = `Yth. *{{nama}}*,\n\nBerdasarkan data sistem kami, Anda memiliki tagihan internet yang *BELUM LUNAS*.\n\nðŸ“¦ *Paket:* {{paket}}\nðŸ’° *Total Tagihan:* Rp {{tagihan}}\nðŸ“… *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin ${getSetting('company_header', 'ISP')}`;
+    const template = `Yth. *{{nama}}*,\n\nBerdasarkan data sistem kami, Anda memiliki tagihan internet yang *BELUM LUNAS*.\n\n📦 *Paket:* {{paket}}\n💰 *Total Tagihan:* Rp {{tagihan}}\n📅 *Periode:* {{rincian}}\n\nMohon segera melakukan pembayaran melalui portal pelanggan: {{link}}\n\nTerima kasih atas kerja samanya.\nSalam,\nAdmin ${getSetting('company_header', 'ISP')}`;
 
-    const manualPaymentInfo = buildManualPaymentMessage();
     const formattedMsg = (qrisAmountUnique > 0 && qrisCode > 0)
       ? templateQris
           .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
@@ -5866,7 +7050,7 @@ router.post('/_legacy-disabled/billing/:id/whatsapp', requireAdminSession, async
           .replace(/{{paket}}/gi, inv.package_name || '-')
           .replace(/{{qris_nominal}}/gi, Number(qrisAmountUnique).toLocaleString('id-ID'))
           .replace(/{{qris_kode}}/gi, String(qrisCode).padStart(3, '0'))
-          .replace(/{{qris_qr}}/gi, qrisQrUrl ? `ðŸ”— Link bayar: ${qrisQrUrl}` : '')
+          .replace(/{{qris_qr}}/gi, qrisQrUrl ? `🔗 Link bayar: ${qrisQrUrl}` : '')
       : template
           .replace(/{{nama}}/gi, customer.name || 'Pelanggan')
           .replace(/{{tagihan}}/gi, totalTagihan.toLocaleString('id-ID'))
@@ -5884,7 +7068,6 @@ router.post('/_legacy-disabled/billing/:id/whatsapp', requireAdminSession, async
       if (qrisQrUrl) qrisLines.push(`Link bayar: ${qrisQrUrl}`);
       finalMessage += `\n${qrisLines.join('\n')}`;
     }
-    if (manualPaymentInfo) finalMessage += `\n${manualPaymentInfo}`;
 
     const sent = await whatsappGateway.sendText(customer.phone, finalMessage);
     if (!sent) {
@@ -5909,7 +7092,7 @@ router.post('/billing/:id/delete', requireAdminSession, restrictToAdmin, (req, r
   return redirectBack(res, '/admin/billing');
 });
 
-// â”€â”€â”€ TICKETS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── TICKETS ───────────────────────────────────────────────────────────────
 */
 registerBillingRoutes(router, {
   express,
@@ -5927,22 +7110,105 @@ registerBillingRoutes(router, {
   resolvePaymentActor,
   sendPaidWhatsappNotification,
   buildBillingWhatsappMessage,
-  buildManualPaymentMessage,
   resolveRequestBaseUrl,
   redirectBack,
   isPushConfigured,
-  sendPushToCustomer
+  sendPushToCustomer,
+  financialAccountSvc
 });
 const ticketSvc = require('../services/ticketService');
 
 router.get('/tickets', requireAdminSession, (req, res) => {
-  const { status = 'all' } = req.query;
-  const tickets = ticketSvc.getAllTickets(status);
+  const filters = {
+    status: String(req.query.status || 'active'),
+    category: String(req.query.category || 'all'),
+    priority: String(req.query.priority || 'all'),
+    technicianId: Number(req.query.technician_id || 0) || 0,
+    search: String(req.query.search || '').trim()
+  };
+  const tickets = ticketSvc.getAllTickets(filters);
   const stats = ticketSvc.getTicketStats();
+  const supportStats = supportAssistantSvc.getStats();
   res.render('admin/tickets', {
     title: 'Keluhan Pelanggan', company: company(), activePage: 'tickets',
-    tickets, stats, filterStatus: status, msg: flashMsg(req)
+    tickets, stats, supportStats, filters, filterStatus: filters.status,
+    categories: ticketSvc.CATEGORY_RULES,
+    technicians: (adminSvc.getAllTechnicians() || []).filter((tech) => Number(tech.is_active || 0) === 1),
+    msg: flashMsg(req)
   });
+});
+
+router.get('/tickets/auto-reply', requireAdminSession, (req, res) => {
+  res.render('admin/support_assistant', {
+    title: 'Auto Reply Bantuan', company: company(), activePage: 'tickets',
+    topics: supportAssistantSvc.listTopics({ includeInactive: true }),
+    stats: supportAssistantSvc.getStats(),
+    supportSettings: {
+      enabled: getSetting('support_auto_reply_enabled', true) !== false,
+      phone: getSetting('support_auto_reply_phone', '') || getSetting('company_phone', ''),
+      operationalHours: getSetting('support_auto_reply_hours', '') || getSetting('operational_hours', ''),
+      customerFollowupMinutes: Math.max(1, Math.min(1440, Number(getSetting('ticket_customer_followup_minutes', 5)) || 5)),
+      customerAutoCloseMinutes: Math.max(1, Math.min(1440, Number(getSetting('ticket_customer_auto_close_minutes', 10)) || 10))
+    },
+    categories: ticketSvc.CATEGORY_RULES,
+    msg: flashMsg(req)
+  });
+});
+
+router.post('/tickets/auto-reply/settings', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const current = getSettings();
+    saveSettings({
+      ...current,
+      support_auto_reply_enabled: String(req.body.enabled || '') === '1',
+      support_auto_reply_phone: normalizePhoneDigits(req.body.phone || ''),
+      support_auto_reply_hours: String(req.body.operational_hours || '').trim().slice(0, 180),
+      ticket_customer_followup_minutes: Math.max(1, Math.min(1440, parseInt(req.body.customer_followup_minutes, 10) || 5)),
+      ticket_customer_auto_close_minutes: Math.max(1, Math.min(1440, parseInt(req.body.customer_auto_close_minutes, 10) || 10))
+    });
+    req.session._msg = { type: 'success', text: 'Pengaturan Auto Reply berhasil disimpan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Pengaturan gagal disimpan: ${error.message}` };
+  }
+  return res.redirect('/admin/tickets/auto-reply');
+});
+
+router.post('/tickets/auto-reply/topics/:id', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const types = Array.isArray(req.body.action_type) ? req.body.action_type : [req.body.action_type].filter(Boolean);
+    const labels = Array.isArray(req.body.action_label) ? req.body.action_label : [req.body.action_label].filter(Boolean);
+    const hrefs = Array.isArray(req.body.action_href) ? req.body.action_href : [req.body.action_href].filter(Boolean);
+    const tones = Array.isArray(req.body.action_tone) ? req.body.action_tone : [req.body.action_tone].filter(Boolean);
+    const actions = types.map((type, index) => ({ type, label: labels[index], href: hrefs[index], tone: tones[index] }));
+    supportAssistantSvc.updateTopic(req.params.id, {
+      title: req.body.title,
+      description: req.body.description,
+      icon: req.body.icon,
+      category: req.body.category,
+      priority: req.body.priority,
+      keywords: req.body.keywords,
+      welcome: req.body.welcome,
+      guidance: req.body.guidance,
+      escalation: req.body.escalation,
+      actions,
+      active: String(req.body.is_active || '') === '1',
+      sortOrder: req.body.sort_order
+    });
+    req.session._msg = { type: 'success', text: 'Topik bantuan berhasil diperbarui.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Topik gagal disimpan: ${error.message}` };
+  }
+  return res.redirect(`/admin/tickets/auto-reply#topic-${Number(req.params.id) || ''}`);
+});
+
+router.post('/tickets/auto-reply/topics/:id/reset', requireAdminSession, (req, res) => {
+  try {
+    supportAssistantSvc.resetTopic(req.params.id);
+    req.session._msg = { type: 'success', text: 'Jawaban bawaan berhasil dipulihkan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Topik gagal dipulihkan: ${error.message}` };
+  }
+  return res.redirect(`/admin/tickets/auto-reply#topic-${Number(req.params.id) || ''}`);
 });
 
 router.get('/tickets/:id', requireAdminSession, (req, res) => {
@@ -5951,6 +7217,7 @@ router.get('/tickets/:id', requireAdminSession, (req, res) => {
     req.session._msg = { type: 'error', text: 'Tiket tidak ditemukan.' };
     return res.redirect('/admin/tickets');
   }
+  ticketSvc.markTicketRead(ticket.id, 'admin', 0);
   const messages = ticketSvc.getTicketMessages(ticket.id).map(ticketSvc.serializeMessage);
   res.render('admin/ticket_detail', {
     title: `Tiket #${ticket.id}`,
@@ -5958,30 +7225,49 @@ router.get('/tickets/:id', requireAdminSession, (req, res) => {
     activePage: 'tickets',
     ticket,
     messages,
+    categories: ticketSvc.CATEGORY_RULES,
+    technicians: (adminSvc.getAllTechnicians() || []).filter((tech) => Number(tech.is_active || 0) === 1),
     msg: flashMsg(req)
   });
 });
 
-router.post('/tickets/:id/messages', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+router.post('/tickets/:id/messages', requireAdminSession, upload.single('image'), async (req, res) => {
   try {
     const ticket = ticketSvc.getTicketById(req.params.id);
     if (!ticket) throw new Error('Tiket tidak ditemukan.');
     const message = String(req.body.message || '').trim();
-    if (!message) throw new Error('Pesan balasan wajib diisi.');
+    if (!message && !req.file) throw new Error('Pesan atau foto balasan wajib diisi.');
+    let uploadedImage = null;
+    if (req.file) {
+      if (!/^image\/(jpeg|png|webp)$/i.test(String(req.file.mimetype || ''))) throw new Error('Format gambar harus JPG, PNG, atau WebP.');
+      const saved = await persistCompressedImageUpload(req.file, 'ticket-chat', {
+        maxDimension: 1600,
+        uploadDir: path.join(__dirname, '..', 'public', 'uploads', 'ticket-chat'),
+        publicUrlPrefix: '/uploads/ticket-chat'
+      });
+      uploadedImage = { image_url: saved.publicUrl, image_original_name: String(req.file.originalname || '').slice(0, 260) };
+    }
     const senderName = (req.session && (req.session.adminUsername || req.session.username))
       || (req.session && req.session.isCashier ? 'Kasir' : 'Admin');
     const row = ticketSvc.addTicketMessage(ticket.id, {
       sender_type: 'admin',
       sender_name: senderName,
-      message
+      sender_id: Number(req.session?.adminId || 0) || null,
+      message,
+      wait_for_customer: String(req.body.wait_for_customer || '') === '1',
+      ...(uploadedImage || {})
     });
     customerSvc.addPortalNotification(ticket.customer_id, {
       kind: 'ticket',
       tab: 'ticketing',
-      title: `Balasan admin untuk tiket #${ticket.id}`,
+      title: String(req.body.wait_for_customer || '') === '1'
+        ? `Tiket #${ticket.id} menunggu balasan Anda`
+        : `Balasan admin untuk tiket #${ticket.id}`,
       body: String(row.message || '').slice(0, 160)
-    }, { dedupeWindowMs: 30 * 1000 });
-    req.session._msg = { type: 'success', text: 'Balasan berhasil dikirim ke portal pelanggan.' };
+    }, { dedupeWindowMs: 30 * 1000, push: true });
+    req.session._msg = { type: 'success', text: String(req.body.wait_for_customer || '') === '1'
+      ? 'Balasan dikirim dan tiket menunggu pelanggan.'
+      : 'Balasan berhasil dikirim ke portal pelanggan.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal kirim balasan: ' + (e.message || e) };
   }
@@ -5990,12 +7276,31 @@ router.post('/tickets/:id/messages', requireAdminSession, express.urlencoded({ e
 
 router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ extended: true }), async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status, category, priority, technician_id: technicianId } = req.body;
     const ticketId = req.params.id;
     const beforeTicket = ticketSvc.getTicketById(ticketId);
-    
-    ticketSvc.updateTicketStatus(ticketId, status);
+    if (!beforeTicket) throw new Error('Tiket tidak ditemukan.');
+    ticketSvc.updateTicketMetadata(ticketId, { category, priority });
+    const actorName = (req.session && (req.session.adminUsername || req.session.username)) || 'Admin';
+    const technicianChanged = Number(technicianId || 0) > 0 && Number(beforeTicket.technician_id || 0) !== Number(technicianId);
+    if (technicianChanged) {
+      ticketSvc.assignTicket(ticketId, Number(technicianId), actorName);
+      notifyTicketAssigned({ ticketId, baseUrl: resolveRequestBaseUrl(req) }).catch((error) => {
+        logger.warn(`[Ticket] Notifikasi penugasan gagal: ${error.message || error}`);
+      });
+    }
+    const currentTicket = ticketSvc.getTicketById(ticketId);
+    const requestedStatus = technicianChanged && String(status || '') === String(beforeTicket.status || '')
+      ? 'assigned'
+      : status;
+    if (requestedStatus && String(currentTicket.status) !== String(requestedStatus)) ticketSvc.updateTicketStatus(ticketId, requestedStatus);
     const ticket = ticketSvc.getTicketById(ticketId);
+    if (technicianChanged && ticket?.customer_id) {
+      customerSvc.addPortalNotification(ticket.customer_id, {
+        kind: 'ticket', tab: 'ticketing', title: `Teknisi tiket #${ticket.id} ditugaskan`,
+        body: `${ticket.technician_name || 'Teknisi'} akan menangani keluhan Anda.`
+      }, { dedupeWindowMs: 60000, push: true });
+    }
     const normalizedStatus = String(ticket?.status || status || 'open').toLowerCase();
     if (ticket && beforeTicket && String(beforeTicket.status || '').toLowerCase() !== normalizedStatus) {
       const statusMessage = normalizedStatus === 'resolved'
@@ -6010,18 +7315,18 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
       });
     }
     if (ticket?.customer_id) {
-      const statusLabel = String(status || 'open').replace(/_/g, ' ').toUpperCase();
+      const statusLabel = ticket.status_label || String(ticket.status || 'open').replace(/_/g, ' ').toUpperCase();
       customerSvc.addPortalNotification(ticket.customer_id, {
         kind: 'ticket',
         tab: 'ticketing',
         title: `Update tiket #${ticket.id}`,
         body: `${ticket.subject || 'Keluhan pelanggan'} - Status ${statusLabel}`
-      }, { dedupeWindowMs: 5 * 60 * 1000 });
+      }, { dedupeWindowMs: 5 * 60 * 1000, push: true });
     }
     req.session._msg = { type: 'success', text: 'Status keluhan berhasil diperbarui.' };
 
     // --- WHATSAPP NOTIFICATION FOR RESOLVED TICKET (BY ADMIN) ---
-    if (status === 'resolved') {
+    if (ticket?.status === 'resolved') {
       try {
         const settings = getSettings();
         if (settings.whatsapp_enabled) {
@@ -6071,15 +7376,16 @@ router.post('/tickets/:id/update', requireAdminSession, express.urlencoded({ ext
 
 router.post('/tickets/:id/delete', requireAdminSession, (req, res) => {
   try {
-    ticketSvc.deleteTicket(req.params.id);
-    req.session._msg = { type: 'success', text: 'Keluhan berhasil dihapus.' };
+    const actorName = (req.session && (req.session.adminUsername || req.session.username)) || 'Admin';
+    ticketSvc.archiveTicket(req.params.id, actorName);
+    req.session._msg = { type: 'success', text: 'Tiket dipindahkan ke arsip.' };
   } catch (e) {
-    req.session._msg = { type: 'error', text: 'Gagal hapus keluhan: ' + e.message };
+    req.session._msg = { type: 'error', text: 'Gagal mengarsipkan tiket: ' + e.message };
   }
   return redirectBack(res, '/admin/tickets');
 });
 
-// â”€â”€â”€ REPORTS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── REPORTS ───────────────────────────────────────────────────────────────
 router.get('/reports/export-paid', requireAdminSession, (req, res) => {
   try {
     const year = Math.max(2000, parseInt(req.query.year, 10) || new Date().getFullYear());
@@ -6180,15 +7486,6 @@ router.get('/reports', requireAdminSession, (req, res) => {
     latePaidCount: 0,
     latePaidAmount: 0
   };
-  const safeNumberQuery = (sql, ...params) => {
-    try {
-      return Number(db.prepare(sql).get(...params)?.t || 0);
-    } catch (error) {
-      logger.warn(`[Reports] Query gagal, pakai 0. SQL: ${sql}. Error: ${error.message}`);
-      return 0;
-    }
-  };
-
   try {
     const monthlyDataRaw = billingSvc.getMonthlyRevenue(filterYear);
     const monthlyData = Array.isArray(monthlyDataRaw) ? monthlyDataRaw : [];
@@ -6207,13 +7504,11 @@ router.get('/reports', requireAdminSession, (req, res) => {
           late_paid_amount: 0
         })
       : null;
-    const recentPaymentsRaw = billingSvc.getRecentPayments(30);
-    const recentPayments = (Array.isArray(recentPaymentsRaw) ? recentPaymentsRaw : []).filter((row) => {
-      if (!filterMonth) return true;
-      if (!row || !row.paid_at) return false;
-      const paidAt = new Date(row.paid_at);
-      return paidAt.getFullYear() === filterYear && (paidAt.getMonth() + 1) === filterMonth;
-    }).slice(0, 10);
+    const financialReport = financialReportSvc.getReport({ year: filterYear, month: filterMonth });
+    const cashMonthlyData = Array.isArray(financialReport.monthly) ? financialReport.monthly : [];
+    const financialRealization = financialReport.realization || {};
+    const paymentReconciliation = financialReport.reconciliation || {};
+    const recentPayments = Array.isArray(financialReport.recentPayments) ? financialReport.recentPayments : [];
     const dueFocusRaw = db.prepare(`
       SELECT
         i.id,
@@ -6242,8 +7537,8 @@ router.get('/reports', requireAdminSession, (req, res) => {
       const fallbackDay = Math.max(1, Number(row.due_day_snapshot || 1));
       const lastDay = new Date(year, Math.max(month, 1), 0).getDate() || 31;
       const day = Math.min(fallbackDay, lastDay);
-      const dueDate = new Date(year, Math.max(month, 1) - 1, day, 23, 59, 59, 999);
-      const diffDays = Math.ceil((dueDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
+      const dueDate = buildJakartaEndOfDay(year, Math.max(month, 1), day);
+      const diffDays = calendarDayDiff({ year, month: Math.max(month, 1), day }, now);
       return {
         ...row,
         due_date_iso: dueDate.toISOString(),
@@ -6270,62 +7565,7 @@ router.get('/reports', requireAdminSession, (req, res) => {
       return acc;
     }, { ...zeroOverview });
 
-    const yStr = String(filterYear);
-    const revenueYearAll = safeNumberQuery(
-      "SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND strftime('%Y', paid_at) = ?",
-      yStr
-    );
-    const revenueYearDirect = safeNumberQuery(
-      "SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND strftime('%Y', paid_at) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')",
-      yStr
-    );
-    const revenueYearAgent = Math.max(0, revenueYearAll - revenueYearDirect);
-    const agentDepositYear = safeNumberQuery(
-      "SELECT SUM(amount_buy) as t FROM agent_transactions WHERE type='topup' AND strftime('%Y', created_at) = ?",
-      yStr
-    );
-
-    const nowYearStr = String(now.getFullYear());
-    const nowMonthStr = String(now.getMonth() + 1).padStart(2, '0');
-    const revenueThisMonthAll = safeNumberQuery(
-      "SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND strftime('%Y', paid_at) = ? AND strftime('%m', paid_at) = ?",
-      nowYearStr, nowMonthStr
-    );
-    const revenueThisMonthDirect = safeNumberQuery(
-      "SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND strftime('%Y', paid_at) = ? AND strftime('%m', paid_at) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')",
-      nowYearStr, nowMonthStr
-    );
-    const revenueThisMonthAgent = Math.max(0, revenueThisMonthAll - revenueThisMonthDirect);
-    const agentDepositThisMonth = safeNumberQuery(
-      "SELECT SUM(amount_buy) as t FROM agent_transactions WHERE type='topup' AND strftime('%Y', created_at) = ? AND strftime('%m', created_at) = ?",
-      nowYearStr, nowMonthStr
-    );
-
-    const cashInYear = revenueYearDirect + agentDepositYear;
-    const cashInThisMonth = revenueThisMonthDirect + agentDepositThisMonth;
-    const pendingAmount = filterMonth > 0
-      ? Number(selectedMonthData?.unpaid_amount || 0)
-      : safeNumberQuery("SELECT SUM(amount) as t FROM invoices WHERE status='unpaid'");
-    const reportRevenue = filterMonth > 0 ? Number(selectedMonthData?.paid_amount || 0) : revenueYearAll;
-    const reportCurrent = filterMonth > 0 ? Number(selectedMonthData?.revenue || 0) : revenueThisMonthAll;
-    const reportAgentRevenue = filterMonth > 0
-      ? safeNumberQuery(
-          "SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND strftime('%Y', paid_at) = ? AND strftime('%m', paid_at) = ? AND paid_by_name LIKE 'Agent %'",
-          String(filterYear), String(filterMonth).padStart(2, '0')
-        )
-      : revenueYearAgent;
-    const reportAgentDeposit = filterMonth > 0
-      ? safeNumberQuery(
-          "SELECT SUM(amount_buy) as t FROM agent_transactions WHERE type='topup' AND strftime('%Y', created_at) = ? AND strftime('%m', created_at) = ?",
-          String(filterYear), String(filterMonth).padStart(2, '0')
-        )
-      : agentDepositYear;
-    const reportCashIn = filterMonth > 0
-      ? (safeNumberQuery(
-          "SELECT SUM(amount) as t FROM invoices WHERE status='paid' AND strftime('%Y', paid_at) = ? AND strftime('%m', paid_at) = ? AND (paid_by_name IS NULL OR paid_by_name NOT LIKE 'Agent %')",
-          String(filterYear), String(filterMonth).padStart(2, '0')
-        ) + reportAgentDeposit)
-      : cashInYear;
+    const pendingAmount = Number(collectionOverview.unpaidAmount || 0);
 
     res.render('admin/reports', {
       title: 'Laporan Keuangan',
@@ -6334,20 +7574,23 @@ router.get('/reports', requireAdminSession, (req, res) => {
       filterYear,
       filterMonth,
       monthlyData,
-      chartData: monthlyData,
+      cashMonthlyData,
+      chartData: cashMonthlyData,
+      financialRealization,
+      paymentReconciliation,
       recentPayments,
       topUnpaid,
-      totalRevenue: reportRevenue,
-      thisMonth: reportCurrent,
+      totalRevenue: Number(financialRealization.customer_payment_amount || 0),
+      thisMonth: Number(financialRealization.operating_income_amount || 0),
       pendingAmount,
       activeCustomers,
       collectionOverview,
-      revenueYearAgent: reportAgentRevenue,
-      revenueThisMonthAgent,
-      agentDepositYear: reportAgentDeposit,
-      agentDepositThisMonth,
-      cashInYear: reportCashIn,
-      cashInThisMonth
+      revenueYearAgent: Number(financialRealization.agent_invoice_amount || 0),
+      revenueThisMonthAgent: Number(financialRealization.agent_invoice_amount || 0),
+      agentDepositYear: Number(financialRealization.agent_deposit_amount || 0),
+      agentDepositThisMonth: Number(financialRealization.agent_deposit_amount || 0),
+      cashInYear: Number(financialRealization.cash_in_amount || 0),
+      cashInThisMonth: Number(financialRealization.cash_in_amount || 0)
     });
   } catch (error) {
     logger.error(`[Reports] Gagal render halaman laporan keuangan: ${error.stack || error.message}`);
@@ -6358,7 +7601,10 @@ router.get('/reports', requireAdminSession, (req, res) => {
       filterYear,
       filterMonth,
       monthlyData: [],
+      cashMonthlyData: [],
       chartData: [],
+      financialRealization: {},
+      paymentReconciliation: { ok: false, issueCount: 0 },
       recentPayments: [],
       topUnpaid: [],
       totalRevenue: 0,
@@ -6377,7 +7623,7 @@ router.get('/reports', requireAdminSession, (req, res) => {
   }
 });
 
-// â”€â”€â”€ SETTINGS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── SETTINGS ──────────────────────────────────────────────────────────────
 function renderBookkeepingFormPage(req, res, formData = {}, msg = null, options = {}) {
   const now = new Date();
   const isEdit = Boolean(options.isEdit);
@@ -6398,17 +7644,24 @@ function renderBookkeepingFormPage(req, res, formData = {}, msg = null, options 
     activePage: 'bookkeeping',
     categories,
     paymentMethods: typeof bookkeepingSvc.getPaymentMethods === 'function' ? bookkeepingSvc.getPaymentMethods() : [],
+    financialAccounts: financialAccountSvc.listAccounts(),
+    paymentChannels: financialAccountSvc.getChannels(),
+    gatewayProviders: financialAccountSvc.getGatewayProviders(),
     formAction: options.formAction || '/admin/bookkeeping/new',
     formMode: isEdit ? 'edit' : 'create',
+    cashierRestrictedEdit: Boolean(options.cashierRestrictedEdit),
     formData: {
       id: formData.id || '',
       type: normalizedType,
-      entry_date: String(formData.entry_date || new Date().toISOString().slice(0, 10)).trim(),
+      entry_date: String(formData.entry_date || jakartaDateKey()).trim(),
       amount: String(formData.amount || '').trim(),
       category: selectedCategory,
       custom_category: customCategory,
       description: String(formData.description || '').trim(),
       payment_method: String(formData.payment_method || 'cash').trim(),
+      financial_account_id: String(formData.financial_account_id || '').trim(),
+      payment_channel: String(formData.payment_channel || '').trim(),
+      payment_provider: String(formData.payment_provider || '').trim(),
       month: String(formData.month || (now.getMonth() + 1)).trim(),
       year: String(formData.year || now.getFullYear()).trim(),
       source_type: String(formData.source_type || '').trim(),
@@ -6460,6 +7713,93 @@ function bookkeepingLedgerRedirect(month = '', year = '') {
   return '/admin/bookkeeping?view=ledger';
 }
 
+function jakartaDateKey(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function parseSqliteTimestamp(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)
+    ? raw
+    : `${raw.replace(' ', 'T')}Z`;
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function isManualBookkeepingEntry(entry = {}) {
+  const sourceType = String(entry.source_type || '').trim().toLowerCase();
+  return !sourceType || sourceType === 'manual';
+}
+
+function cashierOwnsBookkeepingEntry(req, entry = {}) {
+  if (String(entry.created_by_role || '').trim().toLowerCase() !== 'cashier') return false;
+  const recorded = String(entry.created_by_name || '').trim();
+  const expected = resolvePaidByName(req, 'Kasir');
+  if (recorded && expected && recorded.toLowerCase() === expected.toLowerCase()) return true;
+
+  const sessionUsername = String(req.session?.cashierUsername || '').trim().toLowerCase();
+  const recordedUsername = String(recorded.match(/\(@([^)]+)\)/i)?.[1] || '').trim().toLowerCase();
+  if (sessionUsername && recordedUsername) return sessionUsername === recordedUsername;
+
+  const sessionName = String(req.session?.cashierName || '').trim().toLowerCase();
+  return Boolean(sessionName && recorded.toLowerCase().startsWith(`kasir ${sessionName}`));
+}
+
+function isBookkeepingEntryInSettlement(entryId) {
+  const id = Number(entryId || 0);
+  if (!id) return false;
+  const requestItem = db.prepare(`
+    SELECT 1
+    FROM cash_settlement_request_items item
+    JOIN cash_settlement_requests request ON request.id = item.request_id
+    WHERE item.bookkeeping_entry_id = ?
+      AND request.status IN ('pending', 'approved')
+    LIMIT 1
+  `).get(id);
+  if (requestItem) return true;
+  return Boolean(db.prepare(`
+    SELECT 1
+    FROM cash_settlement_reconciliation_items
+    WHERE bookkeeping_entry_id = ?
+    LIMIT 1
+  `).get(id));
+}
+
+function bookkeepingEditPolicy(req, entry = {}) {
+  if (!entry || !Number(entry.id || 0)) return { allowed: false, reason: 'Data pembukuan tidak ditemukan.' };
+  if (!isManualBookkeepingEntry(entry)) return { allowed: false, reason: 'Jurnal otomatis tidak dapat diedit manual.' };
+  if (String(entry.status || 'posted').trim().toLowerCase() !== 'posted') {
+    return { allowed: false, reason: 'Pembukuan yang sudah dibatalkan tidak dapat diedit.' };
+  }
+  if (isBookkeepingEntryInSettlement(entry.id)) {
+    return { allowed: false, reason: 'Transaksi terkait setoran. Batalkan pengajuan atau balikkan setoran melalui rincian kas petugas sebelum koreksi.' };
+  }
+  if (req.session?.isAdmin) return { allowed: true, reason: '' };
+  if (!req.session?.isCashier) return { allowed: false, reason: 'Akun ini tidak memiliki akses koreksi pembukuan.' };
+  if (!cashierOwnsBookkeepingEntry(req, entry)) {
+    return { allowed: false, reason: 'Kasir hanya dapat mengedit transaksi manual yang dibuat sendiri.' };
+  }
+  const createdAt = parseSqliteTimestamp(entry.created_at);
+  if (!createdAt || jakartaDateKey(createdAt) !== jakartaDateKey()) {
+    return { allowed: false, reason: 'Batas koreksi kasir berakhir pada hari transaksi dicatat.' };
+  }
+  return { allowed: true, reason: '' };
+}
+
+require('./registerCashClosingRoutes')(router, { requireAdminSession, restrictToAdmin, company });
+require('./registerOperationsWorkspaceRoutes')(router, { requireAdminSession, company, flashMsg });
+require('./registerAppInvitationRoutes')(router, { requireAdminSession, company, flashMsg });
+
 router.get('/bookkeeping', requireAdminSession, (req, res) => {
   const now = new Date();
   const filterMonth = Math.max(0, Math.min(12, parseInt(req.query.month || (now.getMonth() + 1), 10) || (now.getMonth() + 1)));
@@ -6495,6 +7835,9 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
     })
     : null;
   const cashLedger = cashLedgerSvc.getBookkeepingDashboard({ month: filterMonth, year: filterYear });
+  const financialAccounts = financialAccountSvc.getAccountBalances({ month: filterMonth, year: filterYear });
+  const financialAccountTransfers = financialAccountSvc.listTransfers({ month: filterMonth, year: filterYear, limit: 100 });
+  const unassignedFinancialEntries = financialAccountSvc.listUnassignedEntries({ month: filterMonth, year: filterYear, limit: 100 });
   const [cashHolderRole = '', cashHolderEntityRaw = ''] = cashHolder.split(':');
   const cashHolderEntityId = cashHolderEntityRaw === 'null' ? null : Number(cashHolderEntityRaw);
   const cashHolderTransactions = (detailSection === 'admin' && detailBucket === 'cash' && cashHolderRole)
@@ -6506,6 +7849,28 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
       limit: 200
     })
     : [];
+  const supportedSettlementRoles = new Set(['technician', 'cashier', 'collector']);
+  let cashHolderUnsettledPayments = [];
+  let cashHolderUnsettledSummary = null;
+  if (
+    detailSection === 'admin'
+    && detailBucket === 'cash'
+    && supportedSettlementRoles.has(cashHolderRole)
+    && Number.isFinite(cashHolderEntityId)
+    && cashHolderEntityId > 0
+  ) {
+    try {
+      const unsettledState = technicianSettlementSvc.buildStaffCashState(cashHolderRole, cashHolderEntityId, { sync: false });
+      cashHolderUnsettledPayments = unsettledState.collections;
+      cashHolderUnsettledSummary = {
+        amount: Number(unsettledState.selectableAmount || 0),
+        count: unsettledState.collections.length
+      };
+    } catch (settlementError) {
+      console.warn('[BOOKKEEPING] Failed to load unsettled staff payments:', settlementError.message);
+    }
+  }
+  const cashHolderReturnUrl = `/admin/bookkeeping?month=${filterMonth}&year=${filterYear}&detail_section=admin&detail_bucket=cash&cash_holder=${encodeURIComponent(cashHolder)}#bk-category-detail`;
   const settlementSourceOptions = cashLedgerSvc
     .listManagedCashHolders({ includeInactive: true })
     .filter((item) => item.role !== 'admin');
@@ -6513,6 +7878,7 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
     const key = `${String(item.role || '').trim().toLowerCase()}:${item.entityId == null ? 'null' : Number(item.entityId)}`;
     return !selected && key === requestedSettlementSource ? key : selected;
   }, '');
+  const technicianSettlementRequests = technicianSettlementSvc.listRequests({ limit: 160 });
   const totalEntries = bookkeepingSvc.countEntries({
     type,
     category,
@@ -6530,6 +7896,9 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
     year: filterYear,
     limit: pageSize,
     offset: (currentPage - 1) * pageSize
+  }).map((entry) => {
+    const editPolicy = bookkeepingEditPolicy(req, entry);
+    return { ...entry, can_edit: editPolicy.allowed, edit_block_reason: editPolicy.reason };
   });
   res.render('admin/bookkeeping', {
     title: 'Pembukuan',
@@ -6549,9 +7918,18 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
     detailBucket,
     cashHolder,
     cashHolderTransactions,
+    cashHolderUnsettledPayments,
+    cashHolderUnsettledSummary,
+    cashHolderReturnUrl,
     cashLedger,
+    financialAccounts,
+    financialAccountTransfers,
+    unassignedFinancialEntries,
+    paymentChannels: financialAccountSvc.getChannels(),
+    gatewayProviders: financialAccountSvc.getGatewayProviders(),
     settlementSourceOptions,
     settlementSourceKey,
+    technicianSettlementRequests,
     entries,
     totalEntries,
     currentPage,
@@ -6561,24 +7939,68 @@ router.get('/bookkeeping', requireAdminSession, (req, res) => {
   });
 });
 
-router.get('/bookkeeping/new', requireAdminSession, restrictToAdmin, (req, res) => {
+router.post('/bookkeeping/accounts/:id/opening-balance', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    financialAccountSvc.updateOpeningBalance(req.params.id, req.body);
+    logAccountingAudit(req, 'UPDATE_OPENING_BALANCE', 'financial_account', req.params.id, {
+      opening_balance: Number(req.body.opening_balance || 0),
+      opening_date: req.body.opening_date || '',
+      account_number: req.body.account_number || ''
+    });
+    req.session._msg = { type: 'success', text: 'Saldo awal akun berhasil disimpan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: 'Gagal menyimpan saldo awal: ' + (error.message || String(error)) };
+  }
+  return redirectBack(res, '/admin/bookkeeping');
+});
+
+router.post('/bookkeeping/account-transfers', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    const result = financialAccountSvc.createTransfer(req.body, resolveAccountingActor(req));
+    logAccountingAudit(req, 'CREATE_ACCOUNT_TRANSFER', 'financial_account_transfer', result.lastInsertRowid, {
+      from_account_id: Number(req.body.from_account_id || 0),
+      to_account_id: Number(req.body.to_account_id || 0),
+      amount: Number(req.body.amount || 0)
+    });
+    req.session._msg = { type: 'success', text: 'Pemindahan uang berhasil dicatat dan tidak dihitung sebagai pendapatan/pengeluaran.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: 'Gagal mencatat pemindahan uang: ' + (error.message || String(error)) };
+  }
+  return redirectBack(res, '/admin/bookkeeping');
+});
+
+router.post('/bookkeeping/:id/assign-account', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    financialAccountSvc.assignEntryAccount(req.params.id, req.body.financial_account_id);
+    logAccountingAudit(req, 'ASSIGN_FINANCIAL_ACCOUNT', 'bookkeeping_entry', req.params.id, {
+      financial_account_id: Number(req.body.financial_account_id || 0)
+    });
+    req.session._msg = { type: 'success', text: 'Sumber/tujuan uang berhasil ditentukan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: 'Gagal menentukan akun: ' + (error.message || String(error)) };
+  }
+  return redirectBack(res, '/admin/bookkeeping');
+});
+
+router.get('/bookkeeping/new', requireAdminSession, (req, res) => {
   renderBookkeepingFormPage(req, res, {
     month: req.query.month,
     year: req.query.year
   });
 });
 
-router.get('/bookkeeping/:id/edit', requireAdminSession, restrictToAdmin, (req, res) => {
+router.get('/bookkeeping/:id/edit', requireAdminSession, (req, res) => {
   try {
     const entry = bookkeepingSvc.getEntryById(req.params.id);
-    if (!entry) throw new Error('Data pembukuan tidak ditemukan.');
-    if (String(entry.source_type || '') === 'invoice') throw new Error('Pembukuan otomatis dari invoice tidak bisa diedit manual.');
+    const editPolicy = bookkeepingEditPolicy(req, entry);
+    if (!editPolicy.allowed) throw new Error(editPolicy.reason);
     renderBookkeepingFormPage(req, res, {
       ...entry,
       month: req.query.month || (entry.entry_date ? Number(String(entry.entry_date).slice(5, 7)) : ''),
       year: req.query.year || (entry.entry_date ? Number(String(entry.entry_date).slice(0, 4)) : '')
     }, null, {
       isEdit: true,
+      cashierRestrictedEdit: Boolean(req.session?.isCashier && !req.session?.isAdmin),
       formAction: `/admin/bookkeeping/${entry.id}/update`
     });
   } catch (e) {
@@ -6587,13 +8009,15 @@ router.get('/bookkeeping/:id/edit', requireAdminSession, restrictToAdmin, (req, 
   }
 });
 
-router.post('/bookkeeping/new', requireAdminSession, restrictToAdmin, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
+router.post('/bookkeeping/new', requireAdminSession, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
   try {
     const createdByRole = req.session?.isCashier ? 'cashier' : 'admin';
     const createdByName = resolvePaidByName(req, 'Admin');
     const preparedAttachments = await accountingAttachmentSvc.prepareAttachmentFiles(req.files || []);
     const result = bookkeepingSvc.createEntry({
       ...req.body,
+      source_type: 'manual',
+      source_id: null,
       created_by_role: createdByRole,
       created_by_name: createdByName
     });
@@ -6625,11 +8049,20 @@ router.post('/bookkeeping/new', requireAdminSession, restrictToAdmin, upload.arr
   }
 });
 
-router.post('/bookkeeping/:id/update', requireAdminSession, restrictToAdmin, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
+router.post('/bookkeeping/:id/update', requireAdminSession, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
+  const entry = bookkeepingSvc.getEntryById(req.params.id);
+  const editPolicy = bookkeepingEditPolicy(req, entry);
+  if (!editPolicy.allowed) {
+    req.session._msg = { type: 'error', text: editPolicy.reason };
+    return res.redirect(bookkeepingLedgerRedirect(req.body.month, req.body.year));
+  }
   try {
     accountingAttachmentSvc.assertBookkeepingAttachmentLimit(req.params.id, (req.files || []).length);
     const preparedAttachments = await accountingAttachmentSvc.prepareAttachmentFiles(req.files || []);
-    bookkeepingSvc.updateEntry(req.params.id, req.body);
+    bookkeepingSvc.updateEntry(req.params.id, {
+      ...req.body,
+      entry_date: req.session?.isCashier && !req.session?.isAdmin ? entry.entry_date : req.body.entry_date
+    });
     if (preparedAttachments.length) {
       const attachmentIds = accountingAttachmentSvc.insertPreparedAttachments({
         bookkeepingEntryId: req.params.id,
@@ -6645,6 +8078,21 @@ router.post('/bookkeeping/:id/update', requireAdminSession, restrictToAdmin, upl
       type: req.body.type || 'expense',
       category: req.body.custom_category || req.body.category || '',
       amount: Number(req.body.amount || 0),
+      before: {
+        financial_account_id: entry.financial_account_id,
+        payment_channel: entry.payment_channel,
+        payment_provider: entry.payment_provider,
+        amount: entry.amount
+      },
+      after: (() => {
+        const updatedEntry = bookkeepingSvc.getEntryById(req.params.id);
+        return {
+          financial_account_id: updatedEntry.financial_account_id,
+          payment_channel: updatedEntry.payment_channel,
+          payment_provider: updatedEntry.payment_provider,
+          amount: updatedEntry.amount
+        };
+      })(),
       attachment_count: preparedAttachments.length
     });
     req.session._msg = { type: 'success', text: 'Pembukuan berhasil diperbarui.' };
@@ -6657,18 +8105,21 @@ router.post('/bookkeeping/:id/update', requireAdminSession, restrictToAdmin, upl
       text: 'Gagal memperbarui pembukuan: ' + (e.message || String(e))
     }, {
       isEdit: true,
+      cashierRestrictedEdit: Boolean(req.session?.isCashier && !req.session?.isAdmin),
       formAction: `/admin/bookkeeping/${req.params.id}/update`
     });
   }
 });
 
-router.post('/bookkeeping', requireAdminSession, restrictToAdmin, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
+router.post('/bookkeeping', requireAdminSession, upload.array('attachments', accountingAttachmentSvc.MAX_ATTACHMENTS_PER_ENTRY), async (req, res) => {
   try {
     const createdByRole = req.session?.isCashier ? 'cashier' : 'admin';
     const createdByName = resolvePaidByName(req, 'Admin');
     const preparedAttachments = await accountingAttachmentSvc.prepareAttachmentFiles(req.files || []);
     const result = bookkeepingSvc.createEntry({
       ...req.body,
+      source_type: 'manual',
+      source_id: null,
       created_by_role: createdByRole,
       created_by_name: createdByName
     });
@@ -6698,15 +8149,19 @@ router.post('/bookkeeping', requireAdminSession, restrictToAdmin, upload.array('
 });
 
 router.post('/bookkeeping/settlements', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  if (String(req.body.from_role || '').toLowerCase() === 'cashier') {
+    return res.redirect(303, `/admin/cashiers/${Number(req.body.from_entity_id)}/settlements`);
+  }
   const month = Math.max(1, Math.min(12, parseInt(req.body.month || (new Date().getMonth() + 1), 10) || (new Date().getMonth() + 1)));
   const year = parseInt(req.body.year || new Date().getFullYear(), 10) || new Date().getFullYear();
   try {
-    cashLedgerSvc.createSettlement({
-      ...req.body,
-      created_by_role: req.session?.isCashier ? 'cashier' : 'admin',
-      created_by_name: resolvePaidByName(req, 'Admin')
-    });
-    req.session._msg = { type: 'success', text: 'Setoran ke admin berhasil dicatat.' };
+    technicianSettlementSvc.createDirectSettlementByAmount(req.body.from_role, req.body.from_entity_id, {
+      amount: req.body.amount,
+      settlement_date: req.body.settlement_date,
+      method: req.body.method || 'cash',
+      notes: req.body.notes
+    }, resolveAccountingActor(req));
+    req.session._msg = { type: 'success', text: 'Setoran diterima dan rincian pembayaran berhasil dicatat.' };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal mencatat setoran: ' + (e.message || String(e)) };
   }
@@ -6717,6 +8172,52 @@ router.post('/bookkeeping/settlements', requireAdminSession, restrictToAdmin, ex
   if (sourceKey) params.set('settle_from', sourceKey);
   return res.redirect(`/admin/bookkeeping?${params.toString()}#bk-settlement-form`);
 });
+
+function approveStaffSettlement(req, res) {
+  const month = Math.max(1, Math.min(12, parseInt(req.body.month || (new Date().getMonth() + 1), 10) || (new Date().getMonth() + 1)));
+  const year = parseInt(req.body.year || new Date().getFullYear(), 10) || new Date().getFullYear();
+  try {
+    const actor = resolveAccountingActor(req);
+    technicianSettlementSvc.approveRequest(req.params.id, {
+      role: actor.role,
+      id: actor.id,
+      name: actor.name,
+      notes: req.body.notes,
+      ip: actor.ip,
+      userAgent: actor.userAgent
+    });
+    req.session._msg = { type: 'success', text: 'Setoran petugas dikonfirmasi dan saldo berhasil dipindahkan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: 'Setoran gagal dikonfirmasi: ' + (error.message || String(error)) };
+  }
+  return res.redirect(`/admin/bookkeeping?month=${month}&year=${year}&view=settlements`);
+}
+
+router.post('/bookkeeping/staff-settlements/:id/approve', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), approveStaffSettlement);
+router.post('/bookkeeping/technician-settlements/:id/approve', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), approveStaffSettlement);
+
+function rejectStaffSettlement(req, res) {
+  const month = Math.max(1, Math.min(12, parseInt(req.body.month || (new Date().getMonth() + 1), 10) || (new Date().getMonth() + 1)));
+  const year = parseInt(req.body.year || new Date().getFullYear(), 10) || new Date().getFullYear();
+  try {
+    const actor = resolveAccountingActor(req);
+    technicianSettlementSvc.rejectRequest(req.params.id, {
+      role: actor.role,
+      id: actor.id,
+      name: actor.name,
+      notes: req.body.notes,
+      ip: actor.ip,
+      userAgent: actor.userAgent
+    });
+    req.session._msg = { type: 'success', text: 'Pengajuan ditolak dan nominalnya kembali tersedia bagi petugas.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: 'Setoran gagal ditolak: ' + (error.message || String(error)) };
+  }
+  return res.redirect(`/admin/bookkeeping?month=${month}&year=${year}&view=settlements`);
+}
+
+router.post('/bookkeeping/staff-settlements/:id/reject', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), rejectStaffSettlement);
+router.post('/bookkeeping/technician-settlements/:id/reject', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), rejectStaffSettlement);
 
 router.get('/bookkeeping/export', requireAdminSession, (req, res) => {
   const now = new Date();
@@ -6730,6 +8231,10 @@ router.get('/bookkeeping/export', requireAdminSession, (req, res) => {
     const summary = bookkeepingSvc.getSummary({ month: filterMonth, year: filterYear });
     const comparison = bookkeepingSvc.getDashboardDetails({ month: filterMonth, year: filterYear }).comparison || {};
     const exportData = cashLedgerSvc.buildExportData({ month: filterMonth, year: filterYear });
+    const accountBalances = financialAccountSvc.getAccountBalances({ month: filterMonth, year: filterYear });
+    const accountTransfers = financialAccountSvc.listTransfers({ month: filterMonth, year: filterYear, limit: 5000 });
+    const inventoryJournal = inventorySvc.listInventoryJournal({ month: filterMonth, year: filterYear, limit: 5000 });
+    const inventoryItems = inventorySvc.getAllItems();
     const workbook = XLSX.utils.book_new();
 
     const summarySheetRows = [
@@ -6749,6 +8254,57 @@ router.get('/bookkeeping/export', requireAdminSession, (req, res) => {
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(exportData.settlements), 'Detail Setor');
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(exportData.balances), 'Saldo Berjalan');
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(exportData.entries), 'Ledger');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(exportData.entries.map((row) => ({
+      Tanggal: row.Tanggal,
+      Nomor: row.Nomor,
+      Keterangan: row.Keterangan,
+      Kategori: row.Kategori,
+      Akun: row.AkunKeuangan,
+      Kanal: row.Kanal,
+      Provider: row.Provider,
+      Pemasukan: row.Jenis === 'Masuk' ? row.Nominal : 0,
+      Pengeluaran: row.Jenis === 'Keluar' ? row.Nominal : 0,
+      DicatatOleh: row.PetugasInput,
+      SumberData: row.Sumber,
+      Referensi: row.ReferensiSumber,
+      Status: row.Status
+    }))), 'Jurnal Keuangan');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(accountBalances.map((row) => ({
+      Akun: row.name,
+      Jenis: row.account_type === 'bank' ? 'Bank' : 'Kas',
+      NomorRekening: row.account_number || '',
+      TanggalSaldoAwal: row.opening_date,
+      SaldoAwal: row.opening_balance,
+      PemasukanPeriode: row.periodIncome,
+      PengeluaranPeriode: row.periodExpense,
+      TransferMasukSejakSaldoAwal: row.transferIn,
+      TransferKeluarSejakSaldoAwal: row.transferOut,
+      SetoranMasukSejakSaldoAwal: row.settlementIn,
+      SetoranKeluarSejakSaldoAwal: row.settlementOut,
+      SaldoSekarang: row.currentBalance
+    }))), 'Posisi Kas Bank');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(accountTransfers.map((row) => ({
+      Tanggal: row.transfer_date,
+      Dari: row.from_account_name,
+      Ke: row.to_account_name,
+      Nominal: row.amount,
+      Referensi: row.reference || '',
+      Catatan: row.notes || '',
+      DicatatOleh: row.created_by_name || ''
+    }))), 'Transfer Internal');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(inventoryJournal.map((row) => ({
+      Waktu: row.created_at || '', Barang: row.item_name || '', NomorSeri: row.serial_number || '',
+      Pergerakan: row.type || '', Jumlah: Number(row.quantity || 0), Satuan: row.unit || '',
+      TujuanJenis: row.destination_type || '', Tujuan: row.destination_label || row.location || '',
+      HargaSatuan: Number(row.unit_cost || 0), Nilai: Number(row.amount || 0),
+      AkunPembayaran: row.financial_account_name || '', PembukuanID: row.bookkeeping_entry_id || '',
+      DicatatOleh: row.actor || '', Catatan: row.note || ''
+    }))), 'Jurnal Barang');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(inventoryItems.map((row) => ({
+      Barang: row.name, Satuan: row.unit || '', Tersedia: Number(row.stock_available || 0),
+      Terpakai: Number(row.stock_assigned || 0), Rusak: Number(row.stock_broken || 0),
+      Hilang: Number(row.stock_lost || 0), Total: Number(row.stock_total || 0)
+    }))), 'Posisi Stok');
 
     const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
     const fileLabel = filterMonth > 0
@@ -6925,6 +8481,21 @@ router.get('/settings', requireAdminSession, (req, res) => {
   const baseUrl = resolveRequestBaseUrl(req, resolveAppBaseUrl());
   const digiflazzWebhookUrl = `${baseUrl}/webhook/digiflazz`;
   const paymentWebhookUrl = `${baseUrl}/customer/payment/callback`;
+  const qrisEnabled = ![false, 'false', 0, '0'].includes(mergedSettings.qris_static_enabled);
+  const qrisPayloadReady = Boolean(String(mergedSettings.qris_static_payload || '').trim());
+  const qrisWebhookReady = isUsablePaymentNotifSecret(
+    process.env.MY_WEBHOOK_SECRET || mergedSettings.payment_notif_secret
+  );
+  const tripayEnabled = [true, 'true', 1, '1'].includes(mergedSettings.tripay_enabled);
+  const tripayCredentialsReady = Boolean(
+    String(mergedSettings.tripay_api_key || '').trim() &&
+    String(mergedSettings.tripay_private_key || '').trim() &&
+    String(mergedSettings.tripay_merchant_code || '').trim()
+  );
+  const manualTransferReady = Boolean(
+    String(mergedSettings.manual_payment_bank || '').trim() &&
+    String(mergedSettings.manual_payment_account_number || '').trim()
+  );
   res.render('admin/settings', {
     title: 'Pengaturan Sistem', company: company(), activePage: 'settings',
     settings: mergedSettings, msg: flashMsg(req),
@@ -6932,8 +8503,122 @@ router.get('/settings', requireAdminSession, (req, res) => {
     runtimeWarnings: getRuntimeConfigurationWarnings(mergedSettings, process.env),
     selfUpdateEnabled: isSelfUpdateEnabled(mergedSettings, process.env),
     digiflazzWebhookUrl,
-    paymentWebhookUrl
+    paymentWebhookUrl,
+    paymentReadiness: {
+      qris: {
+        ready: qrisEnabled && qrisPayloadReady && qrisWebhookReady,
+        enabled: qrisEnabled,
+        payloadReady: qrisPayloadReady,
+        webhookReady: qrisWebhookReady
+      },
+      tripay: {
+        ready: tripayEnabled && tripayCredentialsReady,
+        enabled: tripayEnabled,
+        credentialsReady: tripayCredentialsReady
+      },
+      manual: { ready: manualTransferReady }
+    },
+    serviceAreas: customerCommercialSvc.listAreas({ includeInactive: true }),
+    salesPeople: customerCommercialSvc.listSales({ includeInactive: true })
   });
+});
+
+router.post('/settings/areas', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    customerCommercialSvc.saveArea(req.body, req.body.id);
+    req.session._msg = { type: 'success', text: 'Area layanan berhasil disimpan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Area gagal disimpan: ${error.message}` };
+  }
+  res.redirect('/admin/customer-masters');
+});
+
+router.post('/settings/sales', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    customerCommercialSvc.saveSales(req.body, req.body.id);
+    req.session._msg = { type: 'success', text: 'Data sales berhasil disimpan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Sales gagal disimpan: ${error.message}` };
+  }
+  res.redirect('/admin/customer-masters');
+});
+
+router.get('/customer-masters', requireAdminSession, restrictToAdmin, (req, res) => {
+  res.render('admin/customer_masters', {
+    title: 'Area & Sales', company: company(), activePage: 'customer_masters', msg: flashMsg(req),
+    areas: customerCommercialSvc.listAreas({ includeInactive: true }),
+    salesPeople: customerCommercialSvc.listSales({ includeInactive: true })
+  });
+});
+
+router.get('/sales-incentives', requireAdminSession, restrictToAdmin, (req, res) => {
+  const filters = {
+    status: String(req.query.status || ''),
+    sales_id: Number(req.query.sales_id || 0),
+    search: String(req.query.search || '')
+  };
+  res.render('admin/sales_incentives', {
+    title: 'Sales & Insentif', company: company(), activePage: 'sales_incentives', msg: flashMsg(req),
+    incentives: salesIncentiveSvc.list(filters),
+    summary: salesIncentiveSvc.getSummary(),
+    salesPeople: customerCommercialSvc.listSales({ includeInactive: true }),
+    filters
+  });
+});
+
+router.post('/sales-incentives/bulk-pay', requireAdminSession, restrictToAdmin, (req, res) => {
+  const redirectBack = () => {
+    const target = normalizeAdminReturnTo(req.body?.return_to);
+    return res.redirect(target && /^\/admin\/(?:sales|sales-incentives)(?:[?#]|$)/.test(target)
+      ? target : '/admin/sales?tab=incentives');
+  };
+  upload.single('payment_proof')(req, res, async (uploadError) => {
+    let proof = null;
+    try {
+      if (uploadError) throw uploadError;
+      let selection;
+      try { selection = JSON.parse(String(req.body.selection || '')); }
+      catch (_) { throw new Error('Pilihan komisi tidak valid. Pilih kembali dari daftar.'); }
+      if (req.file?.buffer) proof = await persistCompressedImageUpload(req.file, 'sales-incentive-proof');
+      const result = salesIncentiveSvc.markPaidMany(selection, { ...req.body, payment_proof_url:proof?.publicUrl || '' }, {
+        role:'admin', id:req.session.adminId || null, name:req.session.adminUser || 'Admin'
+      });
+      req.session._msg = { type:'success', text:`${result.count} komisi untuk ${result.salesCount} sales senilai Rp ${result.total.toLocaleString('id-ID')} berhasil dicatat dibayar dan masuk pembukuan.` };
+    } catch (error) {
+      if (proof?.filePath) { try { fs.unlinkSync(proof.filePath); } catch (_) {} }
+      req.session._msg = { type:'error', text:`Pembayaran komisi sekaligus gagal: ${error.message}` };
+    }
+    redirectBack();
+  });
+});
+
+router.post('/sales-incentives/:id/pay', requireAdminSession, restrictToAdmin, upload.single('payment_proof'), async (req, res) => {
+  try {
+    let proofUrl = '';
+    if (req.file?.buffer) {
+      const proof = await persistCompressedImageUpload(req.file, 'sales-incentive-proof');
+      proofUrl = proof.publicUrl;
+    }
+    salesIncentiveSvc.markPaid(req.params.id, { ...req.body, payment_proof_url: proofUrl }, {
+      role: 'admin', id: req.session.adminId || null, name: req.session.adminUser || 'Admin'
+    });
+    req.session._msg = { type: 'success', text: 'Insentif ditandai sudah dibayar dan masuk pembukuan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Pembayaran insentif gagal: ${error.message}` };
+  }
+  res.redirect('/admin/sales-incentives');
+});
+
+router.post('/sales-incentives/:id/void', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    salesIncentiveSvc.voidPayment(req.params.id, req.body.reason, {
+      role: 'admin', id: req.session.adminId || null, name: req.session.adminUser || 'Admin'
+    });
+    req.session._msg = { type: 'success', text: 'Pembayaran insentif dibatalkan dan jurnal dibuat void.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Pembatalan gagal: ${error.message}` };
+  }
+  res.redirect('/admin/sales-incentives');
 });
 
 router.post('/settings/payment/test-qris-payload', requireAdminSession, upload.fields([{ name: 'qris_static_qr_file', maxCount: 1 }]), async (req, res) => {
@@ -7358,6 +9043,14 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
       'footer_info',
       'company_legal_name',
       'upstream_provider_name',
+      'isp_brand_enabled',
+      'isp_brand_name',
+      'isp_legal_name',
+      'isp_logo_url',
+      'isp_address',
+      'isp_phone',
+      'isp_email',
+      'isp_document_note',
       'partner_brand_enabled',
       'partner_brand_name',
       'partner_legal_name',
@@ -7386,9 +9079,13 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
     ],
     payment: [
       'default_gateway',
+      'doku_environment',
+      'doku_sandbox_client_id', 'doku_sandbox_secret_key',
+      'doku_live_client_id', 'doku_live_secret_key',
       'qris_static_enabled',
       'qris_static_qr_url',
       'qris_static_payload',
+      'qris_dynamic_expiry_minutes',
       'payment_notif_secret',
       'tripay_enabled',
       'tripay_api_key',
@@ -7417,6 +9114,7 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
       'genieacs_username',
       'genieacs_password',
       'freeradius_bridge_url',
+      'freeradius_standby_url',
       'freeradius_api_key',
       'freeradius_health_path',
       'freeradius_sync_path',
@@ -7491,6 +9189,19 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
       'mass_outage_notify_push_technician',
       'mass_outage_notify_telegram',
       'mass_outage_zone_aliases',
+      'ticket_sla_connection_down_response_minutes',
+      'ticket_sla_connection_down_resolution_minutes',
+      'ticket_sla_slow_unstable_response_minutes',
+      'ticket_sla_slow_unstable_resolution_minutes',
+      'ticket_sla_wifi_router_response_minutes',
+      'ticket_sla_wifi_router_resolution_minutes',
+      'ticket_sla_billing_account_response_minutes',
+      'ticket_sla_billing_account_resolution_minutes',
+      'ticket_sla_installation_relocation_response_minutes',
+      'ticket_sla_installation_relocation_resolution_minutes',
+      'ticket_sla_other_response_minutes',
+      'ticket_sla_other_resolution_minutes',
+      'ticket_auto_close_hours',
       'ewallet_live_auto_start',
       'ewallet_log_service_default',
       'ewallet_log_query_default',
@@ -7508,6 +9219,25 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
   const paymentSaveNotes = [];
   const finishSettingsRedirect = () => req.session.save(() => res.redirect(`/admin/settings#settings-${settingsSection}`));
   try {
+    if (settingsSection === 'payment') {
+      const doku = require('../services/dokuCheckoutAdapter');
+      const policy = require('../services/paymentGatewayPolicy');
+      for (const env of ['sandbox', 'live']) {
+        const key = `doku_${env}_secret_key`;
+        newSettings[key] = String(submittedSettings[key] || '').trim() || currentSettings[key] || '';
+        const clientKey = `doku_${env}_client_id`;
+        newSettings[clientKey] = String(newSettings[clientKey] || '').trim();
+        if (newSettings[key].length > 512 || newSettings[clientKey].length > 128) throw new Error('Kredensial DOKU terlalu panjang.');
+        const historical = db.prepare("SELECT id FROM payment_attempts WHERE gateway='doku' AND json_extract(gateway_context_json, '$.environment')=? LIMIT 1").get(env);
+        if (historical && (newSettings[key] !== String(currentSettings[key] || '') || newSettings[clientKey] !== String(currentSettings[clientKey] || ''))) {
+          throw new Error('Kredensial DOKU ini masih dirujuk transaksi lama. Jangan menggantinya sebelum migrasi kredensial dan callback disiapkan.');
+        }
+      }
+      newSettings.doku_environment = String(newSettings.doku_environment || 'sandbox');
+      if (!['sandbox', 'live'].includes(newSettings.doku_environment)) throw new Error('Lingkungan DOKU tidak valid.');
+      if (!policy.GATEWAYS.includes(String(newSettings.default_gateway || '').toLowerCase())) throw new Error('Pilihan gateway tidak valid.');
+      if (String(newSettings.default_gateway).toLowerCase() === 'doku' && !doku.ready(newSettings)) throw new Error('Lengkapi Client ID dan Secret Key DOKU sebelum memilihnya sebagai gateway aktif.');
+    }
     if (newSettings.whatsapp_enabled === 'true') newSettings.whatsapp_enabled = true;
     else if (newSettings.whatsapp_enabled === 'false') newSettings.whatsapp_enabled = false;
     if (newSettings.onesignal_enabled === 'true') newSettings.onesignal_enabled = true;
@@ -7525,6 +9255,10 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
     else if (newSettings.tripay_enabled === 'false') newSettings.tripay_enabled = false;
     if (newSettings.qris_static_enabled === 'true') newSettings.qris_static_enabled = true;
     else if (newSettings.qris_static_enabled === 'false') newSettings.qris_static_enabled = false;
+    newSettings.qris_dynamic_expiry_minutes = Math.max(
+      5,
+      Math.min(1440, parseInt(newSettings.qris_dynamic_expiry_minutes, 10) || 30)
+    );
     
     if (newSettings.midtrans_enabled === 'true') newSettings.midtrans_enabled = true;
     else if (newSettings.midtrans_enabled === 'false') newSettings.midtrans_enabled = false;
@@ -7578,6 +9312,21 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
     if (newSettings.mass_outage_sample_limit !== undefined && newSettings.mass_outage_sample_limit !== '') {
       newSettings.mass_outage_sample_limit = Math.max(1, Math.min(20, parseInt(newSettings.mass_outage_sample_limit, 10) || 5));
     }
+    [
+      'ticket_sla_connection_down_response_minutes', 'ticket_sla_connection_down_resolution_minutes',
+      'ticket_sla_slow_unstable_response_minutes', 'ticket_sla_slow_unstable_resolution_minutes',
+      'ticket_sla_wifi_router_response_minutes', 'ticket_sla_wifi_router_resolution_minutes',
+      'ticket_sla_billing_account_response_minutes', 'ticket_sla_billing_account_resolution_minutes',
+      'ticket_sla_installation_relocation_response_minutes', 'ticket_sla_installation_relocation_resolution_minutes',
+      'ticket_sla_other_response_minutes', 'ticket_sla_other_resolution_minutes'
+    ].forEach((field) => {
+      if (newSettings[field] !== undefined && newSettings[field] !== '') {
+        newSettings[field] = Math.max(1, Math.min(43200, parseInt(newSettings[field], 10) || 1));
+      }
+    });
+    if (newSettings.ticket_auto_close_hours !== undefined && newSettings.ticket_auto_close_hours !== '') {
+      newSettings.ticket_auto_close_hours = Math.max(1, Math.min(720, parseInt(newSettings.ticket_auto_close_hours, 10) || 48));
+    }
     if (newSettings.tr069_periodic_interval !== undefined && newSettings.tr069_periodic_interval !== '') {
       newSettings.tr069_periodic_interval = parseInt(newSettings.tr069_periodic_interval, 10) || 300;
     }
@@ -7587,6 +9336,13 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
       'customer_id_prefix',
       'company_legal_name',
       'upstream_provider_name',
+      'isp_brand_name',
+      'isp_legal_name',
+      'isp_logo_url',
+      'isp_address',
+      'isp_phone',
+      'isp_email',
+      'isp_document_note',
       'partner_brand_name',
       'partner_legal_name',
       'partner_logo_url',
@@ -7646,6 +9402,9 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
     if ('company_phone' in newSettings) {
       newSettings.company_phone = normalizePhoneDigits(newSettings.company_phone || '');
     }
+    if ('isp_phone' in newSettings) {
+      newSettings.isp_phone = normalizePhoneDigits(newSettings.isp_phone || '');
+    }
     if ('customer_id_prefix' in newSettings) {
       newSettings.customer_id_prefix = String(newSettings.customer_id_prefix || 'SCK')
         .toUpperCase()
@@ -7658,6 +9417,7 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
 
     const removeCompanyLogo = settingsSection === 'usaha' && String(req.body.remove_company_logo || '').trim() === '1';
     const removePwaLogo = settingsSection === 'usaha' && String(req.body.remove_pwa_logo || '').trim() === '1';
+    const removeIspLogo = settingsSection === 'usaha' && String(req.body.remove_isp_logo || '').trim() === '1';
     const removePartnerLogo = settingsSection === 'usaha' && String(req.body.remove_partner_logo || '').trim() === '1';
     const removeSupportLogo = settingsSection === 'usaha' && String(req.body.remove_support_logo || '').trim() === '1';
     const removeSignature = settingsSection === 'usaha' && String(req.body.remove_invoice_signature || '').trim() === '1';
@@ -7674,6 +9434,16 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
       newSettings.company_logo_url = '';
     } else if (settingsSection === 'usaha') {
       newSettings.company_logo_url = String(newSettings.company_logo_url || currentSettings.company_logo_url || '').trim();
+    }
+
+    const uploadedIspLogo = settingsSection === 'usaha' ? getUploadedSingleFile(req, 'isp_logo_file') : null;
+    if (uploadedIspLogo) {
+      validateBrandLogoUpload(uploadedIspLogo, 'Logo ISP');
+      newSettings.isp_logo_url = persistUploadedImageSetting(uploadedIspLogo, 'isp-logo');
+    } else if (removeIspLogo) {
+      newSettings.isp_logo_url = '';
+    } else if (settingsSection === 'usaha') {
+      newSettings.isp_logo_url = String(newSettings.isp_logo_url || currentSettings.isp_logo_url || '').trim();
     }
 
     const uploadedPwaLogo = settingsSection === 'usaha' ? getUploadedSingleFile(req, 'pwa_logo_file') : null;
@@ -7828,6 +9598,7 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
     newSettings.genieacs_username = String(newSettings.genieacs_username || currentSettings.genieacs_username || '').trim();
     newSettings.genieacs_password = String(newSettings.genieacs_password || currentSettings.genieacs_password || '').trim();
     newSettings.freeradius_bridge_url = String(newSettings.freeradius_bridge_url || currentSettings.freeradius_bridge_url || '').trim().replace(/\/+$/, '');
+    newSettings.freeradius_standby_url = String(newSettings.freeradius_standby_url || currentSettings.freeradius_standby_url || '').trim().replace(/\/+$/, '');
     newSettings.freeradius_api_key = String(newSettings.freeradius_api_key || currentSettings.freeradius_api_key || '').trim();
     newSettings.freeradius_health_path = String(newSettings.freeradius_health_path || currentSettings.freeradius_health_path || '/health').trim() || '/health';
     newSettings.freeradius_sync_path = String(newSettings.freeradius_sync_path || currentSettings.freeradius_sync_path || '/api/customers/sync').trim() || '/api/customers/sync';
@@ -7892,6 +9663,43 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
       newSettings.partner_brand_enabled === 1 ||
       newSettings.partner_brand_enabled === 'on'
     );
+    newSettings.isp_brand_enabled = (
+      newSettings.isp_brand_enabled === 'true' ||
+      newSettings.isp_brand_enabled === true ||
+      newSettings.isp_brand_enabled === '1' ||
+      newSettings.isp_brand_enabled === 1 ||
+      newSettings.isp_brand_enabled === 'on'
+    );
+
+    if (settingsSection === 'usaha') {
+      newSettings.company_header = String(newSettings.company_header || 'SICKAS').trim() || 'SICKAS';
+      newSettings.isp_brand_name = String(newSettings.isp_brand_name || '').trim();
+      newSettings.isp_legal_name = String(newSettings.isp_legal_name || '').trim();
+      newSettings.isp_address = String(newSettings.isp_address || '').trim();
+      newSettings.isp_phone = normalizePhoneDigits(newSettings.isp_phone || '');
+      newSettings.isp_email = String(newSettings.isp_email || '').trim();
+      newSettings.isp_document_note = String(newSettings.isp_document_note || '').trim();
+      if (newSettings.isp_brand_name.length > 120) throw new Error('Nama merek ISP maksimal 120 karakter.');
+      if (newSettings.isp_legal_name.length > 180) throw new Error('Nama legal ISP maksimal 180 karakter.');
+      if (newSettings.isp_address.length > 500) throw new Error('Alamat ISP maksimal 500 karakter.');
+      if (newSettings.isp_phone.length > 20) throw new Error('Nomor telepon ISP terlalu panjang.');
+      if (newSettings.isp_email.length > 160 || (newSettings.isp_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newSettings.isp_email))) {
+        throw new Error('Format email ISP tidak valid.');
+      }
+      if (newSettings.isp_document_note.length > 500) throw new Error('Catatan dokumen ISP maksimal 500 karakter.');
+      if (newSettings.isp_brand_enabled && !newSettings.isp_legal_name) {
+        throw new Error('Nama legal penyelenggara ISP wajib diisi saat identitas ISP diaktifkan.');
+      }
+      const providerFields = ['isp_brand_enabled', 'isp_brand_name', 'isp_legal_name', 'isp_logo_url', 'isp_address', 'isp_phone', 'isp_email', 'isp_document_note'];
+      const providerChanged = providerFields.some((field) => String(currentSettings[field] ?? '') !== String(newSettings[field] ?? ''));
+      if (providerChanged) {
+        newSettings.isp_changed_at = new Date().toISOString();
+        newSettings.isp_changed_by = String(req.session.adminUser || 'Admin').trim() || 'Admin';
+      }
+      newSettings.branding_model_version = 2;
+      newSettings.partner_brand_enabled = false;
+      newSettings.support_by_enabled = false;
+    }
 
     if (settingsSection === 'akun') {
       if (!newSettings.admin_username) throw new Error('Username admin wajib diisi.');
@@ -7904,6 +9712,9 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
     }
     if (settingsSection === 'payment' && newSettings.xendit_enabled && !isStrongXenditCallbackToken(newSettings.xendit_callback_token)) {
       throw new Error('Xendit callback token wajib diisi minimal 16 karakter saat Xendit diaktifkan.');
+    }
+    if (settingsSection === 'payment' && !isUsablePaymentNotifSecret(process.env.MY_WEBHOOK_SECRET || newSettings.payment_notif_secret)) {
+      throw new Error('Secret notifikasi pembayaran wajib minimal 8 karakter dan tidak boleh memakai nilai placeholder/default.');
     }
 
     const success = saveSettings(newSettings);
@@ -7935,7 +9746,7 @@ router.post('/settings', requireAdminSession, upload.fields(IMAGE_UPLOAD_FIELDS.
   return finishSettingsRedirect();
 });
 
-// â”€â”€â”€ BACKUP & RECOVERY â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── BACKUP & RECOVERY ──────────────────────────────────────────────────────
 router.get('/backup', requireAdminSession, (req, res) => {
   const result = backupSvc.listBackups();
   res.render('admin/backup', {
@@ -8085,12 +9896,14 @@ router.post('/backup/cleanup', requireAdminSession, express.urlencoded({ extende
   res.redirect('/admin/backup');
 });
 
-// â”€â”€â”€ INVENTORY / WAREHOUSE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── INVENTORY / WAREHOUSE ──────────────────────────────────────────────────
 router.get('/inventory', requireAdminSession, (req, res) => {
-  const items = inventorySvc.getAllItems(req.query.q);
+  const items = inventorySvc.getAllItems();
+  const summary = inventorySvc.getInventorySummary(items);
   const categories = inventorySvc.getAllCategories();
-  const logs = inventorySvc.getInventoryLogs(100);
+  const logs = inventorySvc.getInventoryLogs(100, res.locals.adminReportingPeriod);
   const purchaseEntries = inventorySvc.listPurchaseBookkeepingOptions(120);
+  const financialAccounts = financialAccountSvc.listAccounts();
 
   res.render('admin/inventory', {
     title: 'Manajemen Inventaris',
@@ -8098,10 +9911,28 @@ router.get('/inventory', requireAdminSession, (req, res) => {
     activePage: 'inventory',
     msg: flashMsg(req),
     items,
+    summary,
     categories,
     logs,
-    purchaseEntries
+    purchaseEntries,
+    financialAccounts
   });
+});
+
+router.get('/inventory/item/:id/stocks', requireAdminSession, (req, res) => {
+  const item = inventorySvc.getItemById(req.params.id);
+  if (!item) return res.status(404).json({ error: 'Barang tidak ditemukan.' });
+  return res.json({ item, stocks: inventorySvc.getStockByItem(item.id) });
+});
+
+router.post('/inventory/stock/:id/move', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    inventorySvc.moveStock(req.params.id, req.body, resolvePaidByName(req, req.session.adminUser || 'Admin'));
+    req.session._msg = { type: 'success', text: 'Pergerakan stok berhasil dicatat.' };
+  } catch (e) {
+    req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
+  }
+  res.redirect('/admin/inventory');
 });
 
 router.post('/inventory/category/add', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
@@ -8146,12 +9977,63 @@ router.post('/inventory/item/edit/:id', requireAdminSession, express.urlencoded(
 
 router.post('/inventory/stock/add', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
   try {
-    inventorySvc.addStock(req.body, resolvePaidByName(req, req.session.adminUser || 'Admin'));
-    req.session._msg = { type: 'success', text: 'Stok berhasil ditambahkan.' };
+    inventorySvc.receiveStock(req.body, resolveAccountingActor(req));
+    req.session._msg = {
+      type: 'success',
+      text: String(req.body.purchase_record_mode || '') === 'auto'
+        ? 'Stok dan pengeluaran pembelian berhasil dicatat bersamaan.'
+        : 'Stok berhasil ditambahkan.'
+    };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal: ' + e.message };
   }
   res.redirect('/admin/inventory');
+});
+
+router.get('/inventory/export', requireAdminSession, (req, res) => {
+  const now = new Date();
+  const month = Math.max(0, Math.min(12, parseInt(req.query.month || (now.getMonth() + 1), 10) || (now.getMonth() + 1)));
+  const year = parseInt(req.query.year || now.getFullYear(), 10) || now.getFullYear();
+  try {
+    const items = inventorySvc.getAllItems();
+    const journal = inventorySvc.listInventoryJournal({ month, year, limit: 5000 });
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(items.map((item) => ({
+      Barang: item.name,
+      Kategori: item.category_name || '',
+      Merek: item.brand || '',
+      Model: item.model || '',
+      Satuan: item.unit || '',
+      Tersedia: Number(item.stock_available || 0),
+      Terpakai: Number(item.stock_assigned || 0),
+      Rusak: Number(item.stock_broken || 0),
+      Hilang: Number(item.stock_lost || 0),
+      Total: Number(item.stock_total || 0)
+    }))), 'Posisi Stok');
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(journal.map((row) => ({
+      Waktu: row.created_at || '',
+      Barang: row.item_name || '',
+      NomorSeri: row.serial_number || '',
+      Pergerakan: row.type || '',
+      Jumlah: Number(row.quantity || 0),
+      Satuan: row.unit || '',
+      TujuanJenis: row.destination_type || '',
+      Tujuan: row.destination_label || row.location || '',
+      HargaSatuan: Number(row.unit_cost || 0),
+      Nilai: Number(row.amount || 0),
+      AkunPembayaran: row.financial_account_name || '',
+      PembukuanID: row.bookkeeping_entry_id || '',
+      DicatatOleh: row.actor || '',
+      Catatan: row.note || ''
+    }))), 'Jurnal Barang');
+    const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="inventaris-${year}-${String(month).padStart(2, '0')}.xlsx"`);
+    return res.send(buffer);
+  } catch (error) {
+    logger.error(`[Inventory] Export gagal: ${error.stack || error.message}`);
+    return res.status(500).send('Gagal export jurnal inventaris.');
+  }
 });
 
 router.get('/audit-logs', requireAdminSession, restrictToAdmin, (req, res) => {
@@ -8173,13 +10055,15 @@ router.get('/audit-logs', requireAdminSession, restrictToAdmin, (req, res) => {
   });
 });
 
-// â”€â”€â”€ MONITORING â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── MONITORING ──────────────────────────────────────────────────────────────
 router.get('/monitoring', requireAdminSession, restrictToAdmin, async (req, res) => {
   const healthStatus = monitoringSvc.getHealthStatus();
   const performanceSummary = monitoringSvc.getPerformanceSummary();
   const dependencies = await diagnosticsSvc.checkDependencies();
   const recentErrors = diagnosticsSvc.getRecentErrors(10);
   const nocSnapshot = nocMonitoringSvc.getSnapshot();
+  const ispMonitoring = ispMonitoringSvc.getDashboard(Number(req.query.ispDays || 30));
+  const routers = mikrotikService.getAllRouters();
 
   res.render('admin/monitoring', {
       title: 'Monitoring ONU',
@@ -8189,8 +10073,37 @@ router.get('/monitoring', requireAdminSession, restrictToAdmin, async (req, res)
       performanceSummary,
       dependencies,
       recentErrors,
-      nocSnapshot
+      nocSnapshot,
+      ispMonitoring,
+      routers,
+      msg: flashMsg(req)
     });
+});
+
+router.post('/monitoring/isp-uplinks', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), (req, res) => {
+  try {
+    ispMonitoringSvc.saveUplink({
+      ...req.body,
+      is_enabled: req.body.is_enabled === '1',
+      notify_admin: req.body.notify_admin === '1',
+      notify_customers: req.body.notify_customers === '1',
+      failover_enabled: req.body.failover_enabled === '1'
+    });
+    req.session._msg = { type: 'success', text: 'Jalur ISP tersimpan. Pemantauan memakai tiga pemeriksaan gagal sebelum membuka insiden.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Jalur ISP tidak dapat disimpan: ${error.message || error}` };
+  }
+  res.redirect('/admin/monitoring#isp-monitoring');
+});
+
+router.post('/monitoring/isp-check', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    await ispMonitoringSvc.runCycle();
+    req.session._msg = { type: 'success', text: 'Pemeriksaan jalur ISP selesai.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Pemeriksaan jalur gagal: ${error.message || error}` };
+  }
+  res.redirect('/admin/monitoring#isp-monitoring');
 });
 
 router.post('/noc/notification-jobs/:id/retry', requireAdminSession, restrictToAdmin, (req, res) => {
@@ -8201,6 +10114,22 @@ router.post('/noc/notification-jobs/:id/retry', requireAdminSession, restrictToA
       : { type: 'warning', text: 'Job tidak ditemukan atau bukan berstatus gagal.' };
   } catch (error) {
     req.session._msg = { type: 'error', text: `Gagal retry job: ${error.message}` };
+  }
+  res.redirect('/admin/monitoring#noc');
+});
+
+router.post('/noc/notification-jobs/failed/dismiss', requireAdminSession, restrictToAdmin, (req, res) => {
+  try {
+    const result = notificationQueueSvc.dismissFailedJobs();
+    const count = Number(result.changes || 0);
+    if (count > 0) {
+      logAccountingAudit(req, 'ARSIPKAN_NOTIFIKASI_GAGAL', 'notification_job', null, { count });
+    }
+    req.session._msg = count > 0
+      ? { type: 'success', text: `${count} riwayat pesan gagal dibersihkan dari panel NOC. Arsip akan dihapus otomatis setelah masa retensi.` }
+      : { type: 'warning', text: 'Tidak ada pesan gagal yang perlu dibersihkan.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Riwayat gagal tidak dapat dibersihkan: ${error.message}` };
   }
   res.redirect('/admin/monitoring#noc');
 });
@@ -8225,7 +10154,7 @@ router.get('/api/metrics/history', requireAdmin, (req, res) => {
   res.json(history);
 });
 
-// â”€â”€â”€ API ROUTES (existing) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── API ROUTES (existing) ──────────────────────────────────────────────────
 router.get('/api/stats', requireAdmin, async (req, res) => {
   try {
     const result = await customerDevice.listAllDevices(1000);
@@ -8249,6 +10178,7 @@ router.get('/api/devices', requireAdmin, async (req, res) => {
     const { search, status, limit = 100, offset = 0 } = req.query;
     const result = await customerDevice.listAllDevices(1000);
     if (!result.ok) return res.json({ error: result.message });
+    const matchCustomer = require('../services/onuCustomerLinkService').loadMatcher(db);
     let devices = result.devices.map(d => {
       const mapped = customerDevice.mapDeviceData(d, d._tags?.[0] || d._id);
       return {
@@ -8266,6 +10196,7 @@ router.get('/api/devices', requireAdmin, async (req, res) => {
         ssid: mapped.ssid
       };
     });
+    devices = devices.map(device => ({ ...device, ...matchCustomer(device) }));
     if (search) { 
       const s = search.toLowerCase();
       const billingCustomers = customerSvc.getAllCustomers(s);
@@ -8276,6 +10207,8 @@ router.get('/api/devices', requireAdmin, async (req, res) => {
         d.id.toLowerCase().includes(s) ||
         d.tags.some(t => t.toLowerCase().includes(s) || matchingTags.has(t.toLowerCase())) || 
         d.serialNumber.toLowerCase().includes(s) || 
+        String(d.ssid || '').toLowerCase().includes(s) ||
+        String(d.customerName || '').toLowerCase().includes(s) ||
         (d.pppoeIP && d.pppoeIP.toLowerCase().includes(s)) ||
         (d.pppoeUsername && d.pppoeUsername !== 'N/A' && d.pppoeUsername.toLowerCase().includes(s)) ||
         (d.pppoeUsername && matchingPppoes.has(d.pppoeUsername.toLowerCase()))
@@ -8290,8 +10223,41 @@ router.get('/api/devices', requireAdmin, async (req, res) => {
   }
 });
 
+router.get('/api/acs/reconciliation', requireAdmin, async (req, res) => {
+  try {
+    const result = await acsReconciliationSvc.reconcile({ apply: false, forceRefresh: true });
+    res.json(result);
+  } catch (error) {
+    logger.warn(`[ACSReconciliation] Pratinjau gagal: ${error.message || error}`);
+    res.status(502).json({ error: 'Rekonsiliasi ACS tidak dapat dijalankan.', detail: error.message });
+  }
+});
+
+router.post('/api/acs/reconciliation/apply', requireAdminSession, restrictToAdmin, express.json(), async (req, res) => {
+  try {
+    const result = await acsReconciliationSvc.reconcile({ apply: true, forceRefresh: true });
+    auditSvc.logAuditTrail({
+      action: 'RECONCILE_ACS_CUSTOMERS',
+      entity_type: 'customer',
+      entity_id: 'bulk',
+      actor_type: 'admin',
+      actor_name: networkActor(req),
+      details: { stats: result.stats, applied: result.applied },
+      ip_address: req.ip,
+      user_agent: req.headers['user-agent'] || ''
+    });
+    res.json(result);
+  } catch (error) {
+    logger.warn(`[ACSReconciliation] Penerapan gagal: ${error.message || error}`);
+    res.status(502).json({ error: 'Pasangan ACS aman gagal diterapkan.', detail: error.message });
+  }
+});
+
 router.get('/api/device/:tag', requireAdmin, async (req, res) => {
   try {
+    if (String(req.query.inform || '') === '1') {
+      await customerDevice.requestDeviceInform(req.params.tag, { timeoutMs: 10000 });
+    }
     const data = await customerDevice.getCustomerDeviceData(req.params.tag);
     if (!data || data.status === 'Tidak ditemukan') return res.status(404).json({ error: 'Device not found' });
     res.json(data);
@@ -8300,23 +10266,74 @@ router.get('/api/device/:tag', requireAdmin, async (req, res) => {
   }
 });
 
-router.post('/api/device/:tag/ssid', requireAdmin, express.json(), async (req, res) => {
-  const { ssid } = req.body;
-  if (!ssid) return res.status(400).json({ error: 'SSID required' });
-  const ok = await customerDevice.updateSSID(req.params.tag, ssid);
-  res.json({ success: ok });
+function resolveAdminDeviceActor(req) {
+  return {
+    type: req.session?.isCashier ? 'cashier' : 'admin',
+    id: req.session?.adminId || req.session?.cashierId || null,
+    name: req.session?.adminUsername || req.session?.username || req.session?.adminUser || (req.session?.isCashier ? 'Kasir' : 'Admin'),
+    ip: req.ip,
+    userAgent: req.headers['user-agent'] || ''
+  };
+}
+
+function requireAdminDeviceControl(req, res, next) {
+  if (req.session?.isAdmin) return next();
+  return res.status(403).json({
+    ok: false,
+    success: false,
+    message: 'Kasir hanya dapat melihat status ACS. Tindakan perangkat memerlukan akses Admin.',
+    state: null,
+    fieldErrors: {}
+  });
+}
+
+router.post('/api/device/:tag/ssid', requireAdminSession, requireAdminDeviceControl, express.json(), async (req, res) => {
+  const ssid = String(req.body?.ssid || '').trim();
+  const fieldErrors = {};
+  if (!ssid) fieldErrors.ssid = 'Nama WiFi wajib diisi.';
+  else if (Buffer.byteLength(ssid, 'utf8') > 32) fieldErrors.ssid = 'Nama WiFi maksimal 32 byte.';
+  else if (/[\u0000-\u001f\u007f]/.test(ssid)) fieldErrors.ssid = 'Nama WiFi tidak boleh mengandung karakter kontrol.';
+  if (Object.keys(fieldErrors).length) {
+    return res.status(422).json({ ok: false, success: false, message: 'Periksa kembali nama WiFi.', state: null, fieldErrors });
+  }
+  const ok = await customerDevice.updateSSID(req.params.tag, ssid, resolveAdminDeviceActor(req));
+  return res.status(ok ? 200 : 502).json({
+    ok,
+    success: ok,
+    message: ok ? 'Perintah perubahan nama WiFi berhasil dikirim.' : 'GenieACS gagal mengirim perubahan nama WiFi.',
+    state: { ssid },
+    fieldErrors: {}
+  });
 });
 
-router.post('/api/device/:tag/password', requireAdmin, express.json(), async (req, res) => {
-  const { password } = req.body;
-  if (!password || password.length < 8) return res.status(400).json({ error: 'Password minimal 8 karakter' });
-  const ok = await customerDevice.updatePassword(req.params.tag, password);
-  res.json({ success: ok });
+router.post('/api/device/:tag/password', requireAdminSession, requireAdminDeviceControl, express.json(), async (req, res) => {
+  const password = String(req.body?.password || '');
+  const passwordConfirm = String(req.body?.passwordConfirm || '');
+  const fieldErrors = {};
+  if (password.length < 8 || password.length > 63) fieldErrors.password = 'Password WiFi wajib terdiri dari 8-63 karakter.';
+  if (passwordConfirm && passwordConfirm !== password) fieldErrors.passwordConfirm = 'Konfirmasi password tidak sama.';
+  if (Object.keys(fieldErrors).length) {
+    return res.status(422).json({ ok: false, success: false, message: 'Periksa kembali password WiFi.', state: null, fieldErrors });
+  }
+  const ok = await customerDevice.updatePassword(req.params.tag, password, resolveAdminDeviceActor(req));
+  return res.status(ok ? 200 : 502).json({
+    ok,
+    success: ok,
+    message: ok ? 'Perintah perubahan password WiFi berhasil dikirim.' : 'GenieACS gagal mengirim perubahan password WiFi.',
+    state: { passwordUpdated: ok },
+    fieldErrors: {}
+  });
 });
 
-router.post('/api/device/:tag/reboot', requireAdmin, async (req, res) => {
-  const result = await customerDevice.requestReboot(req.params.tag);
-  res.json(result);
+router.post('/api/device/:tag/reboot', requireAdminSession, requireAdminDeviceControl, async (req, res) => {
+  const result = await customerDevice.requestReboot(req.params.tag, resolveAdminDeviceActor(req));
+  return res.status(result?.ok ? 200 : 502).json({
+    ok: Boolean(result?.ok),
+    success: Boolean(result?.ok),
+    message: result?.message || (result?.ok ? 'Perintah reboot berhasil dikirim.' : 'Gagal mengirim perintah reboot.'),
+    state: null,
+    fieldErrors: {}
+  });
 });
 
 router.post('/api/bulk/ssid', requireAdmin, express.json(), async (req, res) => {
@@ -8350,12 +10367,12 @@ router.get('/api/mikrotik/users', requireAdmin, async (req, res) => {
   }
 });
 
-// â”€â”€â”€ MIKROTIK MONITORING â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── MIKROTIK MONITORING ───────────────────────────────────────────────────
 router.get('/mikrotik', requireAdminSession, (req, res) => {
     const routers = mikrotikService.getAllRouters();
     const defaultRouter = routers.find((router) => Number(router.is_active || 0) === 1) || routers[0] || null;
     const autoRefreshRouterId = defaultRouter?.id || null;
-    monitoringCollectorSvc.refreshRouterSnapshot(autoRefreshRouterId, { mode: 'full' }).catch((error) => {
+    monitoringCollectorSvc.getRouterSnapshot(autoRefreshRouterId).catch((error) => {
         logger.warn(`[MikroTik] Auto refresh saat membuka menu gagal untuk router ${autoRefreshRouterId || 'default'}: ${error.message || error}`);
       });
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -8373,6 +10390,198 @@ router.get('/vouchers', requireAdminSession, (req, res) => {
     title: 'Manajemen Voucher', company: company(), activePage: 'mikrotik',
     routers, msg: flashMsg(req), settings: getSettings()
   });
+});
+
+router.get('/radius-vouchers', requireAdminSession, async (req, res) => {
+  const search = String(req.query.search || '').trim();
+  const status = String(req.query.status || 'all').trim();
+  const profile = String(req.query.profile || '').trim();
+  const allowedTabs = new Set(['overview', 'accounts', 'sessions', 'profiles', 'routers', 'operations']);
+  const requestedTab = String(req.query.tab || 'overview').trim().toLowerCase();
+  const tab = allowedTabs.has(requestedTab) ? requestedTab : 'overview';
+  const page = Math.max(1, Number(req.query.page || 1) || 1);
+  const pageSize = 200;
+  let radiusData = { items: [], summary: {}, total_filtered: 0 };
+  let radiusWorkspace = { summary: {}, accounts: [], sessions: [], profiles: [], nas: [], auth_logs: [], issues: [] };
+  let radiusError = '';
+  let workspaceError = '';
+  const routers = mikrotikService.getAllRouters();
+  const [voucherResult, workspaceResult, healthResult, wireguardResult, operationsResult] = await Promise.allSettled([
+    networkIntegrationSvc.listRadiusVouchers({ search, status, profile, limit: pageSize, offset: (page - 1) * pageSize }),
+    networkIntegrationSvc.getRadiusWorkspace(),
+    networkIntegrationSvc.checkRadiusHealth(),
+    wireguardRouterSvc.getOverview(routers),
+    networkIntegrationSvc.getRadiusOperations()
+  ]);
+  if (voucherResult.status === 'fulfilled') radiusData = voucherResult.value;
+  else radiusError = voucherResult.reason?.message || 'Daftar voucher RADIUS tidak dapat dibaca';
+  if (workspaceResult.status === 'fulfilled') radiusWorkspace = workspaceResult.value;
+  else workspaceError = workspaceResult.reason?.message || 'Ringkasan operasional RADIUS tidak dapat dibaca';
+  const radiusHealth = healthResult.status === 'fulfilled'
+    ? healthResult.value
+    : { status: 'offline', message: healthResult.reason?.message || 'Pemeriksaan RADIUS gagal' };
+  const wireguardOverview = wireguardResult.status === 'fulfilled'
+    ? wireguardResult.value
+    : { server: { available: false }, endpoint: {}, items: [] };
+  const radiusOperations = operationsResult.status === 'fulfilled'
+    ? operationsResult.value
+    : { writable: false, backups: [], audit: [], error: operationsResult.reason?.message || 'Status operasi tidak tersedia' };
+  const wgByRouter = new Map((wireguardOverview.items || []).map(item => [Number(item.routerId), item]));
+  const radiusRouters = routers.map(router => ({
+    id: Number(router.id),
+    name: String(router.name || `Router ${router.id}`),
+    host: String(router.host || ''),
+    port: Number(router.port || 8728),
+    is_active: Number(router.is_active || 0) === 1,
+    description: String(router.description || ''),
+    wireguard: wgByRouter.get(Number(router.id)) || null
+  }));
+  const recentRadiusEvents = (() => {
+    try {
+      return db.prepare(`
+        SELECT id, customer_id, action, status, external_key, message, created_at
+        FROM network_sync_events
+        WHERE provider='freeradius'
+        ORDER BY datetime(created_at) DESC, id DESC
+        LIMIT 30
+      `).all();
+    } catch (_) {
+      return [];
+    }
+  })();
+  const settings = getSettings();
+  const radiusImportReport = req.session.radiusImportReport || null;
+  delete req.session.radiusImportReport;
+  res.render('admin/radius_vouchers', {
+    title: 'RADIUS & Voucher', company: company(), activePage: 'radius_vouchers',
+    settings, msg: flashMsg(req), search, status, profile, tab, page, pageSize,
+    radiusData, radiusWorkspace, radiusHealth, radiusRouters, wireguardOverview, radiusOperations,
+    recentRadiusEvents, radiusError, workspaceError, radiusImportReport,
+    currentSource: `sickas-${String(process.env.PORT || settings.server_port || 'app')}`
+  });
+});
+
+router.post('/radius-vouchers/import-mikrotik/preview', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    const profileNames = String(req.body.profiles || '').split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
+    if (!profileNames.length) throw new Error('Pilih minimal satu profil MikroTik');
+    const result = await networkIntegrationSvc.previewMikrotikRadiusVouchers({ profileNames });
+    req.session.radiusImportReport = { ...result, mode: 'preview', voucherCount: result.vouchers.length, vouchers: undefined };
+    req.session._msg = {
+      type: result.routerResults.some((router) => router.error) || result.conflicts.length ? 'error' : 'success',
+      text: `Pratinjau selesai: ${result.vouchers.length} voucher siap, ${result.conflicts.length} bentrok, ${result.skipped.length} dilewati.`
+    };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Pratinjau MikroTik gagal: ${error.message}` };
+  }
+  res.redirect('/admin/radius-vouchers');
+});
+
+router.post('/radius-vouchers/import-mikrotik', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    const profileNames = String(req.body.profiles || '').split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
+    if (!profileNames.length) throw new Error('Pilih minimal satu profil MikroTik');
+    const result = await networkIntegrationSvc.syncMikrotikRadiusVouchers({ concurrency: 6, profileNames });
+    req.session.radiusImportReport = { ...result, mode: 'sync', voucherCount: result.vouchers.length, vouchers: undefined };
+    req.session._msg = {
+      type: result.failed || result.conflicts.length || result.routerResults.some((router) => router.error) ? 'error' : 'success',
+      text: `Impor selesai: ${result.synced}/${result.total} voucher masuk RADIUS${result.syncSkipped ? `, ${result.syncSkipped} dilewati` : ''}${result.failed ? `, ${result.failed} gagal` : ''}.`
+    };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Impor voucher MikroTik gagal: ${error.message}` };
+  }
+  res.redirect('/admin/radius-vouchers');
+});
+
+router.post('/radius-vouchers/sync-all', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    const result = await networkIntegrationSvc.syncLocalRadiusVouchers({ concurrency: 8 });
+    req.session._msg = {
+      type: result.failed ? 'error' : 'success',
+      text: `Sinkron selesai: ${result.synced}/${result.total} voucher berhasil${result.failed ? `, ${result.failed} gagal` : ''}.`
+    };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Sinkron voucher gagal: ${error.message}` };
+  }
+  res.redirect('/admin/radius-vouchers');
+});
+
+router.post('/radius-vouchers/reconcile', requireAdminSession, restrictToAdmin, async (req, res) => {
+  const actor = String(req.session.adminName || req.session.username || 'admin');
+  try {
+    const result = await networkIntegrationSvc.reconcileLocalRadiusVouchers({ concurrency: 6 });
+    auditSvc.logAuditTrail({ action: 'RADIUS_RECONCILE', entity_type: 'radius', actor_type: 'admin', actor_id: String(req.session.adminId || ''), actor_name: actor, details: result, ip_address: req.ip, user_agent: req.get('user-agent') });
+    req.session._msg = { type: result.failed ? 'error' : 'success', text: `Rekonsiliasi selesai: ${result.matched || 0} cocok, ${result.synced || 0} diperbaiki, ${result.failed || 0} gagal.` };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Rekonsiliasi gagal: ${error.message}` };
+  }
+  res.redirect('/admin/radius-vouchers?tab=operations');
+});
+
+router.post('/radius-vouchers/:code/state', requireAdminSession, restrictToAdmin, async (req, res) => {
+  const code = String(req.params.code || '').trim();
+  const enabled = String(req.body.enabled || '') === '1';
+  const actor = String(req.session.adminName || req.session.username || 'admin');
+  try {
+    await networkIntegrationSvc.setRadiusVoucherEnabled(code, enabled, actor);
+    auditSvc.logAuditTrail({ action: enabled ? 'RADIUS_VOUCHER_ENABLE' : 'RADIUS_VOUCHER_DISABLE', entity_type: 'radius_voucher', entity_id: code, actor_type: 'admin', actor_id: String(req.session.adminId || ''), actor_name: actor, details: { enabled }, ip_address: req.ip, user_agent: req.get('user-agent') });
+    req.session._msg = { type: 'success', text: `Voucher ${code} ${enabled ? 'diaktifkan' : 'dinonaktifkan'} di RADIUS.` };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Status voucher ${code} gagal diubah: ${error.message}` };
+  }
+  res.redirect(`/admin/radius-vouchers?tab=accounts&search=${encodeURIComponent(code)}`);
+});
+
+router.post('/radius-vouchers/backup', requireAdminSession, restrictToAdmin, async (req, res) => {
+  const actor = String(req.session.adminName || req.session.username || 'admin');
+  try {
+    const result = await networkIntegrationSvc.createRadiusBackup({ label: 'billing-admin', actor });
+    auditSvc.logAuditTrail({ action: 'RADIUS_BACKUP_CREATE', entity_type: 'radius_backup', entity_id: result.name, actor_type: 'admin', actor_id: String(req.session.adminId || ''), actor_name: actor, details: { size: result.size, sha256: result.sha256 }, ip_address: req.ip, user_agent: req.get('user-agent') });
+    req.session._msg = { type: 'success', text: `Backup RADIUS ${result.name} berhasil dibuat dan diperiksa.` };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Backup RADIUS gagal: ${error.message}` };
+  }
+  res.redirect('/admin/radius-vouchers?tab=operations');
+});
+
+router.post('/radius-vouchers/restore', requireAdminSession, restrictToAdmin, async (req, res) => {
+  const filename = String(req.body.filename || '').trim();
+  const confirmation = String(req.body.confirmation || '');
+  const actor = String(req.session.adminName || req.session.username || 'admin');
+  try {
+    const result = await networkIntegrationSvc.restoreRadiusBackup({ filename, confirmation, actor });
+    auditSvc.logAuditTrail({ action: 'RADIUS_BACKUP_RESTORE', entity_type: 'radius_backup', entity_id: filename, actor_type: 'admin', actor_id: String(req.session.adminId || ''), actor_name: actor, details: result, ip_address: req.ip, user_agent: req.get('user-agent') });
+    req.session._msg = { type: 'success', text: `Database RADIUS dipulihkan dari ${filename}. Backup pengaman: ${result.safety_backup}.` };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Pemulihan dibatalkan/gagal: ${error.message}` };
+  }
+  res.redirect('/admin/radius-vouchers?tab=operations');
+});
+
+router.post('/radius-vouchers/:code/sync', requireAdminSession, restrictToAdmin, async (req, res) => {
+  const code = String(req.params.code || '').trim();
+  try {
+    const result = await networkIntegrationSvc.syncLocalRadiusVouchers({ username: code, concurrency: 1 });
+    if (!result.total) throw new Error('Voucher tidak ditemukan di billing ini');
+    if (result.failed) throw new Error(result.failures[0]?.message || 'Sinkron gagal');
+    req.session._msg = { type: 'success', text: `Voucher ${code} berhasil disinkronkan ke RADIUS.` };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Voucher ${code} gagal disinkronkan: ${error.message}` };
+  }
+  res.redirect('/admin/radius-vouchers');
+});
+
+router.post('/radius-vouchers/cleanup', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    if (String(req.body.confirmation || '') !== 'BERSIHKAN') throw new Error('Ketik BERSIHKAN untuk mengonfirmasi');
+    const days = Math.max(1, Math.min(365, Number(req.body.days || 30) || 30));
+    const profile = String(req.body.profile || '').trim();
+    const result = await networkIntegrationSvc.getRadiusWorkspace({ cleanup: true, days, profile });
+    req.session._msg = { type: 'success', text: `${result.deleted || 0} akun voucher lawas tanpa riwayat telah dibersihkan dari database RADIUS.` };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Pembersihan gagal: ${error.message}` };
+  }
+  res.redirect('/admin/radius-vouchers?tab=accounts');
 });
 
 router.get('/api/vouchers/template', requireAdminSession, (req, res) => {
@@ -8568,7 +10777,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
       const html = rows.map(r => `<div class="vc">
   <div class="vh">${r.company}</div>
   <div class="vp">${r.currency} ${r.priceText}</div>
-  <div class="vm">${r.profile} â€¢ ${r.validityText}</div>
+  <div class="vm">${r.profile} • ${r.validityText}</div>
   <div class="vu">${r.credential}</div>
   <div class="vf">WA: ${r.phone}</div>
 </div>`).join('\n');
@@ -8589,7 +10798,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
 </style>`;
       const html = rows.map(r => `<div class="card">
   <div class="hd">${r.company}</div>
-  <div class="meta">${r.profile} â€¢ ${r.validityText} â€¢ ${r.currency} ${r.priceText}</div>
+  <div class="meta">${r.profile} • ${r.validityText} • ${r.currency} ${r.priceText}</div>
   <div class="code">${r.username}</div>
   <div class="meta">${r.password}</div>
   <div class="wa">WA: ${r.phone}</div>
@@ -8613,7 +10822,7 @@ body{margin:0;font-family:Arial,sans-serif;color:#0f172a}
   <div class="t">${r.company}</div>
   <div class="m">${r.profile}</div>
   <div class="k">${r.username}</div>
-  <div class="w">${r.validityText} â€¢ ${r.currency} ${r.priceText} â€¢ ${r.phone}</div>
+  <div class="w">${r.validityText} • ${r.currency} ${r.priceText} • ${r.phone}</div>
 </div>`).join('\n');
       return `${css}<div class="g">\n${html}\n</div>`;
     }
@@ -8775,6 +10984,15 @@ router.get('/api/vouchers/batches', requireAdmin, (req, res) => {
   res.json(rows);
 });
 
+router.get('/api/vouchers/monthly-report', requireAdmin, (req, res) => {
+  try {
+    const { routerId } = resolveRouterSelection(req.query.routerId);
+    res.json(voucherReportSvc.getMonthlyVoucherReport({ month: req.query.month, routerId }));
+  } catch (error) {
+    res.status(500).json({ error: error.message || 'Gagal memuat laporan voucher' });
+  }
+});
+
 router.get('/api/vouchers/batches/:id', requireAdmin, (req, res) => {
   const batchId = Number(req.params.id);
   const batch = db.prepare(`
@@ -8803,7 +11021,7 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
   try {
     const selection = resolveRouterSelection(req.query.routerId, { fallbackToNull: false });
     if (selection.missingRequestedRouter) return res.status(409).json(buildMissingRouterApiError(selection.requestedRouterId));
-    const { routerId } = selection;
+    const routerId = require('../services/nativeHotspotVoucherService').nativeRouterId() || selection.routerId;
     const profileName = String(req.body.profile || '').trim();
     const qty = Math.max(1, Math.min(5000, Number(req.body.qty) || 0));
     const prefix = String(req.body.prefix || '').trim();
@@ -8817,11 +11035,15 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
     if (prefix.length >= codeLength) return res.status(400).json({ error: 'Prefix terlalu panjang' });
 
     const profiles = await mikrotikService.getHotspotUserProfiles(routerId);
-    const profile = profiles.find(p => p.name === profileName);
-    if (!profile) return res.status(400).json({ error: 'Profile Hotspot tidak ditemukan di MikroTik' });
-
-    const meta = parseMikhmonOnLogin(profile.onLogin || profile['on-login']);
-    if (!meta || !meta.validity) return res.status(400).json({ error: 'Profile belum memiliki metadata harga/durasi (Format Mikhmon)' });
+    let resolvedProfile;
+    try {
+      resolvedProfile = resolveVoucherProfile(profiles, profileName);
+    } catch (profileError) {
+      return res.status(400).json({ error: profileError.message });
+    }
+    const profile = resolvedProfile.profile;
+    const canonicalProfileName = resolvedProfile.profileName;
+    const meta = resolvedProfile.metadata;
 
     const createdBy = req.session?.isAdmin ? (req.session.adminUser || 'admin') : (req.session.cashierName || 'staff');
     let price = Number(meta.price || 0);
@@ -8835,7 +11057,7 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
       INSERT INTO voucher_batches (router_id, profile_name, qty_total, qty_created, qty_failed, price, validity, prefix, code_length, status, created_by, mode, charset)
       VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?, 'creating', ?, ?, ?)
     `);
-    const batchRes = insertBatch.run(routerId, profileName, qty, price, meta.validity || '', prefix, codeLength, createdBy, mode, charset);
+    const batchRes = insertBatch.run(routerId, canonicalProfileName, qty, price, resolvedProfile.validity, prefix, codeLength, createdBy, mode, charset);
     const batchId = Number(batchRes.lastInsertRowid);
 
     const insertVoucher = db.prepare(`
@@ -8867,7 +11089,7 @@ router.post('/api/vouchers/batches', requireAdmin, express.json(), async (req, r
 
     const tx = db.transaction((items) => {
       for (const c of items) {
-        const inserted = insertVoucher.run(batchId, routerId, c.userCode, c.passCode, profileName, `vc-${c.userCode}-${profileName}`);
+        const inserted = insertVoucher.run(batchId, routerId, c.userCode, c.passCode, canonicalProfileName, `vc-${c.userCode}-${canonicalProfileName}`);
         voucherCodeSvc.finalizeReservation(c.reservation, {
           source: 'voucher',
           sourceId: Number(inserted.lastInsertRowid),
@@ -8918,7 +11140,7 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
         }
         const comment = String(u.comment || '');
         const uptime = String(u.uptime || '');
-        const isUsedByComment = comment && !comment.toLowerCase().startsWith('vc') && !comment.toLowerCase().startsWith('up');
+        const isUsedByComment = comment && !comment.startsWith('snv1:0|') && !comment.toLowerCase().startsWith('vc') && !comment.toLowerCase().startsWith('up');
         const isUsedByUptime = uptime && uptime !== '0s' && uptime !== '0' && uptime !== '00:00:00';
         const usedNow = isUsedByComment || isUsedByUptime;
         if (usedNow && !v.used_at) {
@@ -8934,6 +11156,38 @@ router.post('/api/vouchers/batches/:id/sync', requireAdmin, async (req, res) => 
     res.json({ success: true, usedNew, missing, total: list.length });
   } catch (e) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/api/vouchers/batches/:id/retry', requireAdmin, async (req, res) => {
+  try {
+    const batchId = Number(req.params.id);
+    if (!batchId) return res.status(400).json({ error: 'Batch ID tidak valid' });
+    const batch = db.prepare('SELECT id, status FROM voucher_batches WHERE id = ?').get(batchId);
+    if (!batch) return res.status(404).json({ error: 'Batch tidak ditemukan' });
+    if (String(batch.status) === 'creating') {
+      return res.status(409).json({ error: 'Batch masih diproses. Tunggu hingga selesai.' });
+    }
+
+    const failed = db.prepare("SELECT COUNT(1) AS total FROM vouchers WHERE batch_id = ? AND status = 'failed'").get(batchId);
+    const failedCount = Number(failed?.total || 0);
+    if (!failedCount) return res.status(400).json({ error: 'Tidak ada voucher gagal yang perlu dicoba ulang' });
+
+    const reset = db.transaction(() => {
+      db.prepare("UPDATE vouchers SET status = 'pending' WHERE batch_id = ? AND status = 'failed'").run(batchId);
+      db.prepare(`
+        UPDATE voucher_batches
+        SET qty_failed = 0, status = 'creating', updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(batchId);
+    });
+    reset();
+    setImmediate(() => {
+      createVoucherBatchAsync(batchId).catch((error) => logger.error(`[VoucherBatch] Retry #${batchId} gagal: ${error.message || error}`));
+    });
+    return res.json({ success: true, batchId, retrying: failedCount });
+  } catch (error) {
+    return res.status(500).json({ error: error.message || 'Gagal mencoba ulang batch voucher' });
   }
 });
 
@@ -9420,7 +11674,7 @@ router.get('/api/mikrotik/backup', requireAdmin, async (req, res) => {
   }
 });
 
-// â”€â”€â”€ WHATSAPP â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── WHATSAPP ──────────────────────────────────────────────────────────────
 // Global Broadcast Tracker
 global.broadcastStatus = {
   active: false,
@@ -9454,9 +11708,9 @@ function addMessageVariation(message, index) {
   const variations = [
     '',
     '\n\n_',
-    '\n\nâ€¢',
-    '\n\nâ–ª',
-    '\n\nâ–«'
+    '\n\n•',
+    '\n\n▪',
+    '\n\n▫'
   ];
   const suffix = variations[index % variations.length];
   return message + suffix;
@@ -9855,7 +12109,14 @@ router.post('/whatsapp/auto-billing', requireAdminSession, express.urlencoded({ 
   try {
     const enabled = req.body && req.body.enabled ? true : false;
     const delay = req.body && req.body.delay ? parseInt(req.body.delay) : null;
-    const next = { whatsapp_auto_billing_enabled: enabled };
+    const requestedDays = Array.isArray(req.body?.reminder_days)
+      ? req.body.reminder_days
+      : (req.body?.reminder_days ? [req.body.reminder_days] : []);
+    const reminderDays = [...new Set(requestedDays.map(Number).filter((day) => [7, 3, 2, 1].includes(day)))].sort((a, b) => b - a);
+    const next = {
+      whatsapp_auto_billing_enabled: enabled,
+      whatsapp_auto_billing_days: reminderDays.length ? reminderDays : [3]
+    };
     if (delay != null && Number.isFinite(delay) && delay >= 1 && delay <= 60) {
       next.whatsapp_broadcast_delay = delay;
     }
@@ -9864,7 +12125,7 @@ router.post('/whatsapp/auto-billing', requireAdminSession, express.urlencoded({ 
       next.whatsapp_auto_billing_message = msg;
     }
     saveSettings(next);
-    req.session._msg = { type: 'success', text: `Pengingat tagihan otomatis ${enabled ? 'diaktifkan' : 'dimatikan'}.` };
+    req.session._msg = { type: 'success', text: `Pengingat tagihan otomatis ${enabled ? `diaktifkan pada ${next.whatsapp_auto_billing_days.map((day) => `H-${day}`).join(', ')}` : 'dimatikan'}.` };
   } catch (e) {
     req.session._msg = { type: 'error', text: 'Gagal menyimpan pengaturan: ' + e.message };
   }
@@ -9909,12 +12170,12 @@ router.post('/whatsapp/test-notification', requireAdminSession, async (req, res)
     const adminPhone = resolveWhatsappTestRecipient(whatsappStatus, req.body?.test_phone);
     if (!adminPhone) throw new Error('Nomor tujuan test WhatsApp belum tersedia. Isi kolom Nomor Test WA atau nomor admin/telepon usaha yang berbeda dari nomor bot.');
     const msg =
-      `ðŸ§ª *TEST NOTIFIKASI WHATSAPP*\n\n` +
-      `âœ… Jika pesan ini masuk, berarti notifikasi WhatsApp portal billing sudah berfungsi.\n` +
-      `ðŸ“… Waktu: ${new Date().toLocaleString('id-ID')}`;
+      `🧪 *TEST NOTIFIKASI WHATSAPP*\n\n` +
+      `✅ Jika pesan ini masuk, berarti notifikasi WhatsApp portal billing sudah berfungsi.\n` +
+      `📅 Waktu: ${new Date().toLocaleString('id-ID')}`;
     const messageText =
       `TEST NOTIFIKASI WHATSAPP\n\n` +
-      `WhatsApp bot untuk ${getSetting('company_header', 'Portal PT Media Solusi Sukses')} sudah berfungsi.\n` +
+      `WhatsApp bot untuk ${getSetting('company_header', 'Portal SICKAS')} sudah berfungsi.\n` +
       `Waktu: ${new Date().toLocaleString('id-ID')}`;
     const ok = await whatsappGateway.sendText(adminPhone, messageText);
     if (!ok) throw new Error('Gagal mengirim pesan test.');
@@ -9977,7 +12238,7 @@ router.post('/whatsapp/reset', requireAdminSession, (req, res) => {
   }
 });
 
-// â”€â”€â”€ ROUTERS (MULTI-ROUTER) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── ROUTERS (MULTI-ROUTER) ──────────────────────────────────────────────────
 */
 registerWhatsappRoutes(router, {
   express,
@@ -10012,11 +12273,48 @@ registerWhatsappRoutes(router, {
   isPushConfigured,
   sendPushToCustomer
 });
-router.get('/routers', requireAdminSession, (req, res) => {
+router.get('/routers', requireAdminSession, async (req, res) => {
+  const routers = mikrotikService.getAllRouters();
+  const section = String(req.query.section || 'routers').toLowerCase() === 'wireguard' ? 'wireguard' : 'routers';
+  const wireguard = await wireguardRouterSvc.getOverview(routers);
+  const safeRouters = routers.map(({ password, ...routerRow }) => routerRow);
   res.render('admin/routers', {
     title: 'Manajemen Router', company: company(), activePage: 'mikrotik',
-    routers: mikrotikService.getAllRouters(), msg: flashMsg(req)
+    routers: safeRouters, section, wireguard, msg: flashMsg(req)
   });
+});
+
+router.get('/api/routers/:id/wireguard/script', requireAdmin, async (req, res) => {
+  try {
+    const routerRow = mikrotikService.getRouterById(req.params.id);
+    if (!routerRow) return res.status(404).json({ success: false, error: 'Router tidak ditemukan.' });
+    const serverStatus = await wireguardRouterSvc.getServerStatus();
+    const script = wireguardRouterSvc.buildRouterOsScript(routerRow, req.query, serverStatus);
+    return res.json({ success: true, script });
+  } catch (error) {
+    return res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+router.post('/routers/:id/wireguard', requireAdminSession, restrictToAdmin, express.urlencoded({ extended: true }), async (req, res) => {
+  try {
+    await wireguardRouterSvc.applyRouterPeer(req.params.id, req.body);
+    monitoringCollectorSvc.syncConfiguredRouters();
+    req.session._msg = { type: 'success', text: 'Peer WireGuard berhasil diterapkan ke VPS. Silakan jalankan Test Koneksi.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `WireGuard gagal diterapkan: ${error.message}` };
+  }
+  return res.redirect('/admin/routers?section=wireguard');
+});
+
+router.post('/routers/:id/wireguard/disable', requireAdminSession, restrictToAdmin, async (req, res) => {
+  try {
+    await wireguardRouterSvc.disableRouterPeer(req.params.id);
+    req.session._msg = { type: 'success', text: 'Peer WireGuard router dinonaktifkan dari VPS.' };
+  } catch (error) {
+    req.session._msg = { type: 'error', text: `Gagal menonaktifkan WireGuard: ${error.message}` };
+  }
+  return res.redirect('/admin/routers?section=wireguard');
 });
 
 router.post('/routers', requireAdminSession, express.urlencoded({ extended: true }), (req, res) => {
@@ -10043,6 +12341,10 @@ router.post('/routers/:id/update', requireAdminSession, express.urlencoded({ ext
 
 router.post('/routers/:id/delete', requireAdminSession, (req, res) => {
   try {
+    const existingRouter = mikrotikService.getRouterById(req.params.id);
+    if (Number(existingRouter?.wg_enabled || 0) === 1) {
+      throw new Error('Nonaktifkan peer WireGuard router ini terlebih dahulu.');
+    }
     mikrotikService.deleteRouter(req.params.id);
     monitoringCollectorSvc.syncConfiguredRouters();
     req.session._msg = { type: 'success', text: 'Router berhasil dihapus.' };
@@ -10056,7 +12358,7 @@ router.get('/api/routers/:id/test', requireAdmin, async (req, res) => {
   try {
     const conn = await mikrotikService.getConnection(req.params.id);
     if (conn && conn.api) {
-      conn.api.close();
+      await conn.api.close();
       return res.json({ success: true, message: 'Koneksi ke Router Berhasil!' });
     }
     throw new Error('Gagal terhubung ke router');

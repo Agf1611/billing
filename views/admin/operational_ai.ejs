@@ -1,0 +1,4 @@
+<!doctype html>
+<html lang="id" data-ai-embedded="<%= typeof chatEmbedded!=='undefined'&&chatEmbedded?'1':'0' %>">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><%- include('partials/theme_init') %><title><%= title %> | <%= company %></title><meta name="csrf-token" content="<%= typeof csrfToken!=='undefined'?csrfToken:'' %>"><link rel="stylesheet" href="/css/admin.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"></head>
+<body class="operational-chat-page"><%- include('partials/sidebar',{activePage:'operational_ai',company}) %><main class="mw oc-workspace"><%- include('../partials/operational_ai_chat',{chatRole:typeof pageChatRole!=='undefined'?pageChatRole:'admin'}) %></main></body></html>

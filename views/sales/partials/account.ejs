@@ -1,0 +1,18 @@
+<%- include('../components/page_header',{backHref:'/sales',eyebrow:'Pengaturan',heading:'Akun Saya'}) %>
+<section class="account-profile">
+  <span class="sales-avatar is-large"><%= String(account.name||'S').trim().slice(0,1).toUpperCase() %></span>
+  <div><h1><%= account.name %></h1><span class="account-online"><i></i><%= account.is_active?'Online · Akun aktif':'Akun nonaktif' %></span></div>
+</section>
+<section class="sales-card account-data">
+  <div class="sales-section-head"><div><span>Profil Sales</span><h2>Informasi akun</h2></div></div>
+  <dl><div><dt>Nama</dt><dd><%= account.name %></dd></div><div><dt>Nomor HP</dt><dd><%= account.phone %></dd></div><div><dt>Peran</dt><dd><%= Number(account.can_collect||0)===1?'Sales + Kang Tagih':'Sales' %></dd></div><div><dt>Wilayah Sales</dt><dd><%= areas.map(area=>area.name).join(', ')||'Belum ditugaskan' %></dd></div></dl>
+</section>
+<section class="account-menu sales-card">
+  <a href="/sales/prospects"><span class="menu-icon"><i class="bi bi-clock-history"></i></span><span><strong>Riwayat aktivitas</strong><small>Lihat semua prospek Anda</small></span><i class="bi bi-chevron-right"></i></a>
+  <a href="/sales/notifications"><span class="menu-icon"><i class="bi bi-bell"></i></span><span><strong>Notifikasi</strong><small>Informasi terbaru dari admin</small></span><i class="bi bi-chevron-right"></i></a>
+  <% if(Number(account.can_collect||0)===1){ %><a href="/sales/collections"><span class="menu-icon"><i class="bi bi-receipt-cutoff"></i></span><span><strong>Penagihan pelanggan</strong><small>Daftar tugas, pembayaran, dan setoran</small></span><i class="bi bi-chevron-right"></i></a><% } %>
+  <button type="button" data-enable-push><span class="menu-icon"><i class="bi bi-phone-vibrate"></i></span><span><strong>Aktifkan notifikasi</strong><small>Terima pemberitahuan di perangkat</small></span><i class="bi bi-chevron-right"></i></button>
+  <button type="button" data-theme-toggle><span class="menu-icon"><i class="bi bi-moon-stars"></i></span><span><strong>Tema tampilan</strong><small>Ganti mode terang atau gelap</small></span><i class="bi bi-chevron-right"></i></button>
+  <button type="button" data-install hidden><span class="menu-icon"><i class="bi bi-download"></i></span><span><strong>Pasang aplikasi</strong><small>Tambahkan SICKAS ke layar utama</small></span><i class="bi bi-chevron-right"></i></button>
+</section>
+<form class="account-logout" method="post" action="/sales/logout"><button type="submit"><i class="bi bi-box-arrow-right"></i>Keluar dari akun</button></form>

@@ -1,7 +1,13 @@
 <!DOCTYPE html>
 <html lang="<%= lang || 'id' %>">
 <%
-  const publicBillingLogo = (settings && settings.company_logo_url) ? settings.company_logo_url : '/img/mss-logo.png';
+  const publicBillingLogo = (settings && settings.company_logo_url) ? settings.company_logo_url : '/img/sickas-logo.png';
+  const publicLatestAttempt = (typeof latestAttempt !== 'undefined' && latestAttempt) ? latestAttempt : null;
+  const safePublicCustomer = (typeof publicCustomer !== 'undefined' && publicCustomer) ? publicCustomer : null;
+  const safePaidReceiptTokens = (typeof paidReceiptTokens !== 'undefined' && paidReceiptTokens) ? paidReceiptTokens : {};
+  const safePublicPaidInvoices = Array.isArray(typeof paidInvoices !== 'undefined' ? paidInvoices : null)
+    ? paidInvoices
+    : (Array.isArray(typeof invoices !== 'undefined' ? invoices : null) ? invoices.filter((item) => String(item.status || '').toLowerCase() === 'paid') : []);
 %>
 <head>
   <meta charset="UTF-8">
@@ -25,7 +31,7 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/style.css">
-  <link rel="icon" href="/img/mss-logo.png">
+  <link rel="icon" href="/img/sickas-pwa-192.png">
   <style>
     :root{
       --page-bg: linear-gradient(180deg, #ffffff 0%, #f5f8ff 100%);
@@ -277,7 +283,8 @@
       cursor:pointer;
       transition:all .18s ease;
     }
-    .pay-mode-card i{font-size:20px;color:var(--brand)}
+    .pay-mode-card>i{display:inline-flex;align-items:center;justify-content:center;flex:0 0 40px;width:40px;height:40px;border-radius:12px;background:rgba(7,61,204,.10);font-size:19px;line-height:1;color:var(--brand)}
+    html[data-theme="dark"] .pay-mode-card>i{background:rgba(111,141,255,.18);color:#b9ccff}
     .pay-mode-card strong{display:block;font-size:13px;line-height:1.25;color:var(--text-main)}
     .pay-mode-card span{display:block;font-size:11px;line-height:1.35;color:var(--text-soft)}
     .pay-mode-radio:checked + .pay-mode-card{
@@ -303,9 +310,18 @@
     .invoice-flag.isolated{background:rgba(239,68,68,.12);color:#be123c;border-color:rgba(239,68,68,.22)}
     html[data-theme="dark"] .invoice-flag.late{background:rgba(245,158,11,.18);color:#fde68a;border-color:rgba(245,158,11,.30)}
     html[data-theme="dark"] .invoice-flag.isolated{background:rgba(244,63,94,.18);color:#fecdd3;border-color:rgba(244,63,94,.34)}
-    .payment-methods-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-    @media (min-width: 768px){.payment-methods-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-    .pay-scroll{max-height:320px;overflow:auto;padding-right:4px}
+    .payment-method-list{display:grid;gap:16px}
+    .payment-method-group{display:grid;gap:8px}
+    .payment-method-group-title{margin:0;color:var(--text-soft);font-size:10px;font-weight:900;text-transform:uppercase}
+    .payment-methods-grid{display:grid;grid-template-columns:1fr;gap:10px}
+    @media (min-width: 600px){.payment-methods-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media (min-width: 960px){.payment-methods-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    .doku-direct-payment{display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:center;padding:14px;border:1px solid rgba(7,61,204,.24);border-radius:14px;background:rgba(7,61,204,.06)}
+    .doku-direct-payment__icon{display:grid;width:48px;height:48px;place-items:center;border-radius:12px;background:var(--brand);color:#fff;font-size:22px}
+    .doku-direct-payment>div>strong,.doku-direct-payment>div>span{display:block}.doku-direct-payment>div>strong{color:var(--text-main);font-size:14px}.doku-direct-payment>div>span{margin-top:3px;color:var(--text-soft);font-size:12px;line-height:1.45}
+    .doku-direct-payment__icon i,.payment-state-icon i,.p-icon>i{display:block;line-height:1}
+    html[data-theme="dark"] .doku-direct-payment{border-color:rgba(96,165,250,.34);background:rgba(37,99,235,.14)}
+    .pay-scroll{max-height:430px;overflow:auto;padding-right:4px}
     .pm-radio{position:absolute;opacity:0;pointer-events:none}
     .pay-method-item{
       position:relative;
@@ -350,6 +366,8 @@
       border-color:rgba(79,110,247,.28);
       color:var(--brand);
     }
+    html[data-theme="dark"] .pm-radio:checked + .pay-method-item .p-chip,
+    html[data-theme="dark"] .pay-method-item.is-selected .p-chip{background:rgba(111,141,255,.24);border-color:rgba(111,141,255,.42);color:#dbe6ff}
     .p-icon{
       width:48px;height:48px;
       background: rgba(255,255,255,.8);
@@ -359,7 +377,7 @@
       overflow:hidden;flex:0 0 auto;
       border:1px solid rgba(148,163,184,.12);
     }
-    html[data-theme="dark"] .p-icon{background: rgba(30,41,59,.92)}
+    html[data-theme="dark"] .p-icon{background: rgba(30,41,59,.92);color:#b9ccff}
     .p-logo{width:100%;height:100%;object-fit:contain;padding:7px;background: rgba(255, 255, 255, 0.96)}
     html[data-theme="dark"] .p-logo{background:rgba(226,232,240,.92)}
     .p-badge{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;letter-spacing:.2px;text-transform:uppercase}
@@ -410,6 +428,10 @@
       overflow:hidden;
       text-overflow:ellipsis;
     }
+    @media (max-width:599px){
+      .pay-method-item{display:grid;grid-template-columns:48px minmax(0,1fr) auto;min-height:82px;align-items:center;gap:10px}
+      .p-chip{position:static;align-self:center}
+    }
     .manual-grid{
       display:grid;
       grid-template-columns:repeat(2,minmax(0,1fr));
@@ -453,15 +475,36 @@
       }
       .brand-hero-copy .mss-partner-copy strong{max-width:132px!important;font-size:9.5px!important}
       .head,.body{padding:16px 14px}
+      .tbl th,.tbl td{padding:10px 6px}
+      .tbl td.text-end{white-space:nowrap}
       .manual-grid{grid-template-columns:1fr}
       .pay-mode-grid{grid-template-columns:1fr}
       .p-name{font-size:13px}
       .p-icon{width:44px;height:44px;font-size:20px}
       .btnx{border-radius:12px}
     }
+    .customer-summary{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(110px,.45fr));gap:10px;padding:16px;margin-bottom:16px;border:1px solid var(--table-border);border-radius:16px;background:var(--panel-soft)}
+    .customer-summary-main{min-width:0}.customer-summary-main small,.customer-summary-stat small{display:block;color:var(--text-soft);font-size:11px;font-weight:700;margin-bottom:5px}
+    .customer-summary-main strong{display:block;font-size:17px;overflow-wrap:anywhere}.customer-summary-main span{display:block;color:var(--text-soft);font-size:12px;margin-top:4px}
+    .customer-summary-stat{padding-left:12px;border-left:1px solid var(--table-border)}.customer-summary-stat strong{display:block;font-size:14px;overflow-wrap:anywhere}
+    .payment-state-card{margin:0 0 16px;padding:16px;border:1px solid rgba(7,61,204,.22);border-left:4px solid var(--brand);border-radius:16px;background:var(--panel-soft)}
+    .payment-state-card[data-state="paid"]{border-left-color:#16a36f}.payment-state-card[data-state="failed"],.payment-state-card[data-state="expired"]{border-left-color:#e25363}.payment-state-card[data-state="unknown"]{border-left-color:#f0a000}
+    .payment-state-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.payment-state-title{display:flex;align-items:flex-start;gap:10px;min-width:0}.payment-state-icon{width:36px;height:36px;display:grid;place-items:center;flex:0 0 36px;border-radius:10px;background:rgba(7,61,204,.1);color:var(--brand)}
+    html[data-theme="dark"] .payment-state-icon{background:rgba(111,141,255,.18);color:#b9ccff}
+    .payment-state-title strong{display:block;font-size:14px}.payment-state-title small{display:block;color:var(--text-soft);font-size:11px;margin-top:3px}.payment-state-amount{text-align:right}.payment-state-amount small{display:block;color:var(--text-soft);font-size:10px}.payment-state-amount strong{font-size:16px;white-space:nowrap}
+    .payment-state-message{margin:12px 0 0;color:var(--text-soft);font-size:12px;line-height:1.55}.payment-state-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.payment-state-actions .btn{min-height:40px}
+    .manual-account{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;padding:12px;margin-top:12px;border:1px dashed rgba(7,61,204,.32);border-radius:12px}.manual-account small,.manual-account span{display:block;color:var(--text-soft);font-size:11px}.manual-account strong{display:block;margin:2px 0;font-size:15px;overflow-wrap:anywhere}
+    .receipt-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 10px;border:1px solid var(--field-border);border-radius:10px;text-decoration:none;font-size:11px;font-weight:800;background:var(--field-bg)}
+    .sticky-payment{display:none}
+    @media (max-width:700px){
+      .customer-summary{grid-template-columns:1fr 1fr}.customer-summary-main{grid-column:1/-1}.customer-summary-stat{padding-left:0;border-left:0;border-top:1px solid var(--table-border);padding-top:9px}.customer-summary-stat:last-child{grid-column:1/-1}
+      .payment-state-head{display:block}.payment-state-amount{text-align:left;margin:10px 0 0 46px}.sticky-payment{display:flex;position:sticky;bottom:8px;z-index:20;margin:12px -4px 0;padding:8px;border:1px solid var(--panel-border);border-radius:14px;background:var(--panel-bg);box-shadow:0 14px 34px rgba(15,23,42,.18)}.sticky-payment button{width:100%;min-height:46px}#payForm>.btn-primary{display:none}
+    }
   </style>
+  <%- include('partials/customer_checkout_design') %>
+  <link rel="icon" href="<%= (typeof settings !== 'undefined' && settings && settings.company_logo_url) || '/img/sickas-logo.png' %>">
 </head>
-<body>
+<body data-checkout="check">
   <div class="wrap">
     <div style="width:100%;max-width:760px">
       <div class="brand-hero">
@@ -471,7 +514,7 @@
         <div class="brand-hero-copy">
           <strong><i class="bi bi-credit-card-2-front-fill"></i> Cek Pembayaran</strong>
           <h1><%= settings.company_header || 'Portal ISP' %></h1>
-          <%- include('partials/partner_brand_badge', { settings: (typeof settings !== 'undefined' ? settings : {}), variant: 'hero' }) %>
+          <%- include('partials/isp_brand_lockup', { branding: (typeof branding !== 'undefined' ? branding : null), variant: 'payment' }) %>
         </div>
       </div>
 
@@ -479,7 +522,7 @@
       <div class="head">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
           <div>
-            <div class="fw-bold" style="font-size:18px">Cek Pembayaran</div>
+            <div class="fw-bold" style="font-size:18px">Pembayaran</div>
           </div>
           <div class="d-flex align-items-center gap-2">
             <button class="btn btn-outline-light btn-sm btnx" type="button" id="themeToggleBtn" aria-label="Ubah tema" title="Ubah tema">
@@ -492,10 +535,11 @@
         </div>
       </div>
       <div class="body">
-        <form method="GET" action="/customer/check-billing" class="mb-3">
+        <details class="checkout-lookup" <%= customer ? '' : 'open' %>><summary><%= customer ? 'Cek tagihan pelanggan lain' : 'Cari tagihan Anda' %></summary>
+        <form method="POST" action="/customer/check-billing" class="mb-3" autocomplete="off">
           <div class="row g-2 align-items-center">
             <div class="col-12 col-md-8">
-              <input class="form-control" name="q" value="<%= query || '' %>" placeholder="Masukkan nama, nomor HP, atau ID pelanggan" required>
+              <input class="form-control" name="lookup" value="" placeholder="ID pelanggan atau nomor HP" aria-label="ID pelanggan atau nomor HP" required>
             </div>
             <div class="col-12 col-md-4 d-grid">
               <button class="btn btn-primary btnx" type="submit">
@@ -503,81 +547,53 @@
               </button>
             </div>
           </div>
-        </form>
+        </form></details>
 
         <% if (error) { %>
           <div class="alert alert-danger">
             <i class="bi bi-exclamation-triangle me-2"></i><%= error %>
           </div>
         <% } %>
-        <% if (info) { %>
+        <% if (info && info !== 'Nominal transfer unik sudah disiapkan. Silakan bayar sesuai nominal tepat.') { %>
           <div class="alert alert-success">
-            <i class="bi bi-check-circle me-2"></i><%= info %>
-          </div>
-        <% } %>
-
-        <% if (query && !customer && (!matches || matches.length === 0)) { %>
-          <div class="alert alert-warning">
-            <i class="bi bi-info-circle me-2"></i>Pelanggan tidak ditemukan. Pastikan data yang dimasukkan sudah benar.
-          </div>
-        <% } %>
-
-        <% if (!customer && matches && matches.length > 0) { %>
-          <div class="mb-2 fw-bold">Hasil Pencarian</div>
-          <div class="table-responsive">
-            <table class="tbl">
-              <thead>
-                <tr>
-                  <th>Pelanggan</th>
-                  <th class="text-end">Belum Bayar</th>
-                  <th class="text-end">Total</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                <% matches.forEach(m => { %>
-                  <tr>
-                    <td>
-                      <div class="fw-semibold"><%= m.customer_name %></div>
-                      <div class="muted small">
-                        ID: <%= m.customer_code || m.customer_id %><% if (m.customer_phone) { %> - WA: <%= m.customer_phone %><% } %>
-                      </div>
-                    </td>
-                    <td class="text-end fw-semibold"><%= Number(m.unpaid_count || 0) %></td>
-                    <td class="text-end fw-semibold">Rp <%= Number(m.total_amount || 0).toLocaleString('id-ID') %></td>
-                    <td class="text-end">
-                      <a class="btn btn-outline-light btn-sm btnx" href="/customer/check-billing?q=<%= encodeURIComponent(String(m.customer_code || m.customer_id)) %>">
-                        Lihat
-                      </a>
-                    </td>
-                  </tr>
-                <% }) %>
-              </tbody>
-            </table>
+            <i class="bi bi-check-circle me-2"></i><%= info === 'Nominal transfer unik sudah disiapkan. Silakan bayar sesuai nominal tepat.' ? 'Transfer sesuai total bayar.' : info %>
           </div>
         <% } %>
 
         <% if (customer) { %>
-          <div class="mb-3">
-            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-              <div>
-                <div class="fw-bold"><%= customer.name %></div>
-                <div class="muted small">
-                  ID: <%= customer.id %>
-                  <% if (customer.phone) { %> - WA: <%= customer.phone %><% } %>
-                  <% if (customer.package_name) { %> - Paket: <%= customer.package_name %><% } %>
-                </div>
-              </div>
-              <div>
-                <% const unpaidCount = unpaidInvoices ? unpaidInvoices.length : 0; %>
-                <% if (unpaidCount > 0) { %>
-                  <span class="pill pill-u"><i class="bi bi-exclamation-circle"></i> <%= unpaidCount %> Belum Bayar</span>
-                <% } else { %>
-                  <span class="pill pill-p"><i class="bi bi-check-circle"></i> Lunas</span>
-                <% } %>
-              </div>
-            </div>
+          <% const unpaidCount = unpaidInvoices ? unpaidInvoices.length : 0; %>
+          <% const unpaidGrandTotal = (unpaidInvoices || []).reduce((sum, inv) => sum + (Number(inv.amount || 0) || 0), 0); %>
+          <div class="customer-summary <%= publicLatestAttempt ? 'customer-summary--attempt' : '' %>">
+            <div class="customer-summary-main"><small>Pelanggan</small><strong><%= safePublicCustomer?.name || 'Pelanggan' %></strong><span><%= safePublicCustomer?.code || '' %></span></div>
+            <div class="customer-summary-stat"><small>Tagihan</small><strong>Rp <%= Number(unpaidGrandTotal).toLocaleString('id-ID') %></strong></div>
           </div>
+
+          <% if (!publicLatestAttempt && typeof accessToken !== 'undefined' && accessToken) { %>
+            <%- include('partials/customer_payment_progress', { progressEndpoint: '/customer/public/payments/progress?t=' + encodeURIComponent(accessToken), progressCompact: true }) %>
+          <% } %>
+          <% if (publicLatestAttempt) { %>
+            <section class="payment-state-card" id="paymentStateCard" data-attempt-id="<%= publicLatestAttempt.id %>" data-state="<%= publicLatestAttempt.state %>">
+              <div class="payment-state-head">
+                <div class="payment-state-title"><span class="payment-state-icon"><i class="bi <%= ({paid:'bi-check-circle',failed:'bi-x-circle',expired:'bi-clock-history',verifying:'bi-shield-check'}[publicLatestAttempt.state] || 'bi-hourglass-split') %>" id="paymentStateIcon"></i></span><div><strong id="paymentStateLabel"><%= publicLatestAttempt.label %></strong><small id="paymentStateMeta"><%= String(publicLatestAttempt.method || '').toUpperCase() === 'MANUAL_TRANSFER' ? 'Transfer bank' : String(publicLatestAttempt.method || '').toUpperCase() === 'STATICQRIS' ? 'QRIS SICKAS' : /QRIS/i.test(publicLatestAttempt.method || '') ? 'QRIS Tripay' : publicLatestAttempt.method || 'Pembayaran online' %></small></div></div>
+                <div class="payment-state-amount"><small>Total bayar</small><strong id="paymentStateAmount">Rp <%= Number(publicLatestAttempt.exactAmount || publicLatestAttempt.amount || 0).toLocaleString('id-ID') %></strong><% if (String(publicLatestAttempt.method || '').toUpperCase() === 'MANUAL_TRANSFER' && ['pending','unknown'].includes(publicLatestAttempt.state)) { %><small>Transfer tepat, termasuk kode unik.</small><% } %></div>
+              </div>
+              
+              <% if (typeof accessToken === 'undefined' || !accessToken) { %><details class="checkout-status-details"><summary>Info pembayaran</summary><p class="payment-state-message" id="paymentStateMessage"><%= publicLatestAttempt.message || 'Status pembayaran sedang dipantau.' %></p></details><% } %>
+              <% if (String(publicLatestAttempt.method || '').toUpperCase() === 'MANUAL_TRANSFER') { %>
+                <div class="manual-account"><div><small>Transfer tepat ke <%= settings.manual_payment_bank || 'rekening tujuan' %></small><strong><%= settings.manual_payment_account_number || '-' %></strong><span><%= settings.manual_payment_account_name ? `a.n. ${settings.manual_payment_account_name}` : '' %></span></div><button class="btn btn-outline-light btn-sm btnx" type="button" data-copy-account="<%= settings.manual_payment_account_number || '' %>"><i class="bi bi-copy"></i> Salin</button></div>
+              <% } %>
+              <% if (typeof accessToken !== 'undefined' && accessToken) { %><%- include('partials/customer_payment_progress', { progressEndpoint: '/customer/public/payments/progress?t=' + encodeURIComponent(accessToken), progressCompact: true, progressPaymentMessage: publicLatestAttempt.message || '' }) %><% } %>
+              <% if (String(publicLatestAttempt.method || '').toUpperCase() === 'MANUAL_TRANSFER' && ['pending', 'unknown'].includes(publicLatestAttempt.state)) { %>
+              <%- include('partials/customer_checkout_help', { guideMethod: 'MANUAL_TRANSFER', guideReady: true }) %>
+              <% } %>
+              <div class="payment-state-actions">
+                <% if (publicLatestAttempt.statusUrl) { %><a class="btn btn-primary btn-sm btnx" href="<%= publicLatestAttempt.statusUrl %>">Lihat pembayaran</a><% } else if (publicLatestAttempt.paymentUrl && publicLatestAttempt.state === 'pending') { %><a class="btn btn-primary btn-sm btnx" href="<%= publicLatestAttempt.paymentUrl %>"><i class="bi bi-box-arrow-up-right"></i> Lanjutkan</a><% } %>
+                <button class="btn btn-outline-light btn-sm btnx" type="button" id="refreshPaymentState" aria-label="Perbarui pembayaran" title="Perbarui pembayaran"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
+                <% if (String(publicLatestAttempt.method || '').toUpperCase() === 'MANUAL_TRANSFER' && ['pending','unknown'].includes(publicLatestAttempt.state)) { %><button class="btn btn-outline-light btn-sm btnx" type="button" id="requestPaymentCheck"><i class="bi bi-person-check"></i> Sudah bayar?</button><% } %>
+                <a class="btn btn-outline-light btn-sm btnx" id="paymentReceiptLink" href="#" target="_blank" hidden><i class="bi bi-receipt"></i> Buka Struk</a>
+              </div>
+            </section>
+          <% } %>
 
           <% const monthNames = ['','Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des']; %>
 
@@ -640,7 +656,7 @@
                           </div>
                         <% } %>
                       </td>
-                      <td class="text-end fw-semibold">Rp <%= Number(inv.amount || 0).toLocaleString('id-ID') %></td>
+                      <td class="text-end fw-semibold">Rp <%= Number(inv.amount || 0).toLocaleString('id-ID') %><div style="text-align:left;font-weight:400;min-width:190px"><%- include('partials/invoice_amount_detail', {breakdownInvoice:inv,breakdownCustomer:customer}) %></div></td>
                       <td class="text-end">
                         <input
                           class="form-check-input inv-radio"
@@ -675,28 +691,64 @@
                 <input type="hidden" id="bulk_amount" value="<%= Number(unpaidTotalAmount || 0) %>">
                 <input type="hidden" id="bulk_count" value="<%= Number(unpaidInvoices.length || 0) %>">
 
+                <%
+                  const dokuDirectCheckout = Array.isArray(paymentChannels) && paymentChannels.some(channel =>
+                    channel && channel.active && String(channel.code || '').toUpperCase() === 'DOKU_CHECKOUT'
+                  );
+                %>
                 <% if (paymentChannels && paymentChannels.length > 0) { %>
-                  <div class="payment-methods-grid pay-scroll">
+                  <% if (dokuDirectCheckout) { %>
+                    <input type="hidden" name="method" value="DOKU_CHECKOUT">
+                    <div class="doku-direct-payment">
+                      <span class="doku-direct-payment__icon"><i class="bi bi-shield-check"></i></span>
+                      <div>
+                        <strong>Bayar melalui DOKU</strong>
+                        <span>Pilih QRIS, Virtual Account, atau e-wallet dengan aman pada halaman resmi DOKU.</span>
+                      </div>
+                    </div>
+                  <% } else { %>
+                  <div class="payment-method-list pay-scroll">
                     <%
-                      const sortedChannels = [...paymentChannels].sort((a, b) => {
-                        const rank = (channel) => {
-                          const code = String(channel.code || '').toUpperCase();
-                          const source = String(channel.source || '').toLowerCase();
-                          const group = String(channel.group || '');
-                          if (source === 'tripay' && code.startsWith('QRIS')) return 1;
-                          if (code.startsWith('QRIS')) return 2;
-                          if (group === 'E-Wallet') return 10;
-                          if (group === 'Virtual Account') return 20;
-                          if (group === 'Convenience Store') return 30;
-                          if (code === 'STATICQRIS') return 90;
-                          return 80;
-                        };
-                        const prioA = rank(a);
-                        const prioB = rank(b);
-                        return prioA - prioB;
-                      });
-                      const activeChannels = sortedChannels.filter(c => c.active);
-                      activeChannels.forEach((channel, idx) => {
+                      const rankPublicPaymentChannel = (channel) => {
+                        const code = String(channel.code || '').toUpperCase();
+                        const source = String(channel.source || '').toLowerCase();
+                        const group = String(channel.group || '').toLowerCase();
+                        const selectedGateway = String(settings?.default_gateway || 'tripay').trim().toLowerCase();
+                        const isPrimaryGateway = source === selectedGateway || (selectedGateway === 'static' && code === 'STATICQRIS');
+                        if (isPrimaryGateway) return code.startsWith('QRIS') || code === 'DOKU_CHECKOUT' ? 1 : 5;
+                        if (code === 'STATICQRIS') return 20;
+                        if (code.startsWith('QRIS') && source === 'tripay') return 30;
+                        if (group === 'e-wallet') return 40;
+                        if (group === 'virtual account') return 50;
+                        if (group === 'convenience store') return 60;
+                        if (code === 'MANUAL_TRANSFER') return 90;
+                        return 70;
+                      };
+                      const activeChannels = [...paymentChannels]
+                        .filter(channel => channel && channel.active)
+                        .sort((a, b) => rankPublicPaymentChannel(a) - rankPublicPaymentChannel(b));
+                      const selectedPublicGateway = String(settings?.default_gateway || 'tripay').trim().toLowerCase();
+                      const publicMethodGroups = [
+      { key: 'qris', label: 'QRIS', icon: 'bi-qr-code', test: (channel) => /QRIS/i.test(String(channel.code || '')) },
+      { key: 'bank', label: 'Transfer bank', icon: 'bi-bank', test: (channel) => String(channel.code || '').toUpperCase() === 'MANUAL_TRANSFER' || /virtual|va$/i.test(String(channel.code || '')) || /virtual|bank/i.test(String(channel.group || '')) },
+      { key: 'other', label: 'Metode lainnya', icon: 'bi-wallet2', test: () => true }
+    ];
+                      const groupedPublicChannels = publicMethodGroups.map((group, groupIndex) => ({
+                        ...group,
+                        channels: activeChannels.filter(channel => {
+                          const usedEarlier = publicMethodGroups.slice(0, groupIndex).some(previous => previous.test(channel));
+                          return !usedEarlier && group.test(channel);
+                        })
+                      })).filter(group => group.channels.length);
+                      let publicMethodIndex = 0; let selectedAvailablePublicMethod = false;
+                      groupedPublicChannels.forEach((methodGroup, groupIndex) => {
+                    %>
+                      <details class="checkout-method-disclosure checkout-category" <%= groupIndex === 0 ? 'open' : '' %>><summary><span class="checkout-category-label"><i class="bi <%= methodGroup.icon %>" aria-hidden="true"></i><%= methodGroup.label %></span><i class="bi bi-chevron-down checkout-category-arrow" aria-hidden="true"></i></summary>
+                      <section class="payment-method-group">
+                        
+                        <div class="payment-methods-grid">
+                        <% methodGroup.channels.forEach((channel) => {
+                        publicMethodIndex += 1;
                         const code = String(channel.code || '').toUpperCase();
                         const iconUrl = channel.icon_url || channel.iconUrl || '';
                         const brandMap = {
@@ -710,17 +762,23 @@
                         for (const k of Object.keys(brandMap)) { if (code.includes(k)) { brand = brandMap[k]; break; } }
                         const bankMap = { BCAVA: 'BCA', BNIVA: 'BNI', BRIVA: 'BRI', MANDIRIVA: 'Mandiri', PERMATAVA: 'Permata', CIMBVA: 'CIMB', DANAMONVA: 'Danamon' };
                         if (!brand && bankMap[code]) brand = { label: bankMap[code], cls: 'pb-bank' };
-                        const nameMap = { BCAVA: 'BCA VA', BNIVA: 'BNI VA', BRIVA: 'BRI VA', MANDIRIVA: 'Mandiri VA', PERMATAVA: 'Permata VA', CIMBVA: 'CIMB VA', DANAMONVA: 'Danamon VA', QRIS: 'Bayar Online Tripay', QRIS2: 'Bayar Online Tripay' };
+                        const nameMap = { BCAVA: 'BCA VA', BNIVA: 'BNI VA', BRIVA: 'BRI VA', MANDIRIVA: 'Mandiri VA', PERMATAVA: 'Permata VA', CIMBVA: 'CIMB VA', DANAMONVA: 'Danamon VA', QRIS: 'QRIS Tripay', QRIS2: 'QRIS Tripay' };
                         let shortName = nameMap[code] || String(channel.name || '').trim();
-                        shortName = shortName.replace(/virtual account/ig, 'VA').replace(/QRIS/ig, 'Bayar Online').replace(/^bank\s+/ig, '').replace(/\s+/g, ' ').trim();
-                        if (!nameMap[code] && code.includes('QRIS') && brand) shortName = `Bayar Online ${brand.label}`;
+                        shortName = shortName.replace(/virtual account/ig, 'VA').replace(/^bank\s+/ig, '').replace(/\s+/g, ' ').trim();
+                        if (!nameMap[code] && code.includes('QRIS') && brand) shortName = `QRIS ${brand.label}`;
                         const group = String(channel.group || '');
-                        const isQrisTripay = code.startsWith('QRIS');
-                        const groupIcon = isQrisTripay ? 'bi-credit-card-2-front' : group === 'Virtual Account' ? 'bi-bank2' : group === 'E-Wallet' ? 'bi-wallet2' : group === 'Convenience Store' ? 'bi-shop' : 'bi-credit-card-2-front';
-                        const shortGroup = isQrisTripay ? 'Online' : group === 'Virtual Account' ? 'VA' : group === 'E-Wallet' ? 'E-Wallet' : group === 'Convenience Store' ? 'CS' : group === 'QRIS' ? 'Online' : String(group || '').replace(/QRIS/ig, 'Online');
-                        const radioId = `pm_${idx}_${code}`;
+                        const isStaticQris = code === 'STATICQRIS';
+                        const isQrisTripay = code.startsWith('QRIS') && !isStaticQris;
+                        const isManual = code === 'MANUAL_TRANSFER';
+                        if (isManual) shortName = 'Transfer kode unik';
+                        if (isStaticQris) shortName = 'QRIS SICKAS';
+                        const groupIcon = isManual ? 'bi-bank' : (isQrisTripay || isStaticQris) ? 'bi-qr-code' : group === 'Virtual Account' ? 'bi-bank2' : group === 'E-Wallet' ? 'bi-wallet2' : group === 'Convenience Store' ? 'bi-shop' : 'bi-credit-card-2-front';
+                        const shortGroup = isStaticQris ? 'SICKAS' : isManual ? 'Manual' : isQrisTripay ? 'Tripay' : group === 'Virtual Account' ? 'VA' : group === 'E-Wallet' ? 'E-Wallet' : group === 'Convenience Store' ? 'Gerai' : String(group || 'Digital');
+                        const radioId = `pm_${publicMethodIndex}_${code}`;
+                        const checked = !channel.closed && !selectedAvailablePublicMethod;
+                        if (checked) selectedAvailablePublicMethod = true;
                     %>
-                      <input class="pm-radio" type="radio" id="<%= radioId %>" name="method" value="<%= channel.code %>" <%= idx === 0 ? 'checked required' : '' %>>
+                      <input class="pm-radio" type="radio" id="<%= radioId %>" name="method" value="<%= channel.code %>" <%= checked ? 'checked' : '' %> <%= channel.closed ? 'disabled' : '' %> required>
                       <label class="pay-method-item" for="<%= radioId %>">
                         <div class="p-icon">
                           <% if (iconUrl) { %>
@@ -733,27 +791,24 @@
                         </div>
                         <div class="p-info">
                           <span class="p-name"><%= shortName %></span>
-                          <span class="p-sub"><%= isQrisTripay ? 'Payment gateway otomatis' : group === 'Virtual Account' ? 'Transfer bank otomatis' : group === 'E-Wallet' ? 'Bayar langsung dari e-wallet' : group === 'QRIS' ? 'Pembayaran online otomatis' : 'Pembayaran digital' %></span>
+                          <span class="p-sub"><%= isManual ? 'Kode unik • pelunasan otomatis 07.00–20.00 WIB' : isStaticQris ? (channel.closed ? 'Closed · Buka 06.00–19.00 WIB' : 'Buka 06.00–19.00 WIB') : isQrisTripay ? 'Diproses otomatis melalui Tripay' : group === 'Virtual Account' ? 'Nomor pembayaran dibuat otomatis' : group === 'E-Wallet' ? 'Bayar melalui aplikasi e-wallet' : 'Pembayaran digital otomatis' %></span>
                         </div>
-                        <span class="p-chip"><%= shortGroup %></span>
+                        <span class="p-chip"><%= channel.closed ? 'Closed' : shortGroup %></span>
                       </label>
                     <% }) %>
+                        </div>
+                      </section>
+                      </details>
+                    <% }) %>
                   </div>
+                  <% } %>
                 <% } else { %>
-                  <% const staticQrisEnabled = !!(settings && settings.qris_static_enabled !== false && settings.qris_static_enabled !== 'false' && (settings.qris_static_qr_url || settings.qris_static_payload)); %>
-                  <input type="hidden" name="method" value="<%= staticQrisEnabled ? 'STATICQRIS' : 'QRIS' %>">
-                  <div class="payment-methods-grid">
-                    <div class="pay-method-item" style="cursor: default">
-                      <div class="p-icon"><i class="bi bi-credit-card-2-front"></i></div>
-                      <div class="p-info">
-                        <span class="p-name"><%= staticQrisEnabled ? 'Bayar Online Cadangan' : 'Bayar Online / E-Wallet' %></span>
-                        <span class="p-sub">Ikuti nominal pembayaran dan konfirmasi ke admin.</span>
-                      </div>
-                      <span class="p-chip">Online</span>
-                    </div>
+                  <div class="alert alert-warning mb-0">
+                    <i class="bi bi-exclamation-circle me-2"></i>Metode pembayaran sedang tidak tersedia. Silakan coba kembali atau hubungi admin.
                   </div>
                 <% } %>
 
+                <%- include('partials/customer_checkout_help') %>
                 <div class="form-check">
                   <input class="form-check-input" type="checkbox" value="1" id="tos_pay" name="tos" required>
                   <label class="form-check-label muted" for="tos_pay">
@@ -764,11 +819,12 @@
                 <button id="payBtn" class="btn btn-primary btnx" type="submit" disabled>
                   <i class="bi bi-credit-card me-1"></i> Bayar
                 </button>
+                <div class="sticky-payment"><button id="stickyPayBtn" class="btn btn-primary btnx" type="button"><i class="bi bi-credit-card me-1"></i> Lanjut Pembayaran</button></div>
               </form>
 
-              <% if (settings.manual_payment_bank && settings.manual_payment_account_number) { %>
-                <div class="section-card mt-3">
-                  <div class="section-title mb-2">Transfer Manual</div>
+              <% if (!dokuDirectCheckout && settings.manual_payment_bank && settings.manual_payment_account_number) { %>
+                <div class="section-card mt-3" id="manualPaymentDetails" hidden>
+                  <div class="section-title mb-2">Rekening tujuan transfer</div><p class="muted">Lanjutkan pembayaran terlebih dahulu untuk mendapatkan nominal berkode unik. Transfer tepat sesuai nominal tersebut.</p>
                   <div class="manual-grid">
                     <div class="manual-item">
                       <small>Bank</small>
@@ -801,6 +857,7 @@
                 const payForm = document.getElementById('payForm');
                 const payToken = document.getElementById('pay_token');
                 const payBtn = document.getElementById('payBtn');
+                const stickyPayButton = document.getElementById('stickyPayBtn');
                 const invText = document.getElementById('pay_inv_text');
                 const amtText = document.getElementById('pay_amount_text');
                 const modeRadios = Array.from(document.querySelectorAll('.pay-mode-radio'));
@@ -809,6 +866,9 @@
                 const bulkCount = document.getElementById('bulk_count');
                 const singleRows = Array.from(document.querySelectorAll('.billing-row-single'));
                 const methodRadios = Array.from(document.querySelectorAll('.pm-radio[name="method"]'));
+                const directDokuMethod = payForm?.querySelector('input[name="method"][value="DOKU_CHECKOUT"]');
+                const manualPaymentDetails = document.getElementById('manualPaymentDetails');
+                const hasPaymentMethod = methodRadios.length > 0 || Boolean(directDokuMethod);
 
                 function syncSelectedPaymentMethod() {
                   methodRadios.forEach(input => {
@@ -818,6 +878,8 @@
                     card.classList.toggle('is-selected', checked);
                     card.setAttribute('aria-pressed', checked ? 'true' : 'false');
                   });
+                  const selectedMethod = methodRadios.find(input => input.checked);
+                  if (manualPaymentDetails) manualPaymentDetails.hidden = String(selectedMethod?.value || '').toUpperCase() !== 'MANUAL_TRANSFER';
                 }
 
                 function currentMode() {
@@ -839,8 +901,11 @@
                   payToken.value = token;
                   if (invText) invText.textContent = count ? `${count} tagihan - ` : 'Semua tagihan - ';
                   if (amtText) amtText.textContent = amount ? `Rp ${amount.toLocaleString('id-ID')}` : '';
-                  payBtn.disabled = !token || !amount;
-                  payBtn.innerHTML = '<i class="bi bi-credit-card me-1"></i> Bayar Semua';
+                  payBtn.disabled = !token || !amount || !hasPaymentMethod;
+                  if (stickyPayButton) stickyPayButton.disabled = payBtn.disabled;
+                  payBtn.innerHTML = directDokuMethod
+                    ? '<i class="bi bi-box-arrow-up-right me-1"></i> Lanjut ke DOKU'
+                    : '<i class="bi bi-credit-card me-1"></i> Bayar Semua';
                   setRowsEnabled(false);
                 }
 
@@ -854,8 +919,11 @@
                   payToken.value = token;
                   if (invText) invText.textContent = invId ? `INV-${invId} - ` : '';
                   if (amtText) amtText.textContent = amount ? `Rp ${amount.toLocaleString('id-ID')}` : '';
-                  payBtn.disabled = !invId || !token;
-                  payBtn.innerHTML = '<i class="bi bi-credit-card me-1"></i> Bayar Tagihan Ini';
+                  payBtn.disabled = !invId || !token || !hasPaymentMethod;
+                  if (stickyPayButton) stickyPayButton.disabled = payBtn.disabled;
+                  payBtn.innerHTML = directDokuMethod
+                    ? '<i class="bi bi-box-arrow-up-right me-1"></i> Lanjut ke DOKU'
+                    : '<i class="bi bi-credit-card me-1"></i> Bayar Tagihan Ini';
                   setRowsEnabled(true);
                 }
 
@@ -880,10 +948,11 @@
                 syncSelectedPaymentMethod();
               })();
             </script>
-          <% } %>
 
-          <% const paidInvoices = (invoices || []).filter(i => i.status === 'paid'); %>
-          <% if (paidInvoices.length > 0) { %>
+<% } %>
+
+          <% const recentPaidInvoices = safePublicPaidInvoices.slice(0, 6); %>
+          <% if (recentPaidInvoices.length > 0) { %>
             <div class="mt-4">
               <div class="mb-2 fw-bold">Riwayat Pembayaran</div>
               <div class="table-responsive mt-2">
@@ -893,17 +962,21 @@
                       <th>Periode</th>
                       <th class="text-end">Nominal</th>
                       <th>Tanggal</th>
+                      <th>Metode</th>
+                      <th class="text-end">Struk</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <% paidInvoices.slice(0, 10).forEach(inv => { %>
+                    <% recentPaidInvoices.forEach(inv => { %>
                       <tr>
                         <td>
                           <div class="fw-semibold"><%= monthNames[Number(inv.period_month)] %> <%= inv.period_year %></div>
                           <div class="muted small">INV-<%= inv.id %></div>
                         </td>
                         <td class="text-end">Rp <%= Number(inv.amount || 0).toLocaleString('id-ID') %></td>
-                        <td class="muted small"><%= inv.paid_at ? new Date(inv.paid_at).toLocaleString('id-ID') : '-' %></td>
+                        <td class="muted small"><%= inv.paid_at ? formatBillingDateTime(inv.paid_at) : '-' %></td>
+                        <td class="muted small"><%= inv.payment_method || inv.paid_by_name || '-' %></td>
+                        <td class="text-end"><a class="receipt-link" target="_blank" href="/customer/public/invoices/<%= inv.id %>/print?style=receipt&t=<%= encodeURIComponent(safePaidReceiptTokens[String(inv.id)] || '') %>"><i class="bi bi-receipt"></i> Lihat</a></td>
                       </tr>
                     <% }) %>
                   </tbody>
@@ -913,6 +986,7 @@
           <% } %>
         <% } %>
 
+        <%- include('partials/app_install_recommendation', { appRole: 'customer' }) %>
         <div class="muted small mt-4">
           &copy; <%= new Date().getFullYear() %> <%= settings.company_header || '' %>
         </div>
@@ -946,6 +1020,150 @@
       });
 
       applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', false);
+    })();
+  </script>
+  <script>
+    (function () {
+      const payForm = document.getElementById('payForm');
+      const stickyPayBtn = document.getElementById('stickyPayBtn');
+      const payButton = document.getElementById('payBtn');
+      const accountButton = document.querySelector('[data-copy-account]');
+      const card = document.getElementById('paymentStateCard');
+      const accessToken = <%- JSON.stringify(typeof accessToken !== 'undefined' ? accessToken : '') %>;
+      let requestActive = false;
+      let paymentSubmitResetTimer = null;
+      let payButtonDefaultHtml = payButton?.innerHTML || '';
+      let stickyPayButtonDefaultHtml = stickyPayBtn?.innerHTML || '';
+
+      function resetPaymentSubmission() {
+        if (paymentSubmitResetTimer) window.clearTimeout(paymentSubmitResetTimer);
+        paymentSubmitResetTimer = null;
+        if (payForm) payForm.dataset.submitting = 'false';
+        const hasMethod = Boolean(payForm?.querySelector('input[name="method"]:checked, input[name="method"][type="hidden"]'));
+        const hasToken = Boolean(document.getElementById('pay_token')?.value);
+        if (payButton) {
+          payButton.disabled = !hasMethod || !hasToken;
+          payButton.innerHTML = payButtonDefaultHtml;
+        }
+        if (stickyPayBtn) {
+          stickyPayBtn.disabled = !hasMethod || !hasToken;
+          stickyPayBtn.innerHTML = stickyPayButtonDefaultHtml;
+        }
+      }
+
+      stickyPayBtn?.addEventListener('click', function () {
+        if (!payForm || payButton?.disabled) return;
+        if (typeof payForm.requestSubmit === 'function') payForm.requestSubmit();
+        else payForm.submit();
+      });
+      payForm?.addEventListener('submit', function (event) {
+        if (!payForm.querySelector('input[name="method"]:checked, input[name="method"][type="hidden"]')) {
+          event.preventDefault();
+          return;
+        }
+        if (payForm.dataset.submitting === 'true') {
+          event.preventDefault();
+          return;
+        }
+        payForm.dataset.submitting = 'true';
+        payButtonDefaultHtml = payButton?.innerHTML || payButtonDefaultHtml;
+        stickyPayButtonDefaultHtml = stickyPayBtn?.innerHTML || stickyPayButtonDefaultHtml;
+        if (payButton) {
+          payButton.disabled = true;
+          payButton.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyiapkan pembayaran';
+        }
+        if (stickyPayBtn) {
+          stickyPayBtn.disabled = true;
+          stickyPayBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Menyiapkan pembayaran';
+        }
+        paymentSubmitResetTimer = window.setTimeout(resetPaymentSubmission, 15000);
+      });
+      window.addEventListener('pageshow', resetPaymentSubmission);
+      window.addEventListener('pagehide', function () {
+        if (paymentSubmitResetTimer) window.clearTimeout(paymentSubmitResetTimer);
+        paymentSubmitResetTimer = null;
+      });
+      accountButton?.addEventListener('click', async function () {
+        const value = String(this.dataset.copyAccount || '').trim();
+        if (!value) return;
+        try {
+          await navigator.clipboard.writeText(value);
+          this.innerHTML = '<i class="bi bi-check2"></i> Tersalin';
+        } catch (_) {
+          window.prompt('Salin nomor rekening:', value);
+        }
+      });
+      if (!card || !accessToken) return;
+
+      const attemptId = String(card.dataset.attemptId || '');
+      const label = document.getElementById('paymentStateLabel');
+      const message = document.getElementById('paymentStateMessage');
+      const amount = document.getElementById('paymentStateAmount');
+      const icon = document.getElementById('paymentStateIcon');
+      const refreshButton = document.getElementById('refreshPaymentState');
+      const verifyButton = document.getElementById('requestPaymentCheck');
+      const receiptLink = document.getElementById('paymentReceiptLink');
+      const stateLabels = { pending:'Menunggu Pembayaran', verifying:'Sedang Diverifikasi', paid:'Berhasil', failed:'Gagal', expired:'Kedaluwarsa', unknown:'Tidak Dapat Dicek', unpaid:'Belum Dibayar' };
+      const stateIcons = { pending:'bi-hourglass-split', verifying:'bi-person-check', paid:'bi-check-circle-fill', failed:'bi-x-circle-fill', expired:'bi-clock-history', unknown:'bi-exclamation-circle', unpaid:'bi-receipt' };
+
+      function money(value) { return `Rp ${Number(value || 0).toLocaleString('id-ID')}`; }
+      function applyState(data) {
+        if (!data) return;
+        const state = String(data.state || data.attempt?.state || 'unknown');
+        const currentAttempt = data.attempt || {};
+        card.dataset.state = state;
+        if (label) label.textContent = currentAttempt.label || stateLabels[state] || stateLabels.unknown;
+        if (message) message.textContent = data.message || currentAttempt.message || 'Status pembayaran sedang dipantau.';
+        if (amount && (currentAttempt.exactAmount || currentAttempt.amount)) amount.textContent = money(currentAttempt.exactAmount || currentAttempt.amount);
+        if (icon) icon.className = `bi ${stateIcons[state] || stateIcons.unknown}`;
+        if (receiptLink) {
+          receiptLink.hidden = !(state === 'paid' && data.receiptUrl);
+          if (data.receiptUrl) receiptLink.href = data.receiptUrl;
+        }
+        if (verifyButton && ['paid','failed','expired','verifying'].includes(state)) verifyButton.hidden = true;
+      }
+      async function readResponse(response) {
+        const data = await response.json().catch(function () { return { ok:false, state:'unknown', message:'Respons pembayaran tidak dapat dibaca.' }; });
+        applyState(data);
+        if (!response.ok && message) { message.textContent = data.message || 'Status pembayaran belum dapat diperiksa.'; message.closest('details').open = true; }
+        return data;
+      }
+      async function refresh(localOnly) {
+        if (requestActive) return;
+        requestActive = true;
+        if (refreshButton && !localOnly) { refreshButton.disabled = true; refreshButton.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>'; }
+        try {
+          const url = localOnly
+            ? `/customer/public/payments/status?t=${encodeURIComponent(accessToken)}`
+            : `/customer/public/payments/${encodeURIComponent(attemptId)}/refresh`;
+          const options = localOnly ? {} : { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, body:`token=${encodeURIComponent(accessToken)}` };
+          await readResponse(await fetch(url, options));
+        } catch (_) {
+          if (message) { message.textContent = 'Koneksi terputus. Status lokal terakhir tetap ditampilkan.'; message.closest('details').open = true; }
+        } finally {
+          requestActive = false;
+          if (refreshButton) { refreshButton.disabled = false; refreshButton.innerHTML = '<i class="bi bi-arrow-clockwise" aria-hidden="true"></i>'; }
+        }
+      }
+      refreshButton?.addEventListener('click', function () { refresh(false); });
+      verifyButton?.addEventListener('click', async function () {
+        if (requestActive) return;
+        requestActive = true;
+        this.disabled = true;
+        try {
+          const response = await fetch(`/customer/public/payments/${encodeURIComponent(attemptId)}/verify`, { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, body:`token=${encodeURIComponent(accessToken)}` });
+          const data = await readResponse(response);
+          if (response.ok) this.hidden = true;
+          if (message) { message.textContent = data.message || message.textContent; message.closest('details').open = true; }
+        } catch (_) {
+          if (message) { message.textContent = 'Permintaan belum dapat dikirim. Silakan coba lagi.'; message.closest('details').open = true; }
+        } finally {
+          requestActive = false;
+          this.disabled = false;
+        }
+      });
+      <% if (publicLatestAttempt && publicLatestAttempt.state === 'pending' && !['manual','static'].includes(String(publicLatestAttempt.gateway || '').toLowerCase())) { %>refresh(false);<% } %>
+      window.setInterval(function () { if (!document.hidden) refresh(true); }, 5000);
     })();
   </script>
 </body>

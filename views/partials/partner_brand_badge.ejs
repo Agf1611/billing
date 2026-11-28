@@ -5,8 +5,8 @@
   const partnerName = String(partnerSettings.partner_brand_name || '').trim();
   const partnerLegalName = String(partnerSettings.partner_legal_name || '').trim();
   const partnerLogoUrl = String(partnerSettings.partner_logo_url || '').trim();
-  const rawPartnerLabel = typeof label !== 'undefined' && label ? String(label) : 'Mitra Resmi MSS';
-  const partnerLabelText = /mss/i.test(rawPartnerLabel) ? rawPartnerLabel : `${rawPartnerLabel} MSS`;
+  const rawPartnerLabel = typeof label !== 'undefined' && label ? String(label) : 'Mitra layanan';
+  const partnerLabelText = rawPartnerLabel;
   const partnerVariant = typeof variant !== 'undefined' && variant ? String(variant) : 'inline';
   const partnerShowLegal = typeof showLegal !== 'undefined' ? Boolean(showLegal) : false;
   const isCompactPartnerBadge = ['topbar', 'sidebar-brand'].includes(partnerVariant);

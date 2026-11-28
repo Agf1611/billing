@@ -1,0 +1,192 @@
+/* Customer dashboard: compact blue/yellow navigation and task hierarchy. */
+.app-shell{background:var(--app-surface-strong,#fff)}
+.app-topbar .page-title small{display:none}
+.app-topbar .page-title h2{font-size:20px;font-weight:750;letter-spacing:-.4px}
+.app-topbar .page-title{display:block;margin-top:14px;padding:0;background:none;border:0;box-shadow:none}
+.app-topbar .brand-subline{display:none}
+.app-topbar .account-online-dot{display:none}
+.app-topbar .portal-refresh-action{display:none}
+.app-topbar .header-action{width:40px;height:40px;border-radius:50%}
+.app-topbar .brand-logo-frame{width:38px;height:38px}
+.home-refined{gap:18px}
+.home-refined .home-intro{align-items:center;gap:12px}
+.home-refined .home-welcome-copy strong{font-size:17px;font-weight:750;line-height:1.45}
+.home-refined .home-welcome-copy span{font-size:12px;font-weight:500;line-height:1.6}
+.home-refined .home-dashboard-grid{gap:14px}
+.home-refined .home-service-summary{padding:16px;border-radius:16px;border-left:4px solid #073dcc;box-shadow:none}
+.home-refined .home-summary-title strong{font-size:15px;font-weight:700}
+.home-refined .home-status-pill{min-height:26px;font-size:10px;font-weight:650;padding:4px 9px;white-space:normal;text-align:center}
+.home-refined .home-status-pill i{font-size:6px}
+.home-refined .tone-neutral .home-status-pill{background:#edf1f7;color:#546178}
+.home-refined .home-package-line{margin-top:12px;border-bottom:0}
+.home-refined .home-package-line>div{padding:12px 0 2px;display:flex;align-items:center;gap:8px}
+.home-refined .home-package-line>div+div{padding-left:12px}
+.home-refined .home-package-line strong{margin:0;font-size:12px;font-weight:600}
+.home-refined .package-brand svg{width:24px;height:24px;flex:0 0 24px}
+.home-refined .package-speed-note{margin:10px 0 0;font-size:11px;color:var(--app-text-soft)}
+.home-refined .package-speed-note summary{font-size:11px;min-height:24px}
+.home-bill-card{min-width:0;padding:16px;border:1px solid var(--app-line,#e1e7f0);border-radius:16px;background:var(--app-surface-strong,#fff)}
+.home-bill-heading{display:flex;align-items:center;gap:9px;flex-wrap:wrap;color:var(--app-text)}
+.home-bill-heading>i{font-size:21px;color:#dfae00}
+.home-bill-heading>strong{font-size:14px;font-weight:700;flex:1}
+.home-bill-heading .home-billing-state{font-size:10px;font-weight:600}
+.home-refined .home-billing-amount{display:block;font-size:26px;font-weight:750;letter-spacing:-.7px;line-height:1.35;margin:12px 0 4px}
+.home-bill-meta{display:block;font-size:12px;line-height:1.5;color:var(--app-text-soft)}
+.home-refined .home-primary-action{width:100%;min-height:44px;margin-top:16px;border-radius:10px;font-size:13px;font-weight:650;box-shadow:none;justify-content:space-between}
+.home-refined .home-quick-section{padding:0;border:0;box-shadow:none;background:transparent}
+.home-refined .home-quick-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.home-refined .home-quick-action{padding:10px 3px;min-height:78px;flex-direction:column;justify-content:center;gap:6px;border-radius:14px;background:var(--app-surface-strong,#fff)}
+.home-refined .home-quick-action>span{width:28px;height:28px;flex:0 0 28px;background:transparent;color:var(--app-text);font-size:22px}
+.home-refined .home-quick-action strong{font-size:11px;font-weight:600;white-space:nowrap}
+.home-more-section h3{font-size:14px;font-weight:700;margin:4px 0 12px;color:var(--app-text)}
+.customer-action-list{border:1px solid var(--app-line,#e1e7f0);border-radius:14px;padding:0 14px;background:var(--app-surface-strong,#fff)}
+.customer-action-list>button{display:grid;grid-template-columns:24px minmax(0,1fr) 16px;align-items:center;gap:10px;min-height:48px;width:100%;padding:10px 0;background:transparent;border:0;color:var(--app-text);text-align:left;font:inherit;font-size:12px;font-weight:550}
+.customer-action-list>button+button{border-top:1px solid var(--app-line,#e1e7f0)}
+.customer-action-list>button>i{font-size:18px}
+.customer-action-list>button>i:last-child{font-size:12px;color:var(--app-text-soft)}
+.customer-account-actions{margin-bottom:16px}
+.home-information{font-size:12px;color:var(--app-text-soft)}
+.home-information>summary{min-height:40px;cursor:pointer}
+.android-nav{grid-template-columns:repeat(4,minmax(0,1fr));border-radius:16px;background:var(--app-surface-strong,#fff);box-shadow:0 3px 20px #172b4d0d;padding:6px}
+.android-nav button{min-height:54px;font-size:11px;font-weight:600;position:relative}
+.android-nav button span{font-size:11px;font-weight:600}
+.android-nav button.is-active{background:transparent;color:#073dcc}
+.android-nav button.is-active:after{content:'';position:absolute;bottom:0;height:3px;width:32px;border-radius:3px;background:#ffd447}
+.android-nav button i{font-size:21px}
+.home-refined button:focus-visible,.customer-action-list button:focus-visible,.android-nav button:focus-visible{outline:2px solid #073dcc;outline-offset:3px}
+html[data-theme=dark] .home-refined .home-quick-action,html[data-theme=dark] .customer-action-list,html[data-theme=dark] .home-bill-card{background:#101e34;border-color:#294260}
+html[data-theme=dark] .android-nav button.is-active{color:#a9c8ff}
+html[data-theme=dark] .home-refined .tone-neutral .home-status-pill{background:#263952;color:#d3e1f5}
+@media(min-width:900px){.home-refined .home-dashboard-grid{grid-template-columns:1fr 1fr;align-items:start}.home-refined .home-service-summary{grid-column:1;grid-row:1}.home-refined .home-bill-card{grid-column:2;grid-row:1/3}.home-refined .home-quick-section{grid-column:1;grid-row:2}.home-refined .home-more-section{grid-column:1/-1}.home-refined .home-information{grid-column:1/-1}}
+@media(max-width:640px){.home-refined .home-dashboard-grid{grid-template-columns:1fr}.home-refined .home-summary-head{gap:8px}.home-refined .home-summary-title{min-width:0}.home-refined .home-status-pill{max-width:48%}.android-nav-wrap{width:calc(100vw - 24px);max-width:440px}.android-nav button{min-height:52px}.android-nav button span{font-size:10px}.app-main,body.android-webview .app-main{padding-bottom:112px}.home-refined .home-service-summary,.home-bill-card{padding:14px}}
+@media(prefers-reduced-motion:reduce){.android-nav-wrap,.android-nav button{transition:none}}
+
+/* Billing and help: visible actions and bounded history. */
+.premium-billing-screen .premium-billing-total{font-size:28px;letter-spacing:-.5px}
+.premium-billing-screen .premium-invoice-value strong{font-size:16px}
+.premium-billing-screen .premium-invoice-row[hidden],.customer-history-pagination[hidden]{display:none!important}
+.customer-history-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 2px;color:var(--app-text-soft);font-size:12px}
+.customer-history-pagination>div{display:flex;gap:8px}
+.customer-history-pagination button{width:40px;height:40px;border:1px solid var(--app-line);border-radius:10px;background:var(--app-card);color:var(--app-text)}
+.customer-history-pagination button:disabled{opacity:.35;cursor:default}
+#billingHistoryList{scroll-margin-top:110px}
+.customer-help-actions{margin:0 0 16px}
+.customer-help-actions button{display:flex;align-items:center;gap:12px;width:100%;padding:14px;border:1px solid var(--app-line);border-radius:14px;background:var(--app-card);color:var(--app-text);text-align:left}
+.customer-help-actions button>i:first-child{display:grid;place-items:center;width:40px;height:40px;flex:0 0 40px;background:#fff5c7;color:#073dcc;border-radius:12px;font-size:22px}
+.customer-help-actions button>span{flex:1;min-width:0}.customer-help-actions strong,.customer-help-actions small{display:block}.customer-help-actions strong{font-size:13px}.customer-help-actions small{font-size:11px;margin-top:3px;color:var(--app-text-soft)}
+[data-tab="ticketing"] .ticket-card-top h4{font-size:19px}[data-tab="ticketing"] .ticket-card-top .soft-muted{font-size:12px}
+@media(max-width:640px){.premium-billing-screen .premium-invoice-actions-desktop{display:flex;grid-column:2;justify-content:flex-start}.premium-billing-screen .premium-invoice-actions-desktop .premium-icon-button{display:none}.premium-billing-screen .premium-invoice-actions-desktop .premium-pay-button{flex:0 1 auto;min-height:38px;font-size:12px;padding:8px 14px}.premium-billing-screen .premium-billing-summary{padding:16px}.premium-billing-screen .premium-billing-total{font-size:26px}.premium-billing-screen .premium-history-head>div span{display:block;font-size:11px}.customer-history-pagination{font-size:11px}[data-tab="ticketing"] .ticket-card-top{align-items:flex-start;gap:10px}[data-tab="ticketing"] .ticket-trigger{font-size:11px;padding:10px}}
+
+@media(max-width:640px){.premium-billing-screen .premium-invoice-row{grid-template-columns:48px minmax(0,1fr) auto;gap:8px;padding:12px}.premium-billing-screen .premium-invoice-period{width:46px;height:46px;grid-row:1/3;align-self:start}.premium-billing-screen .premium-invoice-main{grid-column:2/-1}.premium-billing-screen .premium-invoice-value{grid-column:2;grid-row:2}.premium-billing-screen .premium-invoice-actions-desktop{grid-column:3;grid-row:2;align-self:end}.premium-billing-screen .premium-invoice-actions-desktop .premium-pay-button{padding:8px 10px}.premium-billing-screen .premium-invoice-value strong{font-size:14px;white-space:nowrap}.premium-billing-screen .premium-invoice-meta{gap:3px}.premium-billing-screen .premium-invoice-menu:not([open]){margin:0;padding:0}}
+
+[data-tab="ticketing"] .ticket-card-top h4{display:none}[data-tab="ticketing"] .empty-card{padding:24px 14px;font-size:12px;line-height:1.6}[data-tab="ticketing"] .empty-card strong{font-size:14px}[data-tab="ticketing"] .empty-card>div{font-size:12px}
+
+.customer-service-notice{display:flex;gap:10px;padding:14px;margin-bottom:16px;border:1px solid #eed68a;border-radius:14px;background:#fff9e7;color:#5b4600}
+.customer-service-notice[hidden]{display:none!important}.customer-service-notice>i{font-size:20px}.customer-service-notice strong{font-size:13px}.customer-service-notice p{font-size:12px;line-height:1.6;margin:5px 0}.customer-service-notice small{display:block;font-size:10px}.customer-service-notice button{padding:6px 0;border:0;background:transparent;color:inherit;font-size:12px;font-weight:650;min-height:36px}
+.customer-service-notice[data-state=recovered]{background:#edfaf4;border-color:#b8e5cf;color:#12613f}.customer-service-notice[data-state=stale]{background:var(--app-card);border-color:var(--app-line);color:var(--app-text-soft)}
+.customer-location-section p{font-size:12px;line-height:1.6;color:var(--app-text-soft);margin:0 0 10px}.customer-map-link{display:flex;align-items:center;gap:8px;width:fit-content;padding:10px 12px;border:1px solid var(--app-line);border-radius:10px;color:var(--app-text);font-size:12px;text-decoration:none}.customer-location-section>small{display:block;margin-top:8px;font-size:10px;color:var(--app-text-soft)}.customer-location-help{display:block;padding:8px 0;margin-top:6px;border:0;background:transparent;color:var(--app-blue);font:inherit;font-size:12px}
+html[data-theme=dark] .customer-service-notice[data-state=disrupted]{background:#382f16;border-color:#655629;color:#ffe69c}html[data-theme=dark] .customer-service-notice[data-state=recovered]{background:#12392c;border-color:#275840;color:#b8e9d0}
+
+.customer-push-settings{margin-top:14px;padding:16px;border:1px solid var(--border-color,#e1e8f2);border-radius:14px;background:var(--card-bg,#fff)}.customer-push-heading{display:flex;align-items:center;gap:9px;font-size:13px}.customer-push-heading>i{color:#073dcc}.customer-push-settings>p{font-size:12px;line-height:1.6;margin:8px 0 12px;color:var(--text-muted,#64748b)}.customer-push-settings>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:10px;background:#073dcc;color:#fff;padding:10px 14px;font-family:inherit;font-size:12px;font-weight:600;min-height:42px}.customer-push-settings>button:disabled{opacity:.65}.customer-push-settings details{font-size:12px;line-height:1.6;margin-top:12px;color:var(--text-muted,#64748b)}.customer-push-settings summary{cursor:pointer;color:var(--text-primary,#334155)}.customer-push-settings details p{margin:8px 0 0}
+
+/* Consistent customer menu scale; controls retain comfortable touch targets. */
+.app-topbar .page-title h2{font-size:18px;line-height:1.35;letter-spacing:-.2px}
+.app-screen :is(.traffic-panel-title h4,.package-upgrade-head h4,.speedtest-head h4,.profile-section-heading h3,.router-panel-heading h3){font-size:16px;font-weight:700;line-height:1.4}
+.app-screen :is(.profile-identity h2,.router-status-copy h2){font-size:18px;line-height:1.4;overflow-wrap:anywhere}
+.app-screen :is(.traffic-panel-icon,.notification-icon,.router-status-icon){width:36px;height:36px;flex:0 0 36px;border-radius:10px;font-size:18px}
+.app-screen .profile-avatar-large{width:48px;height:48px;border-radius:14px;font-size:18px}
+.app-screen .empty-card i{width:40px;height:40px;border-radius:12px;font-size:20px}
+.app-screen .usage-bandwidth-total strong{font-size:30px;line-height:1.15}
+.premium-billing-screen .premium-billing-total,.home-refined .home-billing-amount{font-size:24px;line-height:1.3}
+.home-refined .home-welcome-copy strong{font-size:16px}
+.home-refined .home-quick-action{min-height:72px;border-radius:12px}
+.home-refined .home-quick-action>span{font-size:20px}
+.customer-help-actions button>i:first-child{width:36px;height:36px;flex-basis:36px;font-size:19px}
+.android-nav button i{font-size:20px}
+.app-screen :is(button,a,input,select,textarea){touch-action:manipulation}
+.app-screen :is(button,a):focus-visible{outline:2px solid var(--app-blue,#073dcc);outline-offset:3px}
+.app-screen :is(.profile-identity,.traffic-panel-title,.router-panel-heading)>div{min-width:0}
+.app-screen :is(.profile-identity,.package-upgrade-head,.speedtest-head) p{line-height:1.6}
+@media(max-width:640px){
+  .app-screen.is-active{gap:14px}
+  .app-screen :is(.traffic-panel,.speedtest-panel,.profile-section){padding:14px;border-radius:14px;box-shadow:none}
+  .app-topbar .header-action{width:44px;height:44px}
+  .app-screen :is(.router-icon-button,.premium-icon-button,.profile-edit-toggle){min-width:44px;min-height:44px}
+  .app-screen :is(.router-section-tabs button,.speedtest-inline-btn,.ticket-trigger,.customer-map-link){min-height:44px}
+  :is(.profile-edit-modal,.router-screen,.modal,.support-widget-panel) :is(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:16px}
+  :is(.app-menu-backdrop,.ticket-chat-backdrop,.profile-edit-backdrop,.router-reboot-backdrop,.modal-backdrop,.support-widget-backdrop){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .app-screen{animation:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .app-shell *,.app-shell *:before,.app-shell *:after,.android-nav *{scroll-behavior:auto!important;animation:none!important;transition:none!important}
+}
+
+body .android-nav{background:var(--app-surface-strong,#fff)}
+
+/* Home polish: one service/payment panel, existing actions and no extra runtime work. */
+.home-refined{--home-accent:#1252cc;--home-soft:#f2f6fd;gap:22px}
+.home-refined .home-dashboard-grid{gap:22px}
+.home-refined .home-intro{padding:2px 2px 0}
+.home-refined .home-welcome-copy{gap:3px}
+.home-refined .home-welcome-copy>span:first-child{font-size:12px;color:var(--app-text-soft);font-weight:500}
+.home-refined .home-welcome-copy strong{font-size:21px;font-weight:750;line-height:1.35;letter-spacing:-.5px}
+.home-refined .home-welcome-copy>span:last-child{font-size:11px;letter-spacing:.2px}
+.home-refined .home-code-copy{width:44px;height:44px;flex:0 0 44px;border:1px solid var(--app-line);border-radius:14px;background:var(--app-surface-strong);box-shadow:none;color:var(--app-blue)}
+.home-refined .home-plan-panel{min-width:0;overflow:hidden;border:1px solid var(--app-line,#e0e7f1);border-radius:22px;background:var(--app-surface-strong,#fff);box-shadow:0 6px 24px #102e6010}
+.home-refined .home-plan-panel .home-service-summary{padding:20px;border:0;border-radius:0;background:linear-gradient(115deg,#edf4ff 0%,#f8faff 65%,#fff9e8 100%);box-shadow:none}
+.home-refined .home-summary-title{gap:8px}
+.home-refined .home-summary-title>i{font-size:19px;color:var(--home-accent)}
+.home-refined .home-summary-title strong{font-size:12px;font-weight:650;margin:0}
+.home-refined .home-summary-head{gap:10px;align-items:center;flex-wrap:wrap}
+.home-refined .home-status-pill{border-radius:99px;font-size:10px;gap:5px;padding:5px 9px;min-height:26px}
+.home-refined .home-package-line{border:0;margin-top:16px;align-items:center;gap:12px}
+.home-refined .home-package-line>div{flex:1;min-width:0;padding:0;gap:9px}
+.home-refined .home-package-line>div+div{flex:0 1 auto;border:0;padding:0;text-align:right}
+.home-refined .home-package-line .package-brand strong{font-size:17px;line-height:1.45;font-weight:750;letter-spacing:-.3px}
+.home-refined .home-package-line>div+div strong{font-size:13px;font-weight:700;white-space:normal}
+.home-refined .package-brand svg{width:28px;height:28px;flex-basis:28px}
+.home-refined .home-service-summary>.home-bill-meta{margin-top:9px;font-size:11px}
+.home-refined .package-speed-note{margin-top:5px}
+.home-refined .package-speed-note summary{display:flex;align-items:center;min-height:44px;font-size:11px;cursor:pointer;list-style:none;color:var(--app-blue)}
+.home-refined .package-speed-note summary:after{content:'+';margin-left:7px;font-size:15px}
+.home-refined .package-speed-note[open] summary:after{content:'−'}
+.home-refined .package-speed-note p{line-height:1.65;margin:0 0 5px}
+.home-refined .home-plan-panel .home-bill-card{border:0;border-top:1px solid var(--app-line,#e0e7f1);border-radius:0;padding:18px 20px 20px;background:var(--app-surface-strong)}
+.home-refined .home-bill-heading{gap:8px}
+.home-refined .home-bill-heading>i{font-size:17px;color:var(--home-accent)}
+.home-refined .home-bill-heading>strong{font-size:12px;font-weight:650}
+.home-refined .home-billing-state{border-radius:99px;min-height:25px;padding:4px 8px}
+.home-refined .home-billing-amount{font-size:28px;line-height:1.3;letter-spacing:-.8px;margin:12px 0 5px;font-variant-numeric:tabular-nums}
+.home-refined .home-bill-meta{font-size:11px;line-height:1.6}
+.home-due-note{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:12px;padding:10px 11px;border-radius:10px;background:var(--home-soft);color:var(--app-text-soft);font-size:11px;line-height:1.5}
+.home-due-note>i{color:var(--home-accent)}
+.home-due-note strong{font-weight:650;color:var(--app-text)}
+.home-due-count{margin-left:auto;color:var(--app-blue);font-weight:650}
+.home-refined .home-primary-action{margin-top:14px;min-height:46px;padding:12px 15px;border-radius:12px;background:var(--home-accent);font-weight:650;font-size:12px}
+.home-section-label,.home-refined .home-more-section h3{font-size:13px;font-weight:700;line-height:1.4;margin:0 0 12px;color:var(--app-text)}
+.home-refined .home-quick-grid{gap:10px}
+.home-refined .home-quick-action{min-height:88px;gap:8px;padding:10px 2px;border:1px solid var(--app-line);border-radius:16px;background:var(--app-surface-strong);color:var(--app-text);box-shadow:none}
+.home-refined .home-quick-action>span{width:36px;height:36px;flex:0 0 36px;border-radius:12px;background:var(--home-soft);color:var(--home-accent);font-size:19px}
+.home-refined .home-quick-action strong{font-size:10.5px;line-height:1.4;font-weight:650;white-space:normal;text-align:center}
+.home-refined .customer-action-list{padding:0 15px;border-radius:16px}
+.home-refined .customer-action-list>button{min-height:54px;font-size:12px;font-weight:550;gap:12px}
+.home-refined .customer-action-list>button>i:first-child{font-size:19px;color:var(--app-blue)}
+.home-refined .home-information>summary{display:flex;align-items:center;min-height:44px;font-weight:600}
+.home-refined button{cursor:pointer;transition:background-color .15s ease,transform .15s ease}
+.home-refined button:active{transform:translateY(1px)}
+html[data-theme=dark] .home-refined{--home-accent:#477ee9;--home-soft:#20314b}
+html[data-theme=dark] .home-refined .home-plan-panel .home-service-summary{background:linear-gradient(115deg,#162d4c,#18263a)}
+html[data-theme=dark] .home-refined .home-plan-panel{border-color:#294260;box-shadow:none}
+html[data-theme=dark] .home-refined .home-primary-action{background:#2861d2;color:#fff}
+html[data-theme=dark] .home-refined .home-bill-heading>i,html[data-theme=dark] .home-refined .home-summary-title>i{color:#9cbfff}
+@media(min-width:900px){.home-refined .home-dashboard-grid{grid-template-columns:1.15fr 1fr;align-items:start;column-gap:24px}.home-refined .home-plan-panel{grid-row:1 / span 3}.home-refined .home-dashboard-grid>.home-quick-section,.home-refined .home-dashboard-grid>.home-more-section,.home-refined .home-dashboard-grid>.home-information{grid-column:2}.home-refined .home-quick-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+html[data-theme=dark] .home-refined{--app-blue:#a9c8ff;--home-accent:#a9c8ff}
+html[data-theme=dark] .home-refined .home-quick-section{background:transparent!important}
+html[data-theme=dark] .home-refined .home-quick-action,html[data-theme=dark] .home-refined .home-code-copy{background:#14243b!important;border-color:#294260!important;color:#e6efff!important}
+html[data-theme=dark] .home-refined .home-quick-action>span{background:#203654!important;color:#b4cfff!important}
+html[data-theme=dark] .home-refined .home-status-pill.tone-success,html[data-theme=dark] .home-refined .home-billing-state.tone-success{background:#163d35;color:#95e4c0}
+html[data-theme=dark] .home-refined .home-status-pill.tone-warning,html[data-theme=dark] .home-refined .home-billing-state.tone-warning{background:#3a3020;color:#ffd68b}
+html[data-theme=dark] .home-refined .home-status-pill.tone-danger,html[data-theme=dark] .home-refined .home-billing-state.tone-danger{background:#482832;color:#ffb7c3}
+@media(min-width:900px){.home-refined .home-dashboard-grid>.home-quick-section{grid-row:1}.home-refined .home-dashboard-grid>.home-more-section{grid-row:2}.home-refined .home-dashboard-grid>.home-information{grid-row:3}}
+@media(max-width:360px){.home-refined .home-plan-panel .home-service-summary,.home-refined .home-plan-panel .home-bill-card{padding:16px}.home-refined .home-welcome-copy strong{font-size:19px}.home-refined .home-quick-grid{gap:6px}.home-refined .home-quick-action strong{font-size:10px}.home-refined .home-package-line .package-brand strong{font-size:15px}}
+@media(prefers-reduced-motion:reduce){.home-refined button{transition:none}.home-refined button:active{transform:none}}

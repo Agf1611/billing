@@ -4,16 +4,29 @@
 const db = require('../config/database');
 const { logger } = require('../config/logger');
 const SEMI_LIVE_SYNC_THROTTLE_MS = 20 * 1000;
+const DAILY_USAGE_FRESH_BASELINE_MS = 10 * 60 * 1000;
 const SESSION_RESET_TOLERANCE_SECONDS = 120;
 const SESSION_RESET_FRESH_UPTIME_SECONDS = 15 * 60;
 const USAGE_REPLAY_MIN_BYTES = 1024 * 1024 * 1024;
 const USAGE_REPLAY_TOLERANCE_BYTES = 64 * 1024 * 1024;
 const USAGE_ANOMALY_NOTICE_TTL_MS = 15 * 60 * 1000;
+const USAGE_MAX_PLAUSIBLE_BPS = Math.max(100 * 1000 * 1000, Number(process.env.USAGE_MAX_PLAUSIBLE_BPS || 2_000_000_000) || 2_000_000_000);
+const USAGE_PLAUSIBILITY_BURST_BYTES = Math.max(64 * 1024 * 1024, Number(process.env.USAGE_PLAUSIBILITY_BURST_BYTES || 512 * 1024 * 1024) || 512 * 1024 * 1024);
+const USAGE_REPAIR_MIN_CORRUPT_DELTA_BYTES = Math.max(100 * 1024 * 1024 * 1024, Number(process.env.USAGE_REPAIR_MIN_CORRUPT_DELTA_BYTES || 500 * 1024 * 1024 * 1024) || 500 * 1024 * 1024 * 1024);
 const usageAnomalyNoticeCache = new Map();
+const RETAINED_USAGE_AUDIT_EVENTS = new Set([
+  'large_delta',
+  'auto_heal_replay',
+  'overwrite',
+  'admin_reset',
+  'admin_repair_replay',
+  'admin_repair_outlier',
+  'baseline_rebased'
+]);
 
 function shouldLogUsageAnomaly(customerId, eventType, at = new Date()) {
   const ref = at instanceof Date && !Number.isNaN(at.getTime()) ? at : new Date();
-  const key = `${eventType}:${ref.getFullYear()}-${ref.getMonth() + 1}`;
+  const key = `${Number(customerId) || 0}:${eventType}:${ref.getFullYear()}-${ref.getMonth() + 1}`;
   const now = Date.now();
   const last = Number(usageAnomalyNoticeCache.get(key) || 0);
   if ((now - last) < USAGE_ANOMALY_NOTICE_TTL_MS) return false;
@@ -46,6 +59,11 @@ function parseUptimeToSeconds(value) {
 }
 
 function createAuditLog(customerId, eventType, payload = {}, at = new Date()) {
+  const normalizedEventType = String(eventType || 'sync').trim().toLowerCase();
+  if (!RETAINED_USAGE_AUDIT_EVENTS.has(normalizedEventType)) {
+    return { changes: 0, lastInsertRowid: 0, skipped: true };
+  }
+
   const refDate = at instanceof Date ? at : new Date(at);
   const month = refDate.getMonth() + 1;
   const year = refDate.getFullYear();
@@ -61,7 +79,7 @@ function createAuditLog(customerId, eventType, payload = {}, at = new Date()) {
     customerId,
     month,
     year,
-    eventType || 'sync',
+    normalizedEventType,
     Math.max(0, Number(payload.storedBytesIn || 0)),
     Math.max(0, Number(payload.storedBytesOut || 0)),
     Math.max(0, Number(payload.observedBytesIn || 0)),
@@ -96,14 +114,80 @@ function getRuntimeSnapshot(customerId) {
   `).get(customerId);
 }
 
+function getJakartaDateKey(at = new Date()) {
+  const refDate = at instanceof Date ? at : new Date(at);
+  const safeDate = Number.isNaN(refDate.getTime()) ? new Date() : refDate;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(safeDate);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function addDailyUsage(customerId, deltaIn, deltaOut, at = new Date()) {
+  const normalizedIn = Math.max(0, Number(deltaIn || 0));
+  const normalizedOut = Math.max(0, Number(deltaOut || 0));
+  if (normalizedIn <= 0 && normalizedOut <= 0) return { changes: 0 };
+  return db.prepare(`
+    INSERT INTO customer_usage_daily (customer_id, usage_date, bytes_in, bytes_out, updated_at)
+    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(customer_id, usage_date) DO UPDATE SET
+      bytes_in = customer_usage_daily.bytes_in + excluded.bytes_in,
+      bytes_out = customer_usage_daily.bytes_out + excluded.bytes_out,
+      updated_at = CURRENT_TIMESTAMP
+  `).run(customerId, getJakartaDateKey(at), normalizedIn, normalizedOut);
+}
+
+function getDailyUsage(customerId, days = 31, at = new Date()) {
+  const safeDays = Math.max(1, Math.min(366, Number(days || 31) || 31));
+  const endDate = getJakartaDateKey(at);
+  return db.prepare(`
+    SELECT usage_date, bytes_in, bytes_out, (bytes_in + bytes_out) AS total_bytes, updated_at
+    FROM customer_usage_daily
+    WHERE customer_id = ?
+      AND usage_date <= ?
+    ORDER BY usage_date DESC
+    LIMIT ?
+  `).all(customerId, endDate, safeDays).reverse();
+}
+
 function getCurrentPeriodUsage(customerId, at = new Date()) {
   const refDate = at instanceof Date ? at : new Date(at);
   return getUsage(customerId, refDate.getMonth() + 1, refDate.getFullYear());
 }
 
 function parseDateMs(value) {
-  const parsed = Date.parse(value || '');
+  const raw = String(value || '').trim();
+  const sqliteUtc = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw)
+    ? `${raw.replace(' ', 'T')}Z`
+    : raw;
+  const parsed = Date.parse(sqliteUtc);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function getPlausibleDeltaLimit(runtimeSnapshot, resetState, incomingUptimeSeconds, at = new Date()) {
+  if (!runtimeSnapshot) return Number.POSITIVE_INFINITY;
+  const refDate = at instanceof Date ? at : new Date(at);
+  const previousSeenMs = parseDateMs(runtimeSnapshot.last_seen_at || runtimeSnapshot.updated_at);
+  const elapsedSeconds = previousSeenMs && !Number.isNaN(refDate.getTime())
+    ? Math.max(1, Math.ceil((refDate.getTime() - previousSeenMs) / 1000))
+    : 60;
+  const observationSeconds = resetState?.looksLikeRealReset && Number(incomingUptimeSeconds || 0) > 0
+    ? Math.max(elapsedSeconds, Number(incomingUptimeSeconds))
+    : elapsedSeconds;
+  return USAGE_PLAUSIBILITY_BURST_BYTES + ((USAGE_MAX_PLAUSIBLE_BPS / 8) * observationSeconds);
+}
+
+function hasFreshDailyBaseline(runtimeSnapshot, at = new Date()) {
+  if (!runtimeSnapshot) return false;
+  const refDate = at instanceof Date ? at : new Date(at);
+  const lastSeenMs = parseDateMs(runtimeSnapshot.last_seen_at || runtimeSnapshot.updated_at);
+  if (!lastSeenMs || Number.isNaN(refDate.getTime())) return false;
+  const ageMs = refDate.getTime() - lastSeenMs;
+  return ageMs >= 0 && ageMs <= DAILY_USAGE_FRESH_BASELINE_MS;
 }
 
 function hasMeaningfulUptime(value) {
@@ -153,6 +237,7 @@ function getUsageSnapshotMeta(customerId, at = new Date()) {
   return {
     usage,
     runtime,
+    daily: getDailyUsage(customerId, 31, refDate),
     updatedAt,
     updatedAtMs,
     freshnessSeconds,
@@ -387,6 +472,59 @@ function getUsageReplayCorrection(customerId, at = new Date(), snapshot = {}) {
   };
 }
 
+function getUsageOutlierCorrection(customerId, at = new Date(), snapshot = {}) {
+  const refDate = at instanceof Date ? at : new Date(at);
+  const month = refDate.getMonth() + 1;
+  const year = refDate.getFullYear();
+  const usage = snapshot.usage || getUsage(customerId, month, year);
+  const runtime = snapshot.runtime || getRuntimeSnapshot(customerId);
+  if (!usage) return null;
+
+  const lastRepairId = Number(db.prepare(`
+    SELECT COALESCE(MAX(id), 0) AS id
+    FROM usage_audit_logs
+    WHERE customer_id = ? AND period_month = ? AND period_year = ?
+      AND event_type = 'admin_repair_outlier'
+  `).get(customerId, month, year)?.id || 0);
+  const outliers = db.prepare(`
+    SELECT id, created_at, delta_bytes_in, delta_bytes_out, note
+    FROM usage_audit_logs
+    WHERE customer_id = ? AND period_month = ? AND period_year = ?
+      AND event_type = 'large_delta' AND id > ?
+      AND (delta_bytes_in + delta_bytes_out) >= ?
+      AND note NOT LIKE 'Rejected implausible usage delta.%'
+    ORDER BY id ASC
+  `).all(customerId, month, year, lastRepairId, USAGE_REPAIR_MIN_CORRUPT_DELTA_BYTES);
+  if (!outliers.length) return null;
+
+  const corruptBytesIn = outliers.reduce((sum, row) => sum + Math.max(0, Number(row.delta_bytes_in || 0)), 0);
+  const corruptBytesOut = outliers.reduce((sum, row) => sum + Math.max(0, Number(row.delta_bytes_out || 0)), 0);
+  const currentUsageIn = Math.max(0, Number(usage.bytes_in || 0));
+  const currentUsageOut = Math.max(0, Number(usage.bytes_out || 0));
+  const correctedUsageIn = Math.max(0, currentUsageIn - corruptBytesIn);
+  const correctedUsageOut = Math.max(0, currentUsageOut - corruptBytesOut);
+  const savedBytes = (currentUsageIn - correctedUsageIn) + (currentUsageOut - correctedUsageOut);
+  if (savedBytes < USAGE_REPLAY_TOLERANCE_BYTES) return null;
+
+  return {
+    correctionType: 'outlier',
+    refDate,
+    usage,
+    runtime,
+    correctedUsageIn,
+    correctedUsageOut,
+    correctedTotal: correctedUsageIn + correctedUsageOut,
+    savedBytes,
+    outlierIds: outliers.map((row) => Number(row.id)),
+    anchor: { createdAt: outliers[0].created_at }
+  };
+}
+
+function getUsageCorrection(customerId, at = new Date(), snapshot = {}) {
+  return getUsageReplayCorrection(customerId, at, snapshot)
+    || getUsageOutlierCorrection(customerId, at, snapshot);
+}
+
 function canPerformSemiLiveSync(customerId, at = new Date(), meta = {}) {
   const refDate = at instanceof Date ? at : new Date(at);
   const snapshotMeta = getUsageSnapshotMeta(customerId, refDate);
@@ -484,6 +622,22 @@ const syncUsageTotalsTx = db.transaction((customerId, totalIn, totalOut, at = ne
           deltaBytesOut: 0,
           note: `Ignored lower counters without session reset. source=${String(meta.source || '')}`
         }, refDate);
+        const previousSeenMs = parseDateMs(runtimeSnapshot?.last_seen_at || runtimeSnapshot?.updated_at);
+        const staleBaseline = previousSeenMs && refDate.getTime() - previousSeenMs > DAILY_USAGE_FRESH_BASELINE_MS;
+        if (staleBaseline && normalizedTotal > 0 && hasMeaningfulUptime(incomingUptimeSeconds)) {
+          // The unobserved interval cannot be assigned to a day. Keep recorded
+          // totals and resume accounting from the current verified counters.
+          saveRuntimeSnapshot(customerId, normalizedIn, normalizedOut, refDate, { ...meta, uptimeSeconds: incomingUptimeSeconds });
+          createAuditLog(customerId, 'baseline_rebased', {
+            storedBytesIn: Number(currentUsage?.bytes_in || 0), storedBytesOut: Number(currentUsage?.bytes_out || 0),
+            observedBytesIn: normalizedIn, observedBytesOut: normalizedOut, deltaBytesIn: 0, deltaBytesOut: 0,
+            note: 'Rebased stale lower counters without charging unobserved traffic. source=' + String(meta.source || '')
+          }, refDate);
+          return { deltaIn: 0, deltaOut: 0, totalIn: normalizedIn, totalOut: normalizedOut, baselineRebased: true };
+        }
+        // A rejected sample must not keep moving the age/session of the last
+        // accepted baseline; otherwise a reused session ID can block it forever.
+        return { deltaIn: 0, deltaOut: 0, totalIn: effectiveSnapshotIn, totalOut: effectiveSnapshotOut, rejectedReason: 'counter-drop' };
       }
     } else {
       deltaIn = normalizedIn - Number(fallbackSnapshot.last_total_bytes_in || 0);
@@ -494,10 +648,49 @@ const syncUsageTotalsTx = db.transaction((customerId, totalIn, totalOut, at = ne
     deltaOut = normalizedOut;
   }
 
+  const deltaTotalBeforeGuard = deltaIn + deltaOut;
+  const plausibleDeltaLimit = getPlausibleDeltaLimit(
+    runtimeSnapshot,
+    resetState,
+    incomingUptimeSeconds,
+    refDate
+  );
+  if (runtimeSnapshot && deltaTotalBeforeGuard > plausibleDeltaLimit) {
+    anomalyGuardApplied = true;
+    effectiveSnapshotIn = Math.max(0, Number(fallbackSnapshot?.last_total_bytes_in || 0));
+    effectiveSnapshotOut = Math.max(0, Number(fallbackSnapshot?.last_total_bytes_out || 0));
+    if (shouldLogUsageAnomaly(customerId, 'implausible_delta', refDate)) {
+      // Pertahankan baseline lama agar observasi sesaat yang salah tidak merusak
+      // data. Audit dan log cukup sekali per pelanggan selama cooldown supaya
+      // polling per menit tidak memenuhi database dengan kejadian identik.
+      createAuditLog(customerId, 'large_delta', {
+        storedBytesIn: Number(currentUsage?.bytes_in || 0),
+        storedBytesOut: Number(currentUsage?.bytes_out || 0),
+        observedBytesIn: normalizedIn,
+        observedBytesOut: normalizedOut,
+        deltaBytesIn: deltaIn,
+        deltaBytesOut: deltaOut,
+        note: `Rejected implausible usage delta. limitBytes=${Math.floor(plausibleDeltaLimit)} source=${String(meta.source || '')}`
+      }, refDate);
+      logger.warn(`[usage] Delta tidak masuk akal ditolak untuk customer ${customerId}. delta=${deltaTotalBeforeGuard} limit=${Math.floor(plausibleDeltaLimit)} source=${String(meta.source || '-')}`);
+    }
+    // Jangan majukan last_seen_at untuk sampel yang ditolak. Jika beberapa
+    // polling sebelumnya gagal, batas kewajaran harus bertambah mengikuti
+    // umur baseline terakhir yang benar; memajukan waktu di sini membuat
+    // pelanggan terkunci pada batas satu menit selamanya.
+    return {
+      deltaIn: 0,
+      deltaOut: 0,
+      totalIn: effectiveSnapshotIn,
+      totalOut: effectiveSnapshotOut,
+      anomalyGuardApplied,
+      healedByOverwrite: false,
+      rejectedReason: 'implausible-delta',
+      plausibleDeltaLimit
+    };
+  }
+
   if (currentUsage && runtimeSnapshot) {
-    const currentStoredTotal = Number(currentUsage.bytes_in || 0) + Number(currentUsage.bytes_out || 0);
-    const currentObservedTotal = normalizedTotal;
-    const deltaTotal = deltaIn + deltaOut;
     const replayCorrection = getUsageReplayCorrection(customerId, refDate, {
       usage: currentUsage,
       runtime: {
@@ -543,34 +736,15 @@ const syncUsageTotalsTx = db.transaction((customerId, totalIn, totalOut, at = ne
         healedByOverwrite: true
       };
     }
-
-    const suspiciousInflation =
-      currentStoredTotal > (currentObservedTotal * 6) &&
-      currentStoredTotal > 50 * 1024 * 1024 * 1024 &&
-      currentObservedTotal > 0 &&
-      previousObservedTotal > 0 &&
-      currentObservedTotal <= (previousObservedTotal * 1.5) &&
-      deltaTotal <= (1024 * 1024 * 1024);
-
-    if (suspiciousInflation) {
-      anomalyGuardApplied = true;
-      if (shouldLogUsageAnomaly(customerId, 'suspicious_inflation', refDate)) {
-        logger.warn(`[usage] Anomali usage terdeteksi untuk customer ${customerId}. Total bulanan tidak diubah otomatis; simpan audit untuk review manual. stored=${currentStoredTotal} observed=${currentObservedTotal} prev=${previousObservedTotal}`);
-        createAuditLog(customerId, 'suspicious_inflation', {
-          storedBytesIn: Number(currentUsage.bytes_in || 0),
-          storedBytesOut: Number(currentUsage.bytes_out || 0),
-          observedBytesIn: normalizedIn,
-          observedBytesOut: normalizedOut,
-          deltaBytesIn: deltaIn,
-          deltaBytesOut: deltaOut,
-          note: `Suspicious usage anomaly detected; no automatic overwrite. previousObserved=${previousObservedTotal}`
-        }, refDate);
-      }
-    }
   }
 
   if (deltaIn > 0 || deltaOut > 0 || !fallbackSnapshot) {
     updateUsage(customerId, deltaIn, deltaOut, normalizedIn, normalizedOut, refDate);
+    // Counter sesi pertama atau baseline yang lama tetap memperbarui total
+    // bulanan, tetapi tidak boleh dianggap seluruhnya sebagai pemakaian hari ini.
+    if (hasFreshDailyBaseline(runtimeSnapshot, refDate)) {
+      addDailyUsage(customerId, deltaIn, deltaOut, refDate);
+    }
 
     const deltaTotal = deltaIn + deltaOut;
     if (deltaTotal >= (5 * 1024 * 1024 * 1024)) {
@@ -727,7 +901,7 @@ function resetUsageForCurrentPeriod(customerId, baselineIn = 0, baselineOut = 0,
 }
 
 function repairUsageReplayForCurrentPeriod(customerId, at = new Date()) {
-  const correction = getUsageReplayCorrection(customerId, at);
+  const correction = getUsageCorrection(customerId, at);
   if (!correction) {
     return { repaired: false, reason: 'no-correction' };
   }
@@ -741,14 +915,17 @@ function repairUsageReplayForCurrentPeriod(customerId, at = new Date()) {
     Number(runtime.last_total_bytes_out || 0),
     refDate
   );
-  createAuditLog(customerId, 'admin_repair_replay', {
+  const correctionType = correction.correctionType === 'outlier' ? 'outlier' : 'replay';
+  createAuditLog(customerId, correctionType === 'outlier' ? 'admin_repair_outlier' : 'admin_repair_replay', {
     storedBytesIn: Number(usage.bytes_in || 0),
     storedBytesOut: Number(usage.bytes_out || 0),
     observedBytesIn: Number(runtime.last_total_bytes_in || 0),
     observedBytesOut: Number(runtime.last_total_bytes_out || 0),
     deltaBytesIn: Math.max(0, Number(usage.bytes_in || 0) - correctedUsageIn),
     deltaBytesOut: Math.max(0, Number(usage.bytes_out || 0) - correctedUsageOut),
-    note: `Replay anchor ${anchor.createdAt}. savedBytes=${savedBytes}`
+    note: correctionType === 'outlier'
+      ? `Removed corrupt usage deltas auditIds=${(correction.outlierIds || []).join(',')}. savedBytes=${savedBytes}`
+      : `Replay anchor ${anchor.createdAt}. savedBytes=${savedBytes}`
   }, refDate);
 
   return {
@@ -759,6 +936,7 @@ function repairUsageReplayForCurrentPeriod(customerId, at = new Date()) {
     afterBytesIn: correctedUsageIn,
     afterBytesOut: correctedUsageOut,
     savedBytes,
+    correctionType,
     anchorCreatedAt: anchor.createdAt
   };
 }
@@ -825,7 +1003,7 @@ function listUsageReplayAuditCurrentPeriod(at = new Date(), options = {}) {
     const ratio = runtimeTotalBytes > 0
       ? (storedTotalBytes / runtimeTotalBytes)
       : (storedTotalBytes > 0 ? Number.POSITIVE_INFINITY : 1);
-    const correction = getUsageReplayCorrection(row.id, refDate, {
+    const correction = getUsageCorrection(row.id, refDate, {
       usage: {
         bytes_in: storedBytesIn,
         bytes_out: storedBytesOut,
@@ -841,12 +1019,9 @@ function listUsageReplayAuditCurrentPeriod(at = new Date(), options = {}) {
       }
     });
     const repairable = Boolean(correction);
-    const suspicious = repairable || (
-      storedTotalBytes > 0 &&
-      runtimeTotalBytes > 0 &&
-      diffBytes >= minDiffBytes &&
-      ratio >= minRatio
-    );
+    // A monthly aggregate is expected to exceed the current PPP session
+    // counter after reconnects. Only evidence-backed corrections are shown.
+    const suspicious = repairable;
 
     if (!suspicious) continue;
 
@@ -869,6 +1044,7 @@ function listUsageReplayAuditCurrentPeriod(at = new Date(), options = {}) {
       sessionId: String(row.last_session_id || '').trim(),
       uptimeSeconds: Number(row.last_uptime_seconds || 0) || 0,
       repairable,
+      correctionType: String(correction?.correctionType || (correction ? 'replay' : '')),
       repairSavedBytes: Math.max(0, Number(correction?.savedBytes || 0)),
       repairAfterBytes: Math.max(0, Number(correction?.correctedTotal || runtimeTotalBytes || 0)),
       anchorCreatedAt: String(correction?.anchor?.createdAt || '').trim()
@@ -889,6 +1065,8 @@ module.exports = {
   getUsage,
   getLatestUsageSnapshot,
   getRuntimeSnapshot,
+  getDailyUsage,
+  getJakartaDateKey,
   getUsageSnapshotMeta,
   updateUsage,
   resetUsageCounter,

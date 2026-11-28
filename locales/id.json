@@ -446,7 +446,7 @@
       "received_by": "Diterima Oleh",
       "received_by_placeholder": "Nama petugas / teknisi",
       "notes_optional": "Catatan (opsional)",
-      "notes_placeholder": "Transfer BRI, tunai, dll...",
+      "notes_placeholder": "Transfer, tunai, dll...",
       "confirm_paid": "Konfirmasi Lunas",
       "loading_other_invoices": "Loading tagihan lainnya...",
       "js": {
@@ -526,6 +526,13 @@
       "unpaid_suffix": "tagihan",
       "paid_label": "Lunas",
       "confirm_delete": "Hapus pelanggan ini?",
+      "delete_dialog_title": "Verifikasi Penghapusan Pelanggan",
+      "delete_dialog_warning": "Tindakan ini menghapus profil pelanggan beserta riwayat tagihan dan pembayaran terkait.",
+      "delete_customer_label": "Pelanggan yang akan dihapus",
+      "delete_password_label": "Password Admin",
+      "delete_password_placeholder": "Masukkan password admin",
+      "delete_password_hint": "Password diverifikasi ulang oleh server sebelum data dihapus.",
+      "delete_confirm_button": "Hapus Permanen",
       "actions": {
         "generate_invoice": "Generate Tagihan",
         "pay_invoice": "Bayar Tagihan"

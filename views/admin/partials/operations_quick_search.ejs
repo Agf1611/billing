@@ -1,0 +1,9 @@
+<% if (sidebarSession.isAdmin || sidebarSession.isCashier) { %>
+<dialog id="operationsQuickSearch" aria-labelledby="operationsQuickSearchTitle" class="operations-quick-search">
+  <header><strong id="operationsQuickSearchTitle"><i class="bi bi-search" aria-hidden="true"></i> Pencarian cepat</strong><button type="button" data-operations-search-close aria-label="Tutup pencarian"><i class="bi bi-x-lg" aria-hidden="true"></i></button></header>
+  <form method="GET" action="/admin/operations"><input type="hidden" name="tab" value="search"><label for="operationsQuickQuery">Nama, PPPoE, nomor HP, ID pelanggan, atau invoice</label><div><input id="operationsQuickQuery" type="search" name="q" minlength="2" maxlength="80" autocomplete="off" placeholder="Contoh: Silvia atau INV-123"><button type="submit">Cari</button></div></form>
+  <p data-operations-search-status role="status">Ketik minimal 2 karakter.</p><ul data-operations-search-results aria-label="Hasil pencarian"></ul><nav class="operations-search-shortcuts" aria-label="Pintasan pencarian"><a href="/admin/customers"><i class="bi bi-people" aria-hidden="true"></i> Pelanggan</a><a href="/admin/billing"><i class="bi bi-receipt" aria-hidden="true"></i> Tagihan</a><a href="/admin/operations"><i class="bi bi-clipboard-check" aria-hidden="true"></i> Operasional harian</a></nav>
+  <footer>↑ ↓ pilih hasil · Enter buka · Esc tutup</footer>
+</dialog>
+<link rel="stylesheet" href="/css/operations-quick-search.css?v=20261103-nav3"><script defer src="/js/operations-quick-search.js?v=20261103-nav3"></script>
+<% } %>

@@ -1,7 +1,7 @@
 <%
   const pwaPortalKey = typeof portalKey !== 'undefined' ? String(portalKey || '').trim() : 'customer';
   const pwaManifestBaseHref = typeof manifestPath !== 'undefined' && manifestPath ? String(manifestPath) : (pwaPortalKey === 'customer' ? '/manifest.webmanifest' : `/${pwaPortalKey}/manifest.webmanifest`);
-  const pwaAssetVersion = '20260528-pwa4';
+  const pwaAssetVersion = '20260907-sickas-v11';
   const pwaManifestHref = `${pwaManifestBaseHref}${pwaManifestBaseHref.includes('?') ? '&' : '?'}v=${pwaAssetVersion}`;
   const pwaScope = typeof scope !== 'undefined' && scope ? String(scope) : (pwaPortalKey === 'customer' ? '/customer/' : `/${pwaPortalKey}/`);
   const pwaThemeColor = typeof themeColor !== 'undefined' && themeColor ? String(themeColor) : '#073dcc';
@@ -10,21 +10,25 @@
     admin: '/admin?source=pwa',
     tech: '/tech/login?source=pwa',
     agent: '/agent/login?source=pwa',
-    collector: '/collector/login?source=pwa'
+    collector: '/collector/login?source=pwa',
+    sales: '/sales/login?source=pwa'
   };
   const pwaStartUrl = typeof startUrl !== 'undefined' && startUrl ? String(startUrl) : (pwaStartUrlMap[pwaPortalKey] || '/');
   const pwaLogo = (typeof settings !== 'undefined' && settings && String(settings.pwa_logo_url || '').trim())
     ? String(settings.pwa_logo_url || '').trim()
     : ((typeof settings !== 'undefined' && settings && String(settings.company_logo_url || '').trim())
       ? String(settings.company_logo_url || '').trim()
-      : '/img/mss-logo.png');
+      : '/img/sickas-pwa-512.png');
   const pwaAppTitle = typeof appTitle !== 'undefined' && appTitle ? String(appTitle) : '';
+  const pwaTitleBase = pwaAppTitle || (typeof company !== 'undefined' ? String(company || '') : '') || 'SICKAS';
+  const pwaResolvedTitle = /sickas/i.test(pwaTitleBase) ? pwaTitleBase : `SICKAS ${pwaTitleBase}`;
   const pwaInstallLabelMap = {
     customer: 'Install Pelanggan',
     admin: 'Install Admin',
     tech: 'Install Teknisi',
     agent: 'Install Agent',
-    collector: 'Install Kolektor'
+    collector: 'Install Kolektor',
+    sales: 'Install Sales'
   };
   const pwaInstallLabel = typeof installLabel !== 'undefined' && installLabel
     ? String(installLabel)
@@ -34,15 +38,20 @@
     admin: 'Buka Admin',
     tech: 'Buka Teknisi',
     agent: 'Buka Agent',
-    collector: 'Buka Kolektor'
+    collector: 'Buka Kolektor',
+    sales: 'Buka Sales'
   };
   const pwaOpenLabel = pwaOpenLabelMap[pwaPortalKey] || 'Buka Aplikasi';
 %>
 <link rel="manifest" href="<%= pwaManifestHref %>">
+<% if (['admin', 'tech'].includes(pwaPortalKey)) { %>
+<link rel="stylesheet" href="/css/staff-app-update.css?v=20261111">
+<script src="/js/staff-app-update.js?v=20261111" defer></script>
+<% } %>
 <meta name="theme-color" content="<%= pwaThemeColor %>">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="<%= pwaAppTitle || company || 'PT Media Solusi Sukses' %>">
+<meta name="apple-mobile-web-app-title" content="<%= pwaResolvedTitle %>">
 <link rel="apple-touch-icon" href="<%= pwaLogo %>">
 <link rel="icon" href="<%= pwaLogo %>">
 <style>
@@ -102,6 +111,7 @@
 </style>
 <script>
   (function () {
+    if (/SICKAS(?:Admin|Technician)App\//i.test(String(navigator.userAgent || ''))) return;
     if (!('serviceWorker' in navigator)) return;
     var portalKey = <%- JSON.stringify(pwaPortalKey) %>;
     var installLabel = <%- JSON.stringify(pwaInstallLabel) %>;

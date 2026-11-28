@@ -1,0 +1,27 @@
+<section class="sales-hero">
+  <div><span>Internet lebih dekat</span><h1>Untuk desa kita.</h1><p>Ayo perluas jangkauan dan bantu lebih banyak keluarga terhubung.</p></div>
+  <div class="sales-hero-art" aria-hidden="true"><i class="bi bi-broadcast-pin"></i><span class="hero-house"><i class="bi bi-house-heart"></i></span><span class="hero-wave one"></span><span class="hero-wave two"></span></div>
+</section>
+<section>
+  <div class="sales-section-head"><div><span>Ringkasan hari ini</span><h2>Performa Sales</h2></div><a href="/sales/prospects">Lihat semua <i class="bi bi-arrow-right"></i></a></div>
+  <div class="sales-stats">
+    <a href="/sales/prospects?status=pending" class="sales-stat"><span class="stat-icon is-blue"><i class="bi bi-people"></i></span><strong><%= stats.active||0 %></strong><span>Prospek Aktif</span></a>
+    <a href="/sales/commissions?status=waiting_first_payment" class="sales-stat"><span class="stat-icon is-orange"><i class="bi bi-hourglass-split"></i></span><strong><%= stats.waiting||0 %></strong><span>Menunggu Bayar</span></a>
+    <a href="/sales/customers" class="sales-stat"><span class="stat-icon is-green"><i class="bi bi-router"></i></span><strong><%= stats.customer_count||0 %></strong><span>Pelanggan Saya</span></a>
+    <a href="/sales/commissions?status=paid" class="sales-stat"><span class="stat-icon is-purple"><i class="bi bi-wallet2"></i></span><strong class="is-money">Rp <%= Number(stats.paid_month||0).toLocaleString('id-ID') %></strong><span>Dibayar Bulan Ini</span></a>
+  </div>
+</section>
+<section>
+  <div class="sales-section-head"><div><span>Akses cepat</span><h2>Mau kerjakan apa?</h2></div></div>
+  <div class="sales-quick-grid">
+    <a class="quick-action is-primary" href="/sales/prospects/new"><i class="bi bi-plus-lg"></i><span>Tambah<br>Prospek</span></a>
+    <a class="quick-action" href="/sales/customers"><i class="bi bi-people"></i><span>Lihat<br>Pelanggan</span></a>
+    <a class="quick-action" href="/sales/commissions"><i class="bi bi-coin"></i><span>Cek<br>Komisi</span></a>
+    <% if(Number(account.can_collect||0)===1){ %><a class="quick-action" href="/sales/collections"><i class="bi bi-receipt-cutoff"></i><span>Tagih<br>Pelanggan</span></a><% }else{ %><a class="quick-action" href="/sales/notifications"><i class="bi bi-bell"></i><span>Lihat<br>Notifikasi</span></a><% } %>
+  </div>
+</section>
+<section>
+  <div class="sales-section-head"><div><span>Aktivitas terbaru</span><h2>Prospek Terbaru</h2></div><a href="/sales/prospects">Lihat semua <i class="bi bi-arrow-right"></i></a></div>
+  <% if(!recent.length){ %><%- include('../components/empty_state',{icon:'person-plus',heading:'Belum ada prospek',description:'Mulai tambahkan calon pelanggan untuk memperluas jaringan SICKAS.',actionHref:'/sales/prospects/new',actionLabel:'Tambah Prospek'}) %>
+  <% }else{ %><div class="sales-list"><% recent.forEach(prospect=>{ %><%- include('../components/prospect_card',{prospect}) %><% }) %></div><% } %>
+</section>

@@ -1,0 +1,16 @@
+<section class="registration-terms" data-registration-terms aria-labelledby="terms-title">
+  <div class="terms-intro"><h2 id="terms-title">Sebelum mulai</h2><p>Baca ketentuan hingga akhir sebelum melanjutkan.</p></div>
+  <div class="terms-summary"><i class="bi bi-info-circle" aria-hidden="true"></i><p>Estimasi pemasangan <strong>Rp300.000</strong>. Biaya akhir dan jadwal dikonfirmasi setelah pengecekan lokasi.</p></div>
+  <div class="terms-document" tabindex="0" role="region" aria-label="Dokumen ketentuan berlangganan, gulir untuk membaca" data-terms-document>
+    <% registrationTerms.sections.forEach(function(section, index) { %>
+      <section><h3><span><%= String(index + 1).padStart(2, '0') %></span> <%= section.title %></h3>
+      <% if (section.items.length) { %><ul><% section.items.forEach(function(item) { %><li><%= item %></li><% }); %></ul><% } %>
+      <% section.paragraphs.forEach(function(paragraph) { %><p><%= paragraph %></p><% }); %></section>
+    <% }); %>
+    <p class="terms-version">Versi <%= registrationTerms.version %> · Disesuaikan dari ketentuan SICKAS WiFi.</p>
+  </div>
+  <div class="terms-progress"><progress max="100" value="0" data-terms-progress aria-label="Kemajuan membaca ketentuan"></progress><small data-terms-status aria-live="polite">Gulir hingga akhir untuk melanjutkan.</small></div>
+  <label class="terms-consent"><input type="checkbox" data-terms-consent disabled><span>Saya telah membaca dan menyetujui ketentuan berlangganan.</span></label>
+  <button type="button" class="auth-primary" data-terms-next disabled>Lanjut ke data pemasangan <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+  <noscript><p class="auth-alert">Aktifkan JavaScript untuk membaca ketentuan dan melanjutkan pendaftaran.</p></noscript>
+</section>

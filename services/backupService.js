@@ -4,6 +4,7 @@
  * serta restore aman saat aplikasi sedang berjalan.
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const Database = require('better-sqlite3');
 const db = require('../config/database');
@@ -197,20 +198,38 @@ async function backupAll() {
 
 function validateDatabaseFile(filePath) {
   let probeDb;
+  let probeDir;
   try {
-    probeDb = new Database(filePath, { readonly: true, fileMustExist: true });
+    // Database hasil backup tetap membawa journal_mode WAL. Membukanya langsung
+    // dapat membuat file -shm/-wal di folder backup. Validasi salinan terisolasi
+    // agar riwayat backup hanya berisi artefak yang memang dapat dipulihkan.
+    probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sickas-backup-validate-'));
+    const probePath = path.join(probeDir, 'probe.db');
+    fs.copyFileSync(filePath, probePath);
+    probeDb = new Database(probePath, { readonly: true, fileMustExist: true });
     const rows = probeDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all();
     const tables = rows.map((row) => row.name);
     const missingTables = ESSENTIAL_DATABASE_TABLES.filter((name) => !tables.includes(name));
     if (missingTables.length) {
       throw new Error(`Backup database tidak cocok. Tabel penting hilang: ${missingTables.join(', ')}`);
     }
-    return { success: true, tables };
+    const quickCheck = probeDb.pragma('quick_check', { simple: true });
+    if (String(quickCheck || '').toLowerCase() !== 'ok') {
+      throw new Error(`Integritas backup database gagal: ${String(quickCheck || 'hasil kosong')}`);
+    }
+    const rowCounts = Object.fromEntries(ESSENTIAL_DATABASE_TABLES.map((tableName) => [
+      tableName,
+      Number(probeDb.prepare(`SELECT COUNT(*) AS total FROM ${quoteIdentifier(tableName)}`).get()?.total || 0)
+    ]));
+    return { success: true, tables, quickCheck: 'ok', rowCounts };
   } catch (error) {
     return { success: false, error: error.message };
   } finally {
     if (probeDb) {
       try { probeDb.close(); } catch (_error) {}
+    }
+    if (probeDir) {
+      try { fs.rmSync(probeDir, { recursive: true, force: true }); } catch (_error) {}
     }
   }
 }
@@ -438,7 +457,7 @@ async function importAndRestore(file, declaredType) {
 function listBackups() {
   try {
     ensureBackupDir();
-    const files = fs.readdirSync(backupDir);
+    const files = fs.readdirSync(backupDir).filter((fileName) => !/\.(?:db|sqlite|sqlite3)-(?:shm|wal)$/i.test(fileName));
     const backups = files.map((fileName) => {
       const filePath = path.join(backupDir, fileName);
       const stats = fs.statSync(filePath);
@@ -577,11 +596,16 @@ function runScheduledBackupMaintenance() {
 function scheduleAutoBackup() {
   const nodeCron = require('node-cron');
   const enabled = getSetting('auto_backup_enabled', true);
-  const schedule = getSetting('auto_backup_schedule', '0 2 * * *');
+  const configuredSchedule = String(getSetting('auto_backup_schedule', '0 2 * * *') || '').trim();
+  const schedule = nodeCron.validate(configuredSchedule) ? configuredSchedule : '0 2 * * *';
 
   if (!enabled) {
     logger.info('[Backup] Auto backup disabled');
     return;
+  }
+
+  if (schedule !== configuredSchedule) {
+    logger.warn(`[Backup] Jadwal "${configuredSchedule}" tidak valid; memakai jadwal aman ${schedule}`);
   }
 
   nodeCron.schedule(schedule, async () => {

@@ -1,0 +1,26 @@
+name: Instalasi dan QA
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  fresh-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --omit=dev
+      - run: npm run qa
+      - run: npm run test:billing
+      - run: npm run test:install
+      - run: npm run test:update
+      - run: npm run test:network-operations
+      - run: npm run test:network-planning
+      - run: npm run test:network-incidents

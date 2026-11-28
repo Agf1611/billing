@@ -1,0 +1,6 @@
+<section class="sales-empty">
+  <span class="sales-empty-icon"><i class="bi bi-<%= icon||'person-plus' %>"></i></span>
+  <strong><%= heading %></strong>
+  <% if(typeof description!=='undefined'&&description){ %><p><%= description %></p><% } %>
+  <% if(typeof actionHref!=='undefined'&&actionHref){ %><a href="<%= actionHref %>" class="sales-primary"><i class="bi bi-plus-lg"></i><%= actionLabel||'Tambah Prospek' %></a><% } %>
+</section>

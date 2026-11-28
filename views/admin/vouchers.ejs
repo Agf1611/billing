@@ -30,6 +30,13 @@
     .voucher-mobile-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
     .voucher-mobile-actions .btn { flex:1 1 140px; justify-content:center; }
     .voucher-empty { padding:18px 16px; text-align:center; color:var(--muted); border:1px dashed var(--border); border-radius:18px; }
+    .voucher-report-stats{grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 14px}
+    .voucher-report-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .voucher-report-table-wrap{overflow-x:auto}
+    .voucher-report-table{width:100%;border-collapse:collapse}
+    .voucher-report-table th,.voucher-report-table td{padding:9px 10px;border-bottom:1px solid var(--border);font-size:12px;text-align:left;white-space:nowrap}
+    .voucher-report-table th{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.04em}
+    .voucher-report-table td.num,.voucher-report-table th.num{text-align:right}
     body[data-theme="light"] .suite-card,
     body[data-theme="light"] .voucher-mobile-card,
     body[data-theme="light"] .voucher-empty{
@@ -50,6 +57,8 @@
       .kv .btn { width:100%; justify-content:center; }
       .voucher-mobile-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
       .voucher-mobile-actions .btn { width:100%; min-height:40px; }
+      .voucher-report-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .voucher-report-grid{grid-template-columns:1fr}
       .tbl-wrap { display:none; }
       .voucher-mobile-list { display:block; }
       .suite-topbar-shortcuts{display:flex;grid-template-columns:none;width:auto}
@@ -103,11 +112,46 @@
       <a href="/admin/routers" class="mtab <%= mTab==='routers' ? 'active' : '' %>"><i class="bi bi-hdd-network"></i> Router</a>
     </div>
 
+    <%- include('../partials/voucher_history', { historyEndpoint: '/admin/agents/voucher-history' }) %>
+
     <div class="stat-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px">
       <div class="sc p"><i class="bi bi-collection sc-icon"></i><div class="sc-label"><%= t('admin.vouchers.stats.batches', 'Batch') %></div><div class="sc-val" id="stat-batches">0</div></div>
       <div class="sc s"><i class="bi bi-ticket sc-icon"></i><div class="sc-label"><%= t('admin.vouchers.stats.vouchers', 'Voucher') %></div><div class="sc-val" id="stat-vouchers">0</div></div>
       <div class="sc w"><i class="bi bi-check2-circle sc-icon"></i><div class="sc-label"><%= t('admin.vouchers.stats.used', 'Terpakai') %></div><div class="sc-val" id="stat-used">0</div></div>
       <div class="sc d"><i class="bi bi-circle sc-icon"></i><div class="sc-label"><%= t('admin.vouchers.stats.unused', 'Belum') %></div><div class="sc-val" id="stat-unused">0</div></div>
+    </div>
+
+    <div class="card admin-compact-card suite-card" style="margin-bottom:14px">
+      <div class="card-hd">
+        <div>
+          <h6><i class="bi bi-bar-chart-line"></i> Laporan Bulanan Voucher</h6>
+          <div class="hint">Batch dihitung saat voucher tercatat terjual atau pertama kali terpakai. Pembelian online dihitung setelah pembayaran berhasil.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input class="fc" id="voucher-report-month" type="month" value="<%= typeof adminReportingPeriod !== 'undefined' ? adminReportingPeriod.ym : new Date().toISOString().slice(0, 7) %>" onchange="loadVoucherReport()" style="width:auto">
+          <button class="btn btn-g btn-sm" type="button" onclick="loadVoucherReport()"><i class="bi bi-arrow-clockwise"></i> Muat</button>
+        </div>
+      </div>
+      <div class="card-bd">
+        <div class="stat-grid voucher-report-stats">
+          <div class="sc p"><i class="bi bi-ticket-detailed sc-icon"></i><div class="sc-label">Terjual</div><div class="sc-val" id="report-total-count">0</div></div>
+          <div class="sc s"><i class="bi bi-cash-stack sc-icon"></i><div class="sc-label">Omzet</div><div class="sc-val" id="report-total-amount">Rp 0</div></div>
+          <div class="sc w"><i class="bi bi-globe2 sc-icon"></i><div class="sc-label">Online</div><div class="sc-val" id="report-online-count">0</div><div class="hint" id="report-online-amount">Rp 0</div></div>
+          <div class="sc d"><i class="bi bi-printer sc-icon"></i><div class="sc-label">Batch / Agen</div><div class="sc-val" id="report-batch-count">0</div><div class="hint" id="report-batch-amount">Rp 0</div></div>
+        </div>
+        <div class="voucher-report-grid">
+          <div>
+            <h6 style="margin:0 0 8px">Per Paket</h6>
+            <div class="voucher-report-table-wrap"><table class="voucher-report-table"><thead><tr><th>Paket</th><th class="num">Voucher</th><th class="num">Omzet</th></tr></thead><tbody id="voucher-report-profiles"><tr><td colspan="3" class="text-muted">Memuat...</td></tr></tbody></table></div>
+          </div>
+          <div>
+            <h6 style="margin:0 0 8px">Per Metode / Sumber</h6>
+            <div class="voucher-report-table-wrap"><table class="voucher-report-table"><thead><tr><th>Metode</th><th class="num">Voucher</th><th class="num">Omzet</th></tr></thead><tbody id="voucher-report-methods"><tr><td colspan="3" class="text-muted">Memuat...</td></tr></tbody></table></div>
+          </div>
+        </div>
+        <h6 style="margin:16px 0 8px">Transaksi Terbaru Bulan Ini</h6>
+        <div class="voucher-report-table-wrap"><table class="voucher-report-table"><thead><tr><th>Waktu</th><th>Kode / Pembeli</th><th>Paket</th><th>Sumber</th><th>Metode</th><th class="num">Nominal</th></tr></thead><tbody id="voucher-report-recent"><tr><td colspan="6" class="text-muted">Memuat...</td></tr></tbody></table></div>
+      </div>
     </div>
 
     <div class="card admin-compact-card suite-card suite-card-accent" style="margin-bottom:14px">
@@ -360,6 +404,46 @@
     el.appendChild(div);
   }
 
+  function formatVoucherMoney(value) {
+    return `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
+  }
+
+  function renderVoucherReportRows(targetId, rows, labelKey) {
+    const target = document.getElementById(targetId);
+    const items = Array.isArray(rows) ? rows : [];
+    target.innerHTML = items.length ? items.map((row) => `<tr><td>${escapeHtml(row[labelKey] || row.label || '-')}</td><td class="num">${Number(row.count || 0).toLocaleString('id-ID')}</td><td class="num">${formatVoucherMoney(row.amount)}</td></tr>`).join('') : '<tr><td colspan="3" class="text-muted">Belum ada penjualan.</td></tr>';
+  }
+
+  async function loadVoucherReport() {
+    const month = document.getElementById('voucher-report-month')?.value || '';
+    const routerId = getRouterId();
+    const query = new URLSearchParams({ month });
+    if (routerId) query.set('routerId', routerId);
+    try {
+      const response = await fetch(`/admin/api/vouchers/monthly-report?${query.toString()}`);
+      const report = await response.json();
+      if (!response.ok) throw new Error(report.error || 'Gagal memuat laporan voucher');
+      const summary = report.summary || {};
+      document.getElementById('report-total-count').textContent = Number(summary.count || 0).toLocaleString('id-ID');
+      document.getElementById('report-total-amount').textContent = formatVoucherMoney(summary.amount);
+      document.getElementById('report-online-count').textContent = Number(summary.online_count || 0).toLocaleString('id-ID');
+      document.getElementById('report-online-amount').textContent = formatVoucherMoney(summary.online_amount);
+      document.getElementById('report-batch-count').textContent = Number(summary.batch_count || 0).toLocaleString('id-ID');
+      document.getElementById('report-batch-amount').textContent = formatVoucherMoney(summary.batch_amount);
+      renderVoucherReportRows('voucher-report-profiles', report.profiles, 'label');
+      renderVoucherReportRows('voucher-report-methods', report.payment_methods, 'label');
+      const recent = Array.isArray(report.recent) ? report.recent : [];
+      document.getElementById('voucher-report-recent').innerHTML = recent.length ? recent.map((row) => {
+        const source = row.source === 'online' ? 'Online' : 'Batch / Agen';
+        const identity = row.buyer_name ? `${row.identifier || '-'} · ${row.buyer_name}` : (row.identifier || '-');
+        const soldAt = row.sold_at ? new Date(`${String(row.sold_at).replace(' ', 'T')}Z`).toLocaleString('id-ID') : '-';
+        return `<tr><td>${escapeHtml(soldAt)}</td><td class="mono">${escapeHtml(identity)}</td><td>${escapeHtml(row.profile_name || '-')}</td><td>${source}</td><td>${escapeHtml(row.payment_method || '-')}</td><td class="num">${formatVoucherMoney(row.amount)}</td></tr>`;
+      }).join('') : '<tr><td colspan="6" class="text-muted">Belum ada transaksi pada bulan ini.</td></tr>';
+    } catch (error) {
+      document.getElementById('voucher-report-recent').innerHTML = `<tr><td colspan="6" class="text-muted">${escapeHtml(error.message)}</td></tr>`;
+    }
+  }
+
   function applyTemplatePreset(preset) {
     const headerEl = document.getElementById('tpl_header');
     const rowEl = document.getElementById('tpl_row');
@@ -547,6 +631,7 @@
           <td style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn btn-g btn-sm" onclick="openDetail(${b.id})"><i class="bi bi-eye"></i> ${I18N.actionDetail}</button>
             <button class="btn btn-g btn-sm" onclick="syncBatch(${b.id})"><i class="bi bi-arrow-repeat"></i> ${I18N.actionSync}</button>
+            ${(Number(b.qty_failed || 0) > 0 && status !== 'creating') ? `<button class="btn btn-g btn-sm" onclick="retryBatch(${b.id})"><i class="bi bi-arrow-clockwise"></i> Coba Lagi</button>` : ''}
             <a class="btn btn-g btn-sm" target="_blank" href="${printHref}"><i class="bi bi-printer"></i> ${I18N.actionPrint}</a>
             <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${b.id}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
             <button class="btn btn-g btn-sm" onclick="deleteBatch(${b.id}, '${status}')"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
@@ -593,6 +678,7 @@
           <div class="voucher-mobile-actions">
             <button class="btn btn-g btn-sm" onclick="openDetail(${b.id})"><i class="bi bi-eye"></i> ${I18N.actionDetail}</button>
             <button class="btn btn-g btn-sm" onclick="syncBatch(${b.id})"><i class="bi bi-arrow-repeat"></i> ${I18N.actionSync}</button>
+            ${(Number(b.qty_failed || 0) > 0 && status !== 'creating') ? `<button class="btn btn-g btn-sm" onclick="retryBatch(${b.id})"><i class="bi bi-arrow-clockwise"></i> Coba Lagi</button>` : ''}
             <a class="btn btn-g btn-sm" target="_blank" href="${printHref}"><i class="bi bi-printer"></i> ${I18N.actionPrint}</a>
             <a class="btn btn-g btn-sm" href="/admin/vouchers/batches/${b.id}/export.csv"><i class="bi bi-filetype-csv"></i> ${I18N.actionCsv}</a>
             <button class="btn btn-g btn-sm" onclick="deleteBatch(${b.id}, '${escapeHtml(status)}')"><i class="bi bi-trash"></i> ${I18N.actionDelete}</button>
@@ -736,6 +822,19 @@
     }
   }
 
+  async function retryBatch(id) {
+    if (!confirm(`Coba ulang voucher yang gagal pada batch #${id}?`)) return;
+    try {
+      const res = await fetch(`/admin/api/vouchers/batches/${id}/retry`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal mencoba ulang batch');
+      await reloadBatches();
+      alert(`${data.retrying || 0} voucher sedang dicoba ulang.`);
+    } catch (error) {
+      alert(error.message);
+    }
+  }
+
   async function deleteBatch(id, status) {
     if (String(status) === 'creating') {
       return alert(I18N.deleteCreatingWarn);
@@ -763,6 +862,7 @@
   async function reloadAll() {
     await loadProfiles();
     await reloadBatches();
+    await loadVoucherReport();
   }
 
   reloadAll();

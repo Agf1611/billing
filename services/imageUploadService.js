@@ -25,7 +25,7 @@ function validateImageUpload(file) {
     throw new Error('File gambar tidak ditemukan.');
   }
   const mime = String(file.mimetype || '').toLowerCase();
-  if (!mime.startsWith('image/')) {
+  if (mime && mime !== 'application/octet-stream' && !mime.startsWith('image/')) {
     throw new Error('File harus berupa gambar.');
   }
 }
@@ -34,16 +34,24 @@ async function compressImageToTarget(file, options = {}) {
   validateImageUpload(file);
   const maxBytes = Math.max(64 * 1024, Number(options.maxBytes || DEFAULT_MAX_BYTES) || DEFAULT_MAX_BYTES);
   const baseImage = sharp(file.buffer, { failOn: 'none' }).rotate();
-  const metadata = await baseImage.metadata();
+  let metadata;
+  try {
+    metadata = await baseImage.metadata();
+  } catch (_error) {
+    throw new Error('File gambar tidak valid atau rusak. Pilih foto lain.');
+  }
   const originalWidth = Number(metadata.width || 0) || DEFAULT_MAX_DIMENSION;
   const originalHeight = Number(metadata.height || 0) || DEFAULT_MAX_DIMENSION;
   const maxOriginalDimension = Math.max(originalWidth, originalHeight, 1);
   let currentMaxDimension = Math.min(Number(options.maxDimension || DEFAULT_MAX_DIMENSION) || DEFAULT_MAX_DIMENSION, maxOriginalDimension);
+  const minimumDimension = Math.min(MIN_DIMENSION, currentMaxDimension);
   let bestBuffer = null;
 
-  while (currentMaxDimension >= MIN_DIMENSION) {
+  while (currentMaxDimension >= minimumDimension) {
     for (const quality of QUALITY_STEPS) {
-      const rendered = await baseImage
+      let rendered;
+      try {
+        rendered = await baseImage
         .resize({
           width: currentMaxDimension >= originalWidth ? null : currentMaxDimension,
           height: currentMaxDimension >= originalHeight ? null : currentMaxDimension,
@@ -52,6 +60,9 @@ async function compressImageToTarget(file, options = {}) {
         })
         .webp({ quality, effort: 4 })
         .toBuffer();
+      } catch (_error) {
+        throw new Error('Foto tidak dapat diproses. Pilih ulang foto JPG, PNG, atau WebP yang bisa dibuka.');
+      }
 
       if (!bestBuffer || rendered.length < bestBuffer.length) {
         bestBuffer = rendered;
@@ -66,8 +77,8 @@ async function compressImageToTarget(file, options = {}) {
       }
     }
 
-    if (currentMaxDimension === MIN_DIMENSION) break;
-    currentMaxDimension = Math.max(MIN_DIMENSION, Math.floor(currentMaxDimension * 0.84));
+    if (currentMaxDimension === minimumDimension) break;
+    currentMaxDimension = Math.max(minimumDimension, Math.floor(currentMaxDimension * 0.84));
   }
 
   if (bestBuffer && bestBuffer.length <= maxBytes) {

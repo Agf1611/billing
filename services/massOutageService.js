@@ -308,13 +308,20 @@ function getIncidentSummaryRow(row) {
   };
 }
 
-function listOpenIncidents() {
+function listOpenIncidents(limit = null) {
+  const safeLimit = limit == null ? 0 : Math.max(1, Math.min(Number(limit) || 20, 100));
+  const limitClause = safeLimit > 0 ? 'LIMIT ?' : '';
   return db.prepare(`
     SELECT *
     FROM mass_outage_incidents
     WHERE status = 'open'
     ORDER BY detected_at DESC
-  `).all().map(getIncidentSummaryRow);
+    ${limitClause}
+  `).all(...(safeLimit > 0 ? [safeLimit] : [])).map(getIncidentSummaryRow);
+}
+
+function countOpenIncidents() {
+  return Number(db.prepare("SELECT COUNT(1) AS count FROM mass_outage_incidents WHERE status = 'open'").get()?.count || 0);
 }
 
 function listRecentIncidents(limit = 20) {
@@ -595,6 +602,7 @@ async function evaluateSnapshot(routerId = null, snapshot = null) {
 module.exports = {
   evaluateSnapshot,
   listOpenIncidents,
+  countOpenIncidents,
   listRecentIncidents,
   parseZoneAliasMap,
   resolveZone

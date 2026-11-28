@@ -220,75 +220,68 @@ function parsePublicInvoiceCode(code, secret, expectedCustomerId = 0) {
 
 function defaultBillingWhatsappTemplate(companyName = getSetting('company_header', 'ISP')) {
   return [
-    'Halo {{nama}},',
-    '',
-    'Tagihan internet Anda sudah tersedia.',
-    'Paket: {{paket}}',
-    'Periode: {{rincian}}',
-    'Jatuh tempo: {{jatuh_tempo}}',
-    'Total: Rp {{tagihan}}',
-    '{{payment_guide}}',
-    '',
-    'Invoice: {{invoice_link}}',
-    'Bayar Online: {{link}}',
-    '',
+    "Halo {{nama}},",
+    "",
+    "Tagihan internet *{{rincian}}* sudah tersedia.",
+    "Paket: {{paket}}",
+    "Total tagihan: *Rp {{tagihan}}*",
+    "Jatuh tempo: {{jatuh_tempo}}",
+    "",
+    "Cek & bayar: {{link}}",
+    "{{payment_guide}}",
+    "",
     `Terima kasih, ${companyName}`
   ].join('\n');
 }
 
 function defaultDueReminderWhatsappTemplate(companyName = getSetting('company_header', 'ISP')) {
   return [
-    'Halo {{nama}},',
-    '',
-    'Pengingat jatuh tempo tagihan internet.',
-    'Paket: {{paket}}',
-    'Periode: {{rincian}}',
-    'Jatuh tempo: {{jatuh_tempo}}',
-    'Total: Rp {{tagihan}}',
-    '{{payment_guide}}',
-    '',
-    'Invoice: {{invoice_link}}',
-    'Cek tagihan: {{link}}',
-    '',
+    "Halo {{nama}},",
+    "",
+    "Pengingat tagihan internet *{{rincian}}*.",
+    "Total tagihan: *Rp {{tagihan}}*",
+    "Jatuh tempo: {{jatuh_tempo}}",
+    "",
+    "Cek & bayar: {{link}}",
+    "{{payment_guide}}",
+    "",
     `Terima kasih, ${companyName}`
   ].join('\n');
 }
 
 function defaultIsolationWhatsappTemplate(companyName = getSetting('company_header', 'ISP')) {
   return [
-    'Halo {{nama}},',
-    '',
-    'Layanan internet Anda saat ini kami nonaktifkan sementara karena masih ada tagihan yang belum lunas.',
-    '',
-    'Paket: {{paket}}',
-    'Tagihan belum lunas: Rp {{tagihan}}',
-    'Periode: {{rincian}}',
-    'Jatuh tempo: {{jatuh_tempo}}',
-    'Alasan: {{alasan}}',
-    'Cek tagihan: {{link}}',
-    'Lihat invoice: {{invoice_link}}',
-    '',
-    'Setelah pembayaran masuk, layanan akan kami bantu aktifkan kembali. Jika butuh bantuan, silakan hubungi admin kami.',
-    '',
-    `Terima kasih atas pengertiannya,`,
+    "Halo {{nama}},",
+    "",
+    "Internet dinonaktifkan sementara karena tagihan belum lunas.",
+    "Periode: {{rincian}}",
+    "Total tagihan: *Rp {{tagihan}}*",
+    "Jatuh tempo: {{jatuh_tempo}}",
+    "",
+    "Cek & bayar: {{link}}",
+    "Layanan diaktifkan kembali setelah pembayaran terkonfirmasi. Jika sudah membayar, silakan hubungi admin.",
+    "",
     companyName
   ].join('\n');
 }
 
 function defaultWelcomeWhatsappTemplate(companyName = getSetting('company_header', 'ISP')) {
   return [
-    'Halo {{nama}},',
+    'Halo *Bapak/Ibu {{nama}}*, selamat datang di *{{company}}* 👋',
     '',
-    'Selamat datang di layanan internet {{company}}.',
+    'Terima kasih sudah berlangganan.',
+    'Paket: *{{paket}}*',
+    '{{welcome_due_line}}',
     '',
-    'Login portal: {{portal_link}}',
-    'ID login: {{login_id}}',
+    'Unduh aplikasi untuk cek tagihan, bayar, dan chat bantuan.',
+    'Masuk dengan nomor WhatsApp yang terdaftar, lalu masukkan kode OTP yang dikirim.',
+    '',
+    'Gabung grup pelanggan untuk mendapat informasi layanan.',
+    '',
+    'Unduh aplikasi: {{portal_link}}#download-aplikasi',
     'Cek tagihan: {{link}}',
     '{{group_line}}',
     '',
-    'Kami senang bisa melayani Anda. Jika ada pertanyaan atau butuh bantuan, silakan hubungi admin kami.',
-    '',
-    `Salam hangat,`,
     companyName
   ].join('\n');
 }
@@ -313,24 +306,16 @@ function defaultReactivationWhatsappTemplate(companyName = getSetting('company_h
 
 function defaultPaidWhatsappTemplate(companyName = getSetting('company_header', 'ISP')) {
   return [
-    'Halo {{nama}},',
-    '',
-    'Pembayaran tagihan internet Anda sudah kami terima.',
-    '',
-    'Paket: {{paket}}',
-    'Invoice: {{invoice_no}}',
-    'Periode: {{rincian}}',
-    'Jatuh tempo tagihan: {{jatuh_tempo}}',
-    'Total dibayar: Rp {{tagihan}}',
-    'Metode bayar: {{paid_by}}',
-    'Waktu bayar: {{paid_at}}',
-    'Nota pembayaran: {{receipt_link}}',
-    'Invoice lengkap: {{invoice_link}}',
-    '',
-    'Terima kasih. Layanan Anda akan kami jaga tetap nyaman digunakan.',
-    '',
-    `Salam,`,
-    companyName
+    "Halo {{nama}},",
+    "",
+    "Pembayaran internet *sudah diterima*.",
+    "Periode: {{rincian}}",
+    "Total dibayar: *Rp {{tagihan}}*",
+    "Waktu bayar: {{paid_at}}",
+    "",
+    "Bukti pembayaran: {{receipt_link}}",
+    "",
+    `Terima kasih, ${companyName}`
   ].join('\n');
 }
 
@@ -338,13 +323,26 @@ function defaultIsolationPortalNotice() {
   return 'Layanan internet Anda sedang dinonaktifkan sementara karena masih ada tagihan yang belum lunas. Silakan cek tagihan atau hubungi admin bila membutuhkan bantuan.';
 }
 
+function customerMessageCode(customer = {}) {
+  return String(customer.customer_code || customer.customerCode || (customer.id ? `${getSetting('customer_id_prefix', 'SCK')}${customer.id}` : '')).trim();
+}
+
+function ensureCustomerIdLine(message, code) {
+  const text = String(message || '').trim();
+  const id = String(code || '').trim().replace(/[\r\n]/g, '');
+  if (!text || !id) return text;
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp('(?:ID|Kode)\\s*(?:Pelanggan)?\\s*[:#]\\s*[*_`]*' + escaped + '(?=$|[\\s*_`])', 'i').test(text)) return text;
+  return `ID Pelanggan: ${id}\n${text}`;
+}
+
 function fillWhatsappTemplate(template, replacements = {}) {
   let output = String(template || '').trim();
   Object.entries(replacements).forEach(([key, value]) => {
     const safeValue = String(value == null ? '' : value);
-    output = output.replace(new RegExp(`{{\\s*${key}\\s*}}`, 'gi'), safeValue);
+    output = output.replace(new RegExp(`{{\\s*${key}\\s*}}`, 'gi'), () => safeValue);
   });
-  return output;
+  return ensureCustomerIdLine(output, replacements.id_pelanggan);
 }
 
 function ensureDueDateLine(message, dueDateText) {
@@ -358,6 +356,18 @@ function ensureDueDateLine(message, dueDateText) {
     return text.replace(/^Periode:.*$/im, (line) => `${line}\n${dueLine}`);
   }
   return `${text}\n${dueLine}`;
+}
+
+function ensureCustomerAddressLine(message, addressText) {
+  const text = String(message || '').trim();
+  const address = String(addressText || '').trim();
+  if (!text || !address || address === '-') return text;
+  if (/^Alamat\s*:/im.test(text)) return text;
+
+  const lines = text.split('\n');
+  const greetingIndex = lines.findIndex((line) => /^Halo\b/i.test(line.trim()));
+  lines.splice(greetingIndex >= 0 ? greetingIndex + 1 : 0, 0, `Alamat: ${address}`);
+  return lines.join('\n').trim();
 }
 
 module.exports = {
@@ -384,5 +394,8 @@ module.exports = {
   defaultPaidWhatsappTemplate,
   defaultIsolationPortalNotice,
   fillWhatsappTemplate,
-  ensureDueDateLine
+  customerMessageCode,
+  ensureCustomerIdLine,
+  ensureDueDateLine,
+  ensureCustomerAddressLine
 };

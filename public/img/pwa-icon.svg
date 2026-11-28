@@ -1,10 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="MSS Internet Service Provider">
-  <title>MSS Internet Service Provider</title>
-  <rect width="512" height="512" rx="96" fill="#073dcc"/>
-  <circle cx="154" cy="164" r="62" fill="none" stroke="#ffffff" stroke-width="24"/>
-  <path d="M154 226v142" stroke="#ffffff" stroke-width="38" stroke-linecap="round"/>
-  <path d="M244 136c44 30 66 70 66 120s-22 90-66 120" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round"/>
-  <path d="M294 111c58 39 88 88 88 145s-30 106-88 145" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round"/>
-  <text x="256" y="286" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-size="116" font-weight="900" fill="#fff200" stroke="#07163f" stroke-width="8" paint-order="stroke">MSS</text>
-  <text x="256" y="348" text-anchor="middle" font-family="Arial, sans-serif" font-size="28" font-weight="800" fill="#ffffff" letter-spacing="1">ISP</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="SICKAS">
+  <title>SICKAS</title>
+  <rect width="512" height="512" rx="88" fill="#0b4bd4"/>
+  <rect x="36" y="36" width="440" height="440" rx="64" fill="#ffffff"/>
+  <path d="M151 151c24-36 66-54 111-54 52 0 96 19 128 51l-47 46c-22-21-48-31-78-31-28 0-50 8-63 21-10 10-13 20-10 31 4 13 18 22 44 28l50 12c48 12 79 30 94 56 14 24 16 52 5 82-11 31-34 55-68 72-31 15-68 23-108 23-61 0-112-22-151-64l49-47c28 29 62 44 102 44 31 0 56-7 73-20 12-9 17-19 14-30-3-13-18-22-46-29l-50-12c-45-11-75-29-91-53-16-25-19-54-9-85 8-24 25-46 51-65z" fill="#08bdeb"/>
+  <path d="M114 384h284" stroke="#ff6a00" stroke-width="22" stroke-linecap="round"/>
+  <text x="256" y="353" text-anchor="middle" font-family="Arial, sans-serif" font-size="74" font-weight="900" fill="#102344">SICKAS</text>
 </svg>

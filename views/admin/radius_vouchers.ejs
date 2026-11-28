@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="<%= lang || 'id' %>">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <%- include('partials/theme_init') %>
+  <title>RADIUS Command Center | <%= company %></title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/css/admin.css">
+  <link rel="stylesheet" href="/css/radius-command-center.css">
+</head>
+<body>
+<%- include('partials/sidebar', { activePage: 'radius_vouchers', company, settings }) %>
+<div class="mw">
+  <div class="topbar">
+    <div class="tb-title"><button class="hb-menu" onclick="toggleSidebar()" aria-label="Buka menu"><i class="bi bi-list"></i></button><i class="bi bi-shield-check"></i> RADIUS</div>
+    <div class="tb-right"><a href="/admin/settings#settings-integrasi" class="btn btn-g btn-sm"><i class="bi bi-gear"></i> Pengaturan</a><a href="/admin/logout" class="btn btn-g btn-sm"><i class="bi bi-box-arrow-left"></i> Logout</a></div>
+  </div>
+  <main class="page radius-page">
+    <%
+      const ws = radiusWorkspace || {};
+      const wsSummary = ws.summary || {};
+      const voucherSummary = (radiusData && radiusData.summary) || {};
+      const sessions = Array.isArray(ws.sessions) ? ws.sessions : [];
+      const accounts = Array.isArray(ws.accounts) ? ws.accounts : [];
+      const profiles = Array.isArray(ws.profiles) ? ws.profiles : [];
+      const nasItems = Array.isArray(ws.nas) ? ws.nas : [];
+      const authLogs = Array.isArray(ws.auth_logs) ? ws.auth_logs : [];
+      const ops = radiusOperations || {};
+      const radiusBackups = Array.isArray(ops.backups) ? ops.backups : [];
+      const radiusAudit = Array.isArray(ops.audit) ? ops.audit : [];
+      const primaryRadius = ops.primary || ops;
+      const standbyRadius = ops.standby || null;
+      const issues = Array.isArray(ws.issues) ? [...ws.issues] : [];
+      const voucherItems = (radiusData && Array.isArray(radiusData.items)) ? radiusData.items : [];
+      const statusLabels = { aktif:'Aktif', belum_digunakan:'Belum digunakan', pernah_digunakan:'Pernah digunakan', habis:'Habis', nonaktif:'Nonaktif' };
+      const duration = (seconds) => { const value = Math.max(0, Number(seconds || 0)); if (!value) return '0 menit'; const days = Math.floor(value / 86400); const hours = Math.floor((value % 86400) / 3600); const minutes = Math.floor((value % 3600) / 60); return [days ? days + ' hari' : '', hours ? hours + ' jam' : '', minutes ? minutes + ' menit' : ''].filter(Boolean).join(' ') || Math.floor(value) + ' detik'; };
+      const bytes = (value) => { let size = Math.max(0, Number(value || 0)); const units = ['B','KB','MB','GB','TB']; let unit = 0; while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit += 1; } return (size >= 10 || unit === 0 ? size.toFixed(0) : size.toFixed(1)) + ' ' + units[unit]; };
+      const fmtDate = (value) => { if (!value) return '-'; const raw = String(value); const parsed = new Date(raw.replace(' ', 'T') + (raw.includes('Z') || /[+-]\d\d:\d\d$/.test(raw) ? '' : 'Z')); return Number.isNaN(parsed.getTime()) ? raw : new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(parsed); };
+      const accountState = (item) => { if (!Number(item.enabled || 0)) return 'nonaktif'; if (Number(item.active_sessions || 0) > 0) return 'aktif'; if (item.kind === 'voucher' && Number(item.validity_seconds || 0) > 0 && Number(item.total_usage_seconds || 0) >= Number(item.validity_seconds || 0)) return 'habis'; if (Number(item.login_count || 0) > 0) return 'pernah_digunakan'; return 'belum_digunakan'; };
+      const badgeTone = (state) => ['aktif','online','healthy','success'].includes(state) ? 'success' : state === 'belum_digunakan' ? 'info' : ['pernah_digunakan','warning'].includes(state) ? 'warning' : ['habis','nonaktif','offline','stale','failed'].includes(state) ? 'danger' : 'neutral';
+      const currentHealth = (radiusHealth && radiusHealth.status) || 'offline';
+      const refreshedAt = new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'}).format(new Date());
+      const liveWireguard = (radiusRouters || []).filter(router => router.wireguard && router.wireguard.enabled && router.wireguard.live).length;
+      (radiusRouters || []).filter(router => router.is_active && router.wireguard && router.wireguard.enabled && !router.wireguard.live).forEach(router => issues.push({severity:'danger',count:1,title:'WireGuard ' + router.name + ' terputus',message:'Router aktif belum memiliki handshake WireGuard terbaru.',tab:'routers'}));
+      if (currentHealth !== 'online') issues.unshift({severity:'danger',count:1,title:'FreeRADIUS belum siap',message:(radiusHealth && radiusHealth.message) || 'Bridge RADIUS tidak dapat dijangkau.',tab:'routers'});
+      const accountSearch = String(search || '').toLowerCase();
+      const filteredAccounts = accounts.filter(item => {
+        const matchesSearch = !accountSearch || [item.username,item.display_name,item.customer_code,item.profile,item.source].some(value => String(value || '').toLowerCase().includes(accountSearch));
+        const matchesProfile = !profile || String(item.profile || '').toLowerCase() === String(profile).toLowerCase();
+        const state = accountState(item);
+        return matchesSearch && matchesProfile && (!status || status === 'all' || state === status);
+      }).slice(0,200);
+      const matchedNas = (router) => nasItems.find(nas => [router.host, router.wireguard && router.wireguard.tunnelIp].filter(Boolean).includes(String(nas.nasipaddress || '')));
+    %>
+
+    <% if (msg) { %><div class="alert alert-<%= msg.type === 'success' ? 's' : 'd' %>"><i class="bi bi-info-circle"></i> <%= msg.text %></div><% } %>
+
+    <section class="radius-workspace">
+      <div class="radius-workspace-copy"><div class="radius-eyebrow">Pusat kendali akses jaringan</div><div class="radius-title-row"><h1>Operasional RADIUS</h1><span class="radius-health <%= currentHealth %>" title="<%= (radiusHealth && radiusHealth.message) || '' %>"><i class="bi bi-circle-fill"></i><%= currentHealth === 'online' ? 'Semua layanan normal' : currentHealth === 'disabled' ? 'Layanan nonaktif' : 'Perlu pemeriksaan' %></span></div><p>Kelola akses pelanggan, voucher, sesi, dan router dari satu alur kerja.</p><div class="radius-workspace-meta"><span><i class="bi bi-clock"></i>Diperbarui <%= refreshedAt %> WIB</span><span><i class="bi bi-database-check"></i>Server utama lokal</span></div></div>
+      <div class="radius-workspace-actions">
+        <a href="/admin/radius-vouchers?tab=<%= tab %>" class="btn btn-g btn-sm"><i class="bi bi-arrow-clockwise"></i> Perbarui</a>
+        <a href="/admin/vouchers" class="btn btn-p btn-sm"><i class="bi bi-ticket-perforated"></i> Buat Voucher</a>
+      </div>
+    </section>
+
+    <nav class="radius-tabs" aria-label="Navigasi RADIUS">
+      <% [['overview','bi-grid','Ringkasan',issues.length],['accounts','bi-people','Akun & Voucher',Number(wsSummary.accounts || voucherSummary.total || 0)],['sessions','bi-activity','Sesi Aktif',Number(wsSummary.active_sessions || 0)],['profiles','bi-sliders','Profil',Number(wsSummary.profiles || 0)],['routers','bi-router','Router & Diagnosis',Number(wsSummary.observed_nas || 0)],['operations','bi-tools','Perawatan',radiusAudit.length]].forEach(([key,icon,label,count]) => { %>
+        <a class="radius-tab <%= tab === key ? 'active' : '' %>" href="/admin/radius-vouchers?tab=<%= key %>" <%= tab === key ? 'aria-current="page"' : '' %>><i class="bi <%= icon %>"></i><%= label %><% if (Number(count || 0) > 0) { %><span class="radius-tab-count"><%= Number(count) %></span><% } %></a>
+      <% }) %>
+    </nav>
+
+    <% if (workspaceError) { %><div class="radius-alert"><i class="bi bi-exclamation-triangle"></i><div><strong>Data operasional lanjutan belum tersedia</strong><%= workspaceError %>. Daftar voucher lama tetap dapat digunakan; pasang bridge RADIUS versi terbaru untuk sesi, profil, dan diagnosis.</div></div><% } %>
+    <% if (radiusError && tab === 'accounts') { %><div class="radius-alert danger"><i class="bi bi-x-octagon"></i><div><strong>Daftar voucher tidak dapat dibaca</strong><%= radiusError %></div></div><% } %>
+
+    <% if (tab === 'overview') { %>
+      <section class="radius-kpis radius-kpis-compact">
+        <article class="radius-kpi" style="--accent:#2563eb;--tone:rgba(37,99,235,.11)"><div class="radius-kpi-head"><small>Total akun</small><span class="radius-kpi-icon"><i class="bi bi-people"></i></span></div><strong><%= Number(wsSummary.accounts || voucherSummary.total || 0) %></strong><p><%= Number(wsSummary.pppoe_accounts || 0) %> PPPoE · <%= Number(wsSummary.voucher_accounts || voucherSummary.total || 0) %> voucher</p></article>
+        <article class="radius-kpi" style="--accent:#16a34a;--tone:rgba(34,197,94,.11)"><div class="radius-kpi-head"><small>Sesi aktif</small><span class="radius-kpi-icon"><i class="bi bi-broadcast"></i></span></div><strong><%= Number(wsSummary.active_sessions || 0) %></strong><p>PPPoE dan Hotspot saat ini</p></article>
+        <article class="radius-kpi" style="--accent:#0ea5e9;--tone:rgba(14,165,233,.11)"><div class="radius-kpi-head"><small>Router terpantau</small><span class="radius-kpi-icon"><i class="bi bi-router"></i></span></div><strong><%= Number(wsSummary.observed_nas || 0) %></strong><p><%= liveWireguard %> WireGuard tersambung</p></article>
+        <article class="radius-kpi" style="--accent:#7c3aed;--tone:rgba(124,58,237,.11)"><div class="radius-kpi-head"><small>Autentikasi 24 jam</small><span class="radius-kpi-icon"><i class="bi bi-shield-check"></i></span></div><strong><%= Number(wsSummary.accepted_24h || 0) %></strong><p><span class="radius-inline-danger"><%= Number(wsSummary.rejected_24h || 0) %> ditolak</span> · <%= Number(wsSummary.stale_sessions || 0) %> terlambat</p></article>
+      </section>
+      <section class="radius-grid radius-overview-grid">
+        <article class="radius-panel <%= !issues.length ? 'radius-panel-clear' : '' %>">
+          <header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-list-check"></i> Prioritas hari ini</div><p>Urutan pekerjaan berdasarkan dampaknya ke pelanggan.</p></div><a href="/admin/radius-vouchers?tab=routers" class="radius-text-link">Lihat diagnosis <i class="bi bi-arrow-right"></i></a></header>
+          <div class="radius-panel-body">
+            <% if (!issues.length) { %><div class="radius-empty compact"><i class="bi bi-check-circle"></i><div><strong>Semua layanan normal</strong><p>Bridge, accounting, WireGuard, dan koneksi yang terpantau tidak memerlukan tindakan.</p></div></div><% } else { %>
+              <div class="radius-action-list"><% issues.slice(0,8).forEach(issue => { %><a class="radius-action <%= issue.severity === 'danger' ? 'danger' : '' %>" href="/admin/radius-vouchers?tab=<%= issue.tab || 'overview' %>"><span class="radius-action-icon"><i class="bi <%= issue.severity === 'danger' ? 'bi-x-octagon' : 'bi-exclamation-triangle' %>"></i></span><span><strong><%= issue.title %></strong><span><%= issue.message %></span></span><b class="radius-action-count"><%= Number(issue.count || 0) %></b></a><% }) %></div>
+            <% } %>
+          </div>
+        </article>
+        <article class="radius-panel radius-quick-panel">
+          <header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-lightning-charge"></i> Tindakan cepat</div><p>Pekerjaan rutin tanpa mencari menu.</p></div></header>
+          <div class="radius-quick-list">
+            <form method="post" action="/admin/radius-vouchers/reconcile"><button class="radius-quick" type="submit"><span class="radius-quick-icon blue"><i class="bi bi-arrow-repeat"></i></span><span><strong>Sinkronkan akun</strong><small>Periksa voucher dan pelanggan</small></span><i class="bi bi-chevron-right"></i></button></form>
+            <form method="post" action="/admin/radius-vouchers/backup"><button class="radius-quick" type="submit" <%= ops.writable ? '' : 'disabled' %>><span class="radius-quick-icon green"><i class="bi bi-database-check"></i></span><span><strong>Buat backup</strong><small>Simpan database RADIUS</small></span><i class="bi bi-chevron-right"></i></button></form>
+            <a class="radius-quick" href="/admin/radius-vouchers?tab=routers"><span class="radius-quick-icon violet"><i class="bi bi-wrench-adjustable"></i></span><span><strong>Diagnosis router</strong><small>Cek accounting dan koneksi</small></span><i class="bi bi-chevron-right"></i></a>
+          </div>
+        </article>
+      </section>
+      <section class="radius-panel radius-auth-panel">
+        <header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-clock-history"></i> Aktivitas autentikasi terbaru</div><p>Login pelanggan yang baru diterima atau ditolak.</p></div><a href="/admin/radius-vouchers?tab=routers" class="radius-text-link">Buka diagnosis <i class="bi bi-arrow-right"></i></a></header>
+        <div class="radius-panel-body radius-auth-list"><% if (!authLogs.length) { %><div class="radius-empty"><i class="bi bi-inbox"></i><strong>Belum ada log autentikasi</strong><p>Log akan terlihat setelah MikroTik mengirim permintaan login.</p></div><% } %><% authLogs.slice(0,8).forEach(log => { const accepted = String(log.reply || '').toLowerCase().includes('accept'); %><div class="radius-auth <%= accepted ? 'accept' : 'reject' %>"><i class="bi <%= accepted ? 'bi-check-circle-fill' : 'bi-x-circle-fill' %>"></i><div><strong><%= log.username || 'Tanpa username' %></strong><span><%= accepted ? 'Login diterima' : 'Login ditolak' %> · <%= log.reply || '-' %></span></div><span><%= fmtDate(log.auth_at) %></span></div><% }) %></div>
+      </section>
+      <%- include('partials/radius/session_table', { sessions, duration, bytes, fmtDate, badgeTone, compact: true }) %>
+    <% } %>
+
+    <% if (tab === 'accounts') { %>
+      <details class="radius-import" <%= radiusImportReport ? 'open' : '' %>><summary><i class="bi bi-arrow-left-right"></i> Impor dan Pembersihan RADIUS</summary><div class="radius-import-body"><p>Impor sekarang wajib memakai nama profil. Ini mencegah seluruh stok user Hotspot masuk RADIUS tanpa sengaja.</p><form method="post"><label class="radius-field"><span>Profil yang akan dipindahkan</span><input name="profiles" value="pengurus-bumdes, voucher 5user, Voucher_Agen" required></label><button class="btn btn-g" type="submit" formaction="/admin/radius-vouchers/import-mikrotik/preview"><i class="bi bi-search"></i> Pratinjau</button><button class="btn btn-p" type="submit" formaction="/admin/radius-vouchers/import-mikrotik" onclick="return confirm('Impor hanya profil yang tertulis ke RADIUS pusat?')"><i class="bi bi-cloud-arrow-up"></i> Impor Terpilih</button></form><form method="post" action="/admin/radius-vouchers/cleanup" onsubmit="return confirm('Hapus voucher lawas yang tidak pernah terpakai dari RADIUS?')"><label class="radius-field"><span>Filter profil (opsional)</span><select name="profile"><option value="">Semua profil</option><% profiles.forEach(p => { %><option value="<%= p.name %>"><%= p.name %></option><% }) %></select></label><label class="radius-field"><span>Umur minimum</span><select name="days"><option value="15">Sejak 15 hari lalu</option><option value="30" selected>Sejak 30 hari lalu</option><option value="90">Sejak 90 hari lalu</option></select></label><label class="radius-field"><span>Konfirmasi</span><input name="confirmation" placeholder="Ketik BERSIHKAN" required></label><button class="btn btn-g" type="submit"><i class="bi bi-trash3"></i> Bersihkan RADIUS</button></form></div></details>
+      <% if (radiusImportReport) { %><section class="radius-report"><div class="radius-panel-title"><i class="bi bi-clipboard-data"></i> Hasil <%= radiusImportReport.mode === 'sync' ? 'impor' : 'pratinjau' %> MikroTik</div><div class="radius-report-grid"><% [['Ditemukan',radiusImportReport.usersFound],['Siap',radiusImportReport.total ?? radiusImportReport.voucherCount],['Berhasil',radiusImportReport.synced],['Konflik',(radiusImportReport.conflicts || []).length],['Dilewati',Number(radiusImportReport.alreadyPresent || 0)+Number((radiusImportReport.skipped || []).length)+Number(radiusImportReport.failed || 0)]].forEach(([label,value]) => { %><div class="radius-report-item"><span><%= label %></span><strong><%= Number(value || 0) %></strong></div><% }) %></div></section><% } %>
+      <section class="radius-panel">
+        <div class="radius-toolbar"><form class="radius-search" method="get" action="/admin/radius-vouchers"><input type="hidden" name="tab" value="accounts"><label class="radius-field"><span>Cari pengguna, pelanggan, atau profil</span><input name="search" value="<%= search %>" placeholder="Contoh: aminah atau paket-10mb"></label><label class="radius-field"><span>Profil</span><select name="profile"><option value="">Semua profil</option><% profiles.forEach(p => { %><option value="<%= p.name %>" <%= profile === p.name ? 'selected' : '' %>><%= p.name %></option><% }) %></select></label><label class="radius-field"><span>Status</span><select name="status"><% [['all','Semua status'],['aktif','Sedang online'],['belum_digunakan','Belum digunakan'],['pernah_digunakan','Pernah digunakan'],['habis','Masa pakai habis'],['nonaktif','Nonaktif']].forEach(([value,label]) => { %><option value="<%= value %>" <%= status === value ? 'selected' : '' %>><%= label %></option><% }) %></select></label><button class="btn btn-p" type="submit"><i class="bi bi-search"></i> Terapkan</button><a class="btn btn-g" href="/admin/radius-vouchers?tab=accounts">Reset</a></form><a class="btn btn-p" href="/admin/vouchers"><i class="bi bi-plus-lg"></i> Buat Voucher</a></div>
+        <div class="radius-table-wrap"><table class="radius-table"><thead><tr><th>Akun</th><th>Jenis</th><th>Profil</th><th>Status</th><th>Pemakaian</th><th>Login terakhir</th><th>Router terakhir</th><th>Aksi</th></tr></thead><tbody>
+          <% if (!filteredAccounts.length && !voucherItems.length) { %><tr><td colspan="8"><div class="radius-empty"><i class="bi bi-search"></i><strong>Tidak ada akun yang cocok</strong><p>Ubah kata pencarian atau filter status.</p></div></td></tr><% } %>
+          <% (filteredAccounts.length ? filteredAccounts : voucherItems).forEach(item => { const state = item.status || accountState(item); %><tr><td><div class="radius-primary"><%= item.display_name || item.username %></div><div class="radius-secondary radius-mono"><%= item.username %> · <%= item.source || '-' %></div></td><td><span class="radius-badge <%= item.kind === 'pppoe' ? 'info' : 'neutral' %>"><%= item.kind === 'pppoe' ? 'PPPoE' : 'Voucher' %></span></td><td><div class="radius-primary"><%= item.profile || '-' %></div><div class="radius-secondary"><%= item.validity || (item.validity_seconds ? duration(item.validity_seconds) : '') %></div></td><td><span class="radius-badge <%= badgeTone(state) %>"><span class="radius-dot"></span><%= statusLabels[state] || state %></span><div class="radius-secondary"><%= Number(item.active_sessions || 0) %> sesi aktif</div></td><td><div class="radius-primary"><%= duration(item.total_usage_seconds) %></div><div class="radius-secondary"><%= Number(item.login_count || 0) %> kali login</div></td><td><%= fmtDate(item.last_login_at) %></td><td><span class="radius-mono"><%= item.last_nas || item.last_mikrotik || '-' %></span></td><td><% if ((item.kind || 'voucher') === 'voucher') { %><form method="post" action="/admin/radius-vouchers/<%= encodeURIComponent(item.username) %>/state"><input type="hidden" name="enabled" value="<%= state === 'nonaktif' ? '1' : '0' %>"><button class="btn btn-g btn-sm" type="submit" onclick="return <%= state === 'nonaktif' ? 'true' : 'confirm(\'Nonaktifkan voucher ini?\')' %>"><i class="bi <%= state === 'nonaktif' ? 'bi-play-circle' : 'bi-pause-circle' %>"></i> <%= state === 'nonaktif' ? 'Aktifkan' : 'Nonaktifkan' %></button></form><% } else { %><span class="radius-secondary">Kelola dari pelanggan</span><% } %></td></tr><% }) %>
+        </tbody></table></div>
+      </section>
+    <% } %>
+
+    <% if (tab === 'sessions') { %><%- include('partials/radius/session_table', { sessions, duration, bytes, fmtDate, badgeTone, compact: false }) %><% } %>
+
+    <% if (tab === 'profiles') { %>
+      <section class="radius-panel">
+        <header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-sliders"></i> Profil yang digunakan</div><p>Ringkasan profil dari akun PPPoE dan voucher pada RADIUS pusat.</p></div><a href="/admin/packages" class="btn btn-g btn-sm"><i class="bi bi-box-seam"></i> Paket Internet</a></header>
+        <div class="radius-table-wrap"><table class="radius-table"><thead><tr><th>Profil</th><th>Akun PPPoE</th><th>Voucher</th><th>Akun aktif</th><th>Sesi online</th><th>Aktivitas terakhir</th></tr></thead><tbody>
+          <% if (!profiles.length) { %><tr><td colspan="6"><div class="radius-empty"><i class="bi bi-sliders"></i><strong>Belum ada profil</strong><p>Profil akan terbentuk dari akun yang sudah disinkronkan.</p></div></td></tr><% } %>
+          <% profiles.forEach(profile => { const total = Number(profile.pppoe_accounts || 0) + Number(profile.voucher_accounts || 0); const enabledPercent = total ? Math.round(Number(profile.enabled_accounts || 0) / total * 100) : 0; %><tr><td><div class="radius-primary"><%= profile.name %></div><div class="radius-progress"><span style="width:<%= enabledPercent %>%"></span></div><div class="radius-secondary"><%= enabledPercent %>% akun diizinkan login</div></td><td><%= Number(profile.pppoe_accounts || 0) %></td><td><%= Number(profile.voucher_accounts || 0) %></td><td><%= Number(profile.enabled_accounts || 0) %> / <%= total %></td><td><span class="radius-badge <%= Number(profile.active_sessions || 0) ? 'success' : 'neutral' %>"><%= Number(profile.active_sessions || 0) %> online</span></td><td><%= fmtDate(profile.last_login_at) %></td></tr><% }) %>
+        </tbody></table></div>
+        <div class="radius-profile-grid"><% profiles.forEach(profile => { const total = Number(profile.pppoe_accounts || 0) + Number(profile.voucher_accounts || 0); %><article class="radius-profile-card"><div class="radius-card-head"><div><div class="radius-primary"><%= profile.name %></div><div class="radius-secondary"><%= total %> akun memakai profil ini</div></div><span class="radius-badge <%= Number(profile.active_sessions || 0) ? 'success' : 'neutral' %>"><%= Number(profile.active_sessions || 0) %> online</span></div><div class="radius-card-grid"><div class="radius-card-metric"><span>PPPoE</span><strong><%= Number(profile.pppoe_accounts || 0) %></strong></div><div class="radius-card-metric"><span>Voucher</span><strong><%= Number(profile.voucher_accounts || 0) %></strong></div></div></article><% }) %></div>
+      </section>
+    <% } %>
+
+    <% if (tab === 'routers') { %>
+      <section class="radius-grid equal">
+        <article class="radius-panel">
+          <header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-router"></i> MikroTik terdaftar</div><p>Status billing, WireGuard, dan accounting.</p></div><a href="/admin/mikrotik" class="btn btn-p btn-sm"><i class="bi bi-gear"></i> Kelola</a></header>
+          <div class="radius-table-wrap"><table class="radius-table"><thead><tr><th>Router</th><th>Billing/API</th><th>WireGuard</th><th>Accounting</th><th>Sesi</th></tr></thead><tbody>
+            <% if (!(radiusRouters || []).length) { %><tr><td colspan="5"><div class="radius-empty"><strong>Belum ada MikroTik</strong><p>Tambahkan router melalui menu MikroTik.</p></div></td></tr><% } %>
+            <% (radiusRouters || []).forEach(router => { const observed = matchedNas(router); const wg = router.wireguard; %><tr><td><div class="radius-primary"><%= router.name %></div><div class="radius-secondary"><%= router.description || 'Tanpa keterangan' %></div></td><td><span class="radius-mono"><%= router.host %>:<%= router.port %></span><div class="radius-secondary"><%= router.is_active ? 'Aktif di billing' : 'Dinonaktifkan' %></div></td><td><span class="radius-badge <%= wg && wg.enabled && wg.live ? 'success' : wg && wg.enabled ? 'danger' : 'neutral' %>"><span class="radius-dot"></span><%= wg && wg.enabled && wg.live ? 'Tersambung' : wg && wg.enabled ? 'Terputus' : 'Belum diatur' %></span><div class="radius-secondary"><%= wg && wg.tunnelIp ? wg.tunnelIp : '-' %></div></td><td><span class="radius-badge <%= observed ? 'success' : 'warning' %>"><span class="radius-dot"></span><%= observed ? 'Terbaca' : 'Belum terbaca' %></span><div class="radius-secondary"><%= observed ? fmtDate(observed.last_accounting_at) : 'Belum ada data' %></div></td><td><%= observed ? Number(observed.active_sessions || 0) : 0 %></td></tr><% }) %>
+          </tbody></table></div>
+          <div class="radius-router-grid"><% (radiusRouters || []).forEach(router => { const observed = matchedNas(router); const wg = router.wireguard; %><article class="radius-router-card"><div class="radius-card-head"><div><div class="radius-primary"><%= router.name %></div><div class="radius-secondary radius-mono"><%= router.host %>:<%= router.port %></div></div><span class="radius-badge <%= observed ? 'success' : 'warning' %>"><%= observed ? 'Accounting aktif' : 'Belum terbaca' %></span></div><div class="radius-card-grid"><div class="radius-card-metric"><span>WireGuard</span><strong><%= wg && wg.enabled && wg.live ? 'Tersambung' : wg && wg.enabled ? 'Terputus' : 'Belum diatur' %></strong></div><div class="radius-card-metric"><span>Sesi aktif</span><strong><%= observed ? Number(observed.active_sessions || 0) : 0 %></strong></div></div></article><% }) %></div>
+        </article>
+        <article class="radius-panel"><header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-journal-text"></i> Jurnal sinkronisasi</div><p>Perubahan pelanggan terakhir yang dikirim ke FreeRADIUS.</p></div></header><div class="radius-panel-body radius-auth-list"><% if (!(recentRadiusEvents || []).length) { %><div class="radius-empty"><strong>Belum ada jurnal</strong><p>Aktivitas sinkron pelanggan akan muncul di sini.</p></div><% } %><% (recentRadiusEvents || []).slice(0,15).forEach(event => { const ok = event.status === 'success'; %><div class="radius-auth <%= ok ? 'accept' : 'reject' %>"><i class="bi <%= ok ? 'bi-check-circle-fill' : 'bi-exclamation-circle-fill' %>"></i><div><strong><%= event.external_key || event.action %></strong><span><%= event.action %> · <%= event.message || event.status %></span></div><span><%= fmtDate(event.created_at) %></span></div><% }) %></div></article>
+      </section>
+      <section class="radius-panel"><header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-hdd-network"></i> NAS yang mengirim accounting</div><p>Sumber yang benar-benar terlihat oleh database FreeRADIUS.</p></div></header><div class="radius-table-wrap"><table class="radius-table"><thead><tr><th>Alamat NAS</th><th>Sesi aktif</th><th>Total sesi</th><th>Pengguna unik</th><th>Accounting terakhir</th></tr></thead><tbody><% if (!nasItems.length) { %><tr><td colspan="5"><div class="radius-empty"><strong>Belum ada NAS terpantau</strong><p>Pastikan service RADIUS, accounting, dan interim update aktif.</p></div></td></tr><% } %><% nasItems.forEach(nas => { %><tr><td class="radius-mono"><%= nas.nasipaddress %></td><td><span class="radius-badge <%= Number(nas.active_sessions || 0) ? 'success' : 'neutral' %>"><%= Number(nas.active_sessions || 0) %> online</span></td><td><%= Number(nas.total_sessions || 0) %></td><td><%= Number(nas.unique_users || 0) %></td><td><%= fmtDate(nas.last_accounting_at) %></td></tr><% }) %></tbody></table></div></section>
+    <% } %>
+
+    <% if (tab === 'operations') { %>
+      <% if (ops.error) { %><div class="radius-alert danger"><i class="bi bi-x-octagon"></i><div><strong>Status operasional belum tersedia</strong><%= ops.error %></div></div><% } %>
+      <section class="radius-kpis">
+        <article class="radius-kpi" style="--accent:#16a34a;--tone:rgba(34,197,94,.11)"><div class="radius-kpi-head"><small>RADIUS utama lokal</small><span class="radius-kpi-icon"><i class="bi bi-server"></i></span></div><strong><%= primaryRadius.success === false ? 'Offline' : primaryRadius.writable ? 'Aktif' : 'Read-only' %></strong><p><%= primaryRadius.replication && primaryRadius.replication.status ? 'Status ' + primaryRadius.replication.status : 'Bridge operasional' %></p></article>
+        <article class="radius-kpi" style="--accent:<%= standbyRadius && standbyRadius.success !== false ? '#2563eb' : '#dc2626' %>;--tone:rgba(37,99,235,.11)"><div class="radius-kpi-head"><small>RADIUS cadangan VPS</small><span class="radius-kpi-icon"><i class="bi bi-hdd-stack"></i></span></div><strong><%= !standbyRadius ? 'Belum diatur' : standbyRadius.success === false ? 'Offline' : 'Siap' %></strong><p><%= standbyRadius && standbyRadius.replication ? ('Replikasi ' + (standbyRadius.replication.status || 'unknown') + (standbyRadius.replication.age_seconds != null ? ' · ' + duration(standbyRadius.replication.age_seconds) + ' lalu' : '')) : 'Isi URL standby pada pengaturan' %></p></article>
+      </section>
+      <section class="radius-grid equal">
+        <article class="radius-panel">
+          <header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-arrow-repeat"></i> Rekonsiliasi voucher</div><p>Cocokkan stok billing, voucher agen, dan pembelian online dengan RADIUS pusat.</p></div></header>
+          <div class="radius-panel-body"><p>Aksi ini hanya menambah akun yang hilang dan memperbaiki profil atau masa aktif yang berbeda. Sesi pelanggan yang sedang aktif tidak diputus.</p><form method="post" action="/admin/radius-vouchers/reconcile"><button class="btn btn-p" type="submit"><i class="bi bi-check2-all"></i> Periksa dan perbaiki</button></form></div>
+        </article>
+        <article class="radius-panel">
+          <header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-database-check"></i> Backup database</div><p>Salinan konsisten SQLite dibuat di server lokal dan diperiksa integritasnya.</p></div><span class="radius-badge <%= ops.writable ? 'success' : 'warning' %>"><%= ops.writable ? 'Server utama' : 'Read-only' %></span></header>
+          <div class="radius-panel-body"><form method="post" action="/admin/radius-vouchers/backup"><button class="btn btn-p" type="submit" <%= ops.writable ? '' : 'disabled' %>><i class="bi bi-cloud-arrow-down"></i> Buat backup sekarang</button></form></div>
+        </article>
+      </section>
+      <section class="radius-panel">
+        <header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-archive"></i> Backup tersedia</div><p>Pemulihan selalu membuat backup pengaman terlebih dahulu dan memerlukan kalimat konfirmasi lengkap.</p></div></header>
+        <div class="radius-table-wrap"><table class="radius-table"><thead><tr><th>Nama</th><th>Dibuat</th><th>Ukuran</th><th>Pemulihan</th></tr></thead><tbody>
+          <% if (!radiusBackups.length) { %><tr><td colspan="4"><div class="radius-empty"><strong>Belum ada backup manual</strong><p>Buat backup sebelum perubahan besar.</p></div></td></tr><% } %>
+          <% radiusBackups.forEach(backup => { %><tr><td class="radius-mono"><%= backup.name %></td><td><%= fmtDate(backup.created_at) %></td><td><%= bytes(backup.size) %></td><td><form method="post" action="/admin/radius-vouchers/restore"><input type="hidden" name="filename" value="<%= backup.name %>"><label class="radius-field"><span>Ketik PULIHKAN <%= backup.name %></span><input name="confirmation" autocomplete="off" required></label><button class="btn btn-g btn-sm" type="submit" onclick="return confirm('Pulihkan database RADIUS dari backup ini?')"><i class="bi bi-arrow-counterclockwise"></i> Pulihkan</button></form></td></tr><% }) %>
+        </tbody></table></div>
+      </section>
+      <section class="radius-panel">
+        <header class="radius-panel-head"><div><div class="radius-panel-title"><i class="bi bi-journal-check"></i> Audit aksi RADIUS</div><p>Jejak aksi pada server lokal, termasuk backup dan perubahan status voucher.</p></div><a class="btn btn-g btn-sm" href="/admin/audit-logs">Audit admin</a></header>
+        <div class="radius-table-wrap"><table class="radius-table"><thead><tr><th>Waktu</th><th>Aksi</th><th>Target</th><th>Status</th><th>Pelaksana</th><th>Detail</th></tr></thead><tbody>
+          <% if (!radiusAudit.length) { %><tr><td colspan="6"><div class="radius-empty"><strong>Belum ada aksi operasional</strong><p>Aksi berikutnya akan dicatat otomatis.</p></div></td></tr><% } %>
+          <% radiusAudit.forEach(row => { %><tr><td><%= fmtDate(row.created_at) %></td><td class="radius-mono"><%= row.action %></td><td><%= row.target || '-' %></td><td><span class="radius-badge <%= row.status === 'success' ? 'success' : 'danger' %>"><%= row.status %></span></td><td><%= row.actor || '-' %></td><td><%= row.details || '-' %></td></tr><% }) %>
+        </tbody></table></div>
+      </section>
+    <% } %>
+  </main>
+</div>
+</body>
+</html>

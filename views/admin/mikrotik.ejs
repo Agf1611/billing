@@ -789,7 +789,7 @@
     trafficLiveTimer = setInterval(() => {
       if (document.hidden || getActiveSecondaryTabId() !== 'traffic-isp') return;
       loadInterfaceTraffic(false);
-    }, 3000);
+    }, 10000);
   }
 
   function stopTrafficLive() {
@@ -1190,7 +1190,8 @@
       source: String(data.source || summaryState.metadata?.source || 'collector').trim() || 'collector',
       routerReachable: Boolean(data.routerReachable),
       collectorStatus: String(data.collectorStatus || summaryState.metadata?.collectorStatus || 'warming_up').trim() || 'warming_up',
-      partialFailure: Boolean(data.partialFailure)
+      partialFailure: Boolean(data.partialFailure),
+      sections: data.sections || {}
     };
     if (options.updateGlobalMeta === false) {
       return metadata;
@@ -1210,7 +1211,13 @@
       : (metadata.source === 'collector-partial'
         ? 'Router sebagian'
         : (metadata.source === 'collector-stale' ? 'Snapshot lama' : metadata.source));
-    const ageText = metadata.ageMs == null ? '' : ` Umur data ${formatDurationCompact(Math.floor(metadata.ageMs / 1000))}.`;
+    const sectionAge = (key) => {
+      const timestamp = Date.parse(metadata.sections[key]?.updatedAt || '');
+      if (!Number.isFinite(timestamp)) return 'belum terbaca';
+      const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+      return seconds < 60 ? `${seconds} dtk` : formatDurationCompact(seconds);
+    };
+    const ageText = ` Sesi PPPoE: ${sectionAge('pppoeActiveRaw')}; hotspot: ${sectionAge('hotspotActiveRaw')}. Pembaruan sesi tiap 1 menit, daftar akun tiap 5 menit.`;
     const sourceText = sourceLabel ? ` Sumber: ${sourceLabel}.` : '';
     const ignoredSecrets = Number(data.pppoeSecretIgnored || summaryState.diagnostics?.pppoeSecretIgnored || 0);
     const ignoredActive = Number(data.pppoeActiveIgnored || summaryState.diagnostics?.pppoeActiveIgnored || 0);
@@ -1218,7 +1225,7 @@
       ? ` Diabaikan dari statistik PPPoE: ${ignoredSecrets} secret non-PPPoE, ${ignoredActive} sesi aktif non-PPPoE.`
       : '';
     if (metadata.collectorStatus === 'ready') {
-      setMonitoringSyncStatus('success', `Data router realtime siap dipakai.${sourceText}${ageText}${ignoredText}`, monitoringSync.lastSuccessAt);
+      setMonitoringSyncStatus('success', `Data router siap dipakai.${sourceText}${ageText}${ignoredText}`, monitoringSync.lastSuccessAt);
       return metadata;
     }
     if (metadata.collectorStatus === 'partial') {
@@ -1879,7 +1886,7 @@
 
   function refreshMonitoringAfterCacheRestore(reason = 'auto') {
     setMonitoringSyncStatus('syncing', 'Menampilkan cache sementara. Mengambil data terbaru dari router...');
-    queueMonitoringRefresh(true, reason).catch((error) => {
+    queueMonitoringRefresh(false, reason).catch((error) => {
       console.error('Background monitoring refresh failed:', error);
       setMonitoringSyncStatus('error', `Muat data terbaru gagal: ${error.message || error}`);
     });
@@ -2198,7 +2205,7 @@
     }
     setMonitoringSyncStatus('idle', 'Router diganti. Data router baru sedang dimuat sekali, lalu akan disimpan ke cache.');
     resetMonitoringView('Router diganti. Memuat data router baru...');
-    queueMonitoringRefresh(true, 'router').finally(() => syncTrafficLiveState());
+    queueMonitoringRefresh(false, 'router').finally(() => syncTrafficLiveState());
   }
 
   function downloadBackup(e) {
@@ -2359,7 +2366,7 @@
     setMonitoringSyncStatus('syncing', loadingMessage);
     const snapshotForce = Boolean(force);
     await loadMonitoringSummary(snapshotForce);
-    const loadFullSuite = !isCompactMobileMonitoring() || force || reason === 'manual';
+    const loadFullSuite = reason === 'manual';
     if (snapshotForce) {
       setMonitoringSyncStatus('syncing', 'Snapshot terbaru sudah diambil. Menyelaraskan tabel monitoring...');
     }
@@ -2421,7 +2428,7 @@
     monitoringAutoTimer = setInterval(() => {
       if (document.hidden || hasOpenModal()) return;
       if (monitoringRefreshPromise) return;
-      queueMonitoringRefresh(true, 'interval').catch((error) => {
+      queueMonitoringRefresh(false, 'interval').catch((error) => {
         console.error('Auto monitoring refresh failed:', error);
       });
     }, 60000);
@@ -2692,7 +2699,7 @@
         return;
       }
       resetMonitoringView('Memuat data router untuk pertama kali...');
-      await queueMonitoringRefresh(true, 'auto');
+      await queueMonitoringRefresh(false, 'auto');
     } catch (error) {
       console.error('Monitoring page bootstrap failed:', error);
       setMonitoringSyncStatus('error', `Inisialisasi halaman gagal: ${error.message || error}`);
@@ -2706,14 +2713,14 @@
     else {
       syncTrafficLiveState();
       if (!monitoringRefreshPromise) {
-        queueMonitoringRefresh(true, 'visible').catch((error) => console.error('Visible monitoring refresh failed:', error));
+        queueMonitoringRefresh(false, 'visible').catch((error) => console.error('Visible monitoring refresh failed:', error));
       }
     }
   });
   setTimeout(() => {
     if (monitoringSync.status !== 'idle') return;
     setMonitoringSyncStatus('syncing', 'Memulai ulang pemuatan data MikroTik...');
-    queueMonitoringRefresh(true, 'fallback').catch((error) => {
+    queueMonitoringRefresh(false, 'fallback').catch((error) => {
       console.error('Fallback monitoring load failed:', error);
       setMonitoringSyncStatus('error', `Muat data fallback gagal: ${error.message || error}`);
     });

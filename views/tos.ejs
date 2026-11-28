@@ -2,10 +2,19 @@
 <html lang="<%= lang || 'id' %>">
 
 <head>
-  <% const logoSrc = (settings && settings.company_logo_url) ? settings.company_logo_url : '/img/mss-logo.png'; %>
+  <%
+    const tosBranding = typeof branding !== 'undefined' && branding ? branding : {};
+    const tosProvider = tosBranding.provider || { enabled: false };
+    const legalCompany = tosProvider.enabled
+      ? (tosProvider.legalName || tosProvider.displayName || tosProvider.brandName)
+      : company;
+    const logoSrc = tosProvider.enabled && tosProvider.logoUrl
+      ? tosProvider.logoUrl
+      : ((settings && settings.company_logo_url) ? settings.company_logo_url : '/img/sickas-logo.png');
+  %>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title><%= t('customer.pages.tos.meta_title', 'Syarat & Ketentuan') %> | <%= company %></title>
+  <title><%= t('customer.pages.tos.meta_title', 'Syarat & Ketentuan') %> | <%= legalCompany %></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -444,11 +453,11 @@
     <section class="hero-card">
       <div class="brand-row">
         <div class="brand-mark">
-          <img src="<%= logoSrc %>" alt="Logo <%= company %>">
+          <img src="<%= logoSrc %>" alt="Logo <%= legalCompany %>">
         </div>
         <div class="brand-copy">
           <strong>Portal Pelanggan</strong>
-          <span><%= company %></span>
+          <span><%= legalCompany %></span>
         </div>
       </div>
 
@@ -499,7 +508,7 @@
 
     <section class="content-card">
       <div class="lead-copy">
-        <%- String(t('customer.pages.tos.p1', 'Selamat datang di layanan internet <strong>{company}</strong>. Dengan menggunakan layanan kami dan melakukan pembayaran melalui sistem ini, Anda setuju untuk terikat oleh syarat dan ketentuan berikut:')).replace('{company}', company) %>
+        <%- String(t('customer.pages.tos.p1', 'Selamat datang di layanan internet <strong>{company}</strong>. Dengan menggunakan layanan kami dan melakukan pembayaran melalui sistem ini, Anda setuju untuk terikat oleh syarat dan ketentuan berikut:')).replace('{company}', legalCompany) %>
       </div>
 
       <div class="section-list">
@@ -543,7 +552,7 @@
           <div class="section-index">5</div>
           <div class="section-body">
             <h2><%= t('customer.pages.tos.s5_title', 'Batasan Tanggung Jawab') %></h2>
-            <p><%= String(t('customer.pages.tos.s5_body', '{company} tidak bertanggung jawab atas kerugian yang disebabkan oleh gangguan teknis dari penyedia hulu (Upstream), kerusakan perangkat akibat kelalaian pelanggan, atau kejadian luar biasa (Force Majeure).')).replace('{company}', company) %></p>
+            <p><%= String(t('customer.pages.tos.s5_body', '{company} tidak bertanggung jawab atas kerugian yang disebabkan oleh gangguan teknis dari penyedia hulu (Upstream), kerusakan perangkat akibat kelalaian pelanggan, atau kejadian luar biasa (Force Majeure).')).replace('{company}', legalCompany) %></p>
           </div>
         </article>
       </div>
@@ -558,7 +567,7 @@
     </section>
 
     <div class="footer">
-      &copy; <%= new Date().getFullYear() %> <%= company %> • <%= t('customer.pages.tos.footer_tagline', 'Semua Hak Dilindungi') %>
+      &copy; <%= new Date().getFullYear() %> <%= legalCompany %> • <%= t('customer.pages.tos.footer_tagline', 'Semua Hak Dilindungi') %>
     </div>
   </div>
 

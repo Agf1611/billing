@@ -31,6 +31,24 @@ function hasStaticQrisEnabled(settings = {}) {
   return hasStaticQrisConfigured(settings);
 }
 
+function isStaticQrisPaymentReady(settings = {}, env = process.env) {
+  const payloadReady = Boolean(normalizeQrisPayload(settings?.qris_static_payload));
+  const notificationSecret = String(settings?.payment_notif_secret || env?.MY_WEBHOOK_SECRET || '').trim();
+  return hasStaticQrisEnabled(settings) && payloadReady && notificationSecret.length >= 8;
+}
+
+// Jam layanan memakai WIB, terlepas dari zona waktu server.
+function getStaticQrisHours(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const hour = Number(parts.find(part => part.type === 'hour').value);
+  const localDate = new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10);
+  return { open: hour >= 6 && hour < 19, closesAt: new Date(localDate + 'T19:00:00+07:00').toISOString() };
+}
+
+function assertStaticQrisOpen(now = new Date()) {
+  if (!getStaticQrisHours(now).open) throw new Error('QRIS statis Closed. Tersedia setiap hari pukul 06.00–19.00 WIB. Silakan pilih metode pembayaran lain.');
+}
+
 function resolveQrisUniqueCodeRange(settings = {}) {
   const port = Number(settings?.server_port || process.env.PORT || process.env.SERVER_PORT || 0);
   if (port === 3002) return { min: 1, max: 399 };
@@ -223,9 +241,12 @@ async function decodeQrisPayloadFromUrl(url) {
 }
 
 module.exports = {
+  getStaticQrisHours,
+  assertStaticQrisOpen,
   normalizeQrisPayload,
   hasStaticQrisConfigured,
   hasStaticQrisEnabled,
+  isStaticQrisPaymentReady,
   resolveQrisUniqueCodeRange,
   buildDynamicQrisPayload,
   buildDynamicQrisBuffer,

@@ -1,8 +1,8 @@
 ﻿{
   "id": "/pwa/admin",
-  "name": "Admin",
-  "short_name": "Admin",
-  "description": "Admin PT Media Solusi Sukses",
+  "name": "SICKAS Admin",
+  "short_name": "SICKAS Admin",
+  "description": "Panel admin SICKAS",
   "start_url": "/admin?source=pwa",
   "scope": "/admin/",
   "display": "standalone",
@@ -15,12 +15,12 @@
   "theme_color": "#073dcc",
   "icons": [
     {
-      "src": "/img/mss-logo.png",
+      "src": "/img/sickas-pwa-192.png",
       "sizes": "192x192",
       "purpose": "any maskable"
     },
     {
-      "src": "/img/mss-logo.png",
+      "src": "/img/sickas-pwa-512.png",
       "sizes": "512x512",
       "purpose": "any maskable"
     },

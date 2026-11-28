@@ -8,8 +8,10 @@ const EXEMPT_PATHS = new Set([
   '/api/webhook/v1/payment-notif',
   '/webhook/digiflazz',
   '/customer/payment/callback',
+  '/customer/payment/doku/notification',
   '/api/whatsapp/send-message',
-  '/api/whatsapp/chatsmart-webhook'
+  '/api/whatsapp/chatsmart-webhook',
+  '/api/ops/v1/uptime-webhook'
 ]);
 
 function createToken() {
@@ -94,6 +96,8 @@ function getCsrfRecoveryPath(req) {
   if (requestPath.startsWith('/tech/')) return '/tech';
   if (requestPath.startsWith('/agent/login')) return '/agent/login';
   if (requestPath.startsWith('/agent/')) return '/agent';
+  if (requestPath.startsWith('/sales/login')) return '/sales/login';
+  if (requestPath.startsWith('/sales/')) return '/sales';
   if (requestPath.startsWith('/collector/login')) return '/collector/login';
   if (requestPath.startsWith('/collector/')) return '/collector';
   return '/';

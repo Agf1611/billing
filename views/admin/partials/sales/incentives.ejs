@@ -1,0 +1,126 @@
+<div class="si-page">
+    <% if (msg) { %><div class="alert alert-<%= msg.type==='success'?'s':'d' %>"><%= msg.text %></div><% } %>
+    <% const hasFilters = Boolean(String(filters.search || '').trim() || Number(filters.sales_id || 0) || String(filters.status || '').trim()); %>
+    <% const monthNames = ['','Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des']; %>
+    <% const formatDateTime = (value) => { if (!value) return '-'; const parsed = new Date(String(value).replace(' ', 'T') + (String(value).includes('T') ? '' : 'Z')); return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString('id-ID', { dateStyle:'medium', timeStyle:'short', timeZone:'Asia/Jakarta' }); }; %>
+    <% const queryParts = ['tab=incentives','range=' + encodeURIComponent(range)]; if (filters.search) queryParts.push('search=' + encodeURIComponent(filters.search)); if (filters.sales_id) queryParts.push('sales_id=' + encodeURIComponent(filters.sales_id)); if (filters.status) queryParts.push('status=' + encodeURIComponent(filters.status)); const returnBase = '/admin/sales?' + queryParts.join('&'); %>
+    <section class="si-intro"><div><small>PENGHASILAN TIM</small><h1>Monitoring insentif</h1><p>Pantau komisi pembayaran pertama maupun bulanan dan catat pembayarannya.</p></div><a class="btn btn-g" href="/admin/sales?tab=team&range=<%= range %>"><i class="bi bi-people"></i> <span>Lihat tim Sales</span></a></section>
+    <% const visibleSummary = incentives.reduce((totals,item) => { if (item.status==='earned') { totals.unpaid_count++; totals.unpaid_amount += Number(item.amount || 0); } if (item.status==='paid') { totals.paid_count++; totals.paid_amount += Number(item.amount || 0); } return totals; }, {unpaid_count:0,unpaid_amount:0,paid_count:0,paid_amount:0}); %>
+    <section class="si-summary" aria-label="Ringkasan insentif sesuai filter">
+      <article class="si-summary-item"><span class="si-summary-icon"><i class="bi bi-hourglass-split"></i></span><div><div class="si-summary-label"><span>Siap dibayar</span><span class="si-count"><%= Number(visibleSummary.unpaid_count || 0) %> insentif</span></div><strong>Rp <%= Number(visibleSummary.unpaid_amount || 0).toLocaleString('id-ID') %></strong></div></article>
+      <article class="si-summary-item is-paid"><span class="si-summary-icon"><i class="bi bi-check2-circle"></i></span><div><div class="si-summary-label"><span>Sudah dibayar</span><span class="si-count"><%= Number(visibleSummary.paid_count || 0) %> insentif</span></div><strong>Rp <%= Number(visibleSummary.paid_amount || 0).toLocaleString('id-ID') %></strong></div></article>
+    </section>
+    <form class="si-filter" method="get" action="/admin/sales"><input type="hidden" name="tab" value="incentives"><input type="hidden" name="range" value="<%= range %>">
+      <div class="si-filter-field"><label for="filterSearch">Pencarian</label><input id="filterSearch" name="search" value="<%= filters.search || '' %>" placeholder="Nama pelanggan, ID, atau sales"></div>
+      <div class="si-filter-field"><label for="filterSales">Sales</label><select id="filterSales" name="sales_id"><option value="">Semua sales</option><% salesPeople.forEach((sales) => { %><option value="<%= sales.id %>" <%= Number(filters.sales_id)===Number(sales.id)?'selected':'' %>><%= sales.name %><%= sales.is_active ? '' : ' (Nonaktif)' %></option><% }) %></select></div>
+      <div class="si-filter-field"><label for="filterStatus">Status</label><select id="filterStatus" name="status"><option value="">Semua status</option><option value="waiting_first_payment" <%= filters.status==='waiting_first_payment'?'selected':'' %>>Menunggu pembayaran pertama</option><option value="earned" <%= filters.status==='earned'?'selected':'' %>>Siap dibayar</option><option value="paid" <%= filters.status==='paid'?'selected':'' %>>Sudah dibayar</option><option value="void" <%= filters.status==='void'?'selected':'' %>>Dibatalkan</option></select></div>
+      <button class="btn btn-p" type="submit"><i class="bi bi-funnel"></i> Terapkan</button>
+      <% if (hasFilters) { %><a class="btn btn-g" href="/admin/sales?tab=incentives&range=<%= range %>"><i class="bi bi-arrow-counterclockwise"></i> Reset</a><% } else { %><span></span><% } %>
+    </form>
+    <section class="si-panel">
+      <header class="si-panel-head"><h2>Daftar Hak Insentif</h2><span><%= incentives.length %> data ditampilkan</span></header>
+
+      <% const readyCount = incentives.filter(item => item.status === 'earned').length; if (readyCount) { %>
+      <div class="si-bulk-bar">
+        <label class="si-select-all"><input type="checkbox" data-select-all> Pilih semua siap dibayar (<%= readyCount %>)</label>
+        <div class="si-bulk-total" role="status" aria-live="polite" data-selection-summary>Belum ada komisi dipilih</div>
+        <button class="btn btn-p" type="button" data-pay-bulk data-return-to="<%= returnBase %>" disabled><i class="bi bi-wallet2"></i> Bayar sekaligus</button>
+        <small>Mengikuti filter daftar. Pilih sales untuk membayar satu orang saja. Maksimal 500 komisi sekali simpan.</small>
+      </div>
+      <% } %>
+      <% if (!incentives.length) { %><div class="si-empty"><i class="bi bi-<%= hasFilters ? 'search' : 'wallet2' %>"></i><strong><%= hasFilters ? 'Tidak ada hasil sesuai filter' : 'Belum ada hak insentif' %></strong><p><%= hasFilters ? 'Ubah kata kunci atau reset filter untuk melihat data lainnya.' : 'Insentif muncul setelah pembayaran pelanggan memenuhi ketentuan komisi.' %></p><% if (hasFilters) { %><a class="btn btn-g" href="/admin/sales?tab=incentives&range=<%= range %>">Reset Filter</a><% } %></div><% } else { %>
+      <div class="si-table-head"><span>Pelanggan</span><span>Sales & Paket</span><span>Periode & Status</span><span>Nominal</span><span>Aksi</span></div>
+      <div class="si-list">
+        <% incentives.forEach((item) => { const statusLabel = item.status === 'earned' ? 'Siap Dibayar' : item.status === 'paid' ? 'Sudah Dibayar' : item.status === 'void' ? 'Dibatalkan' : 'Menunggu Pembayaran Pertama'; const statusClass = item.status === 'earned' ? 'earned' : item.status === 'paid' ? 'paid' : item.status === 'void' ? 'void' : 'waiting'; const period = item.period_month && item.period_year ? `${monthNames[Number(item.period_month)] || item.period_month} ${item.period_year}` : 'Belum ada pembayaran'; const anchorReturn = returnBase + '#incentive-' + item.id; %>
+          <article class="si-row" id="incentive-<%= item.id %>">
+            <div class="si-cell si-customer <%= item.status === 'earned' ? 'si-can-pick' : '' %>"><% if (item.status === 'earned') { %><label class="si-pick"><input type="checkbox" data-incentive-pick value="<%= item.id %>" data-amount="<%= Number(item.amount || 0) %>" data-sales-id="<%= item.sales_id %>" data-sales="<%= item.sales_name_snapshot || '-' %>" aria-label="Pilih komisi <%= item.customer_name %>"></label><% } %><strong><%= item.customer_name %></strong><div class="si-sub"><span><i class="bi bi-person-badge"></i><%= item.customer_code || 'Tanpa ID' %></span></div></div>
+            <div class="si-cell"><span class="si-mobile-label">Sales & Paket</span><strong><%= item.sales_name_snapshot || '-' %></strong><div class="si-sub"><span><i class="bi bi-wifi"></i><%= item.package_name || 'Paket tidak tersedia' %></span></div></div>
+            <div class="si-cell si-period"><div><span class="si-mobile-label">Periode</span><strong><%= period %></strong></div><span class="si-status <%= statusClass %>"><i class="bi bi-circle-fill"></i><%= statusLabel %></span></div>
+            <div class="si-cell"><span class="si-mobile-label">Nominal</span><strong class="si-money">Rp <%= Number(item.amount || 0).toLocaleString('id-ID') %></strong><% if (item.status === 'paid') { %><div class="si-sub"><span><%= item.payment_method === 'transfer' ? 'Transfer' : 'Cash' %></span><span><%= formatDateTime(item.paid_at) %></span><% if (item.payment_reference) { %><span>Ref: <%= item.payment_reference %></span><% } %><% if (item.payment_proof_url) { %><a class="si-proof" href="<%= item.payment_proof_url %>" target="_blank" rel="noopener"><i class="bi bi-paperclip"></i> Bukti</a><% } %></div><% } %></div>
+            <div class="si-cell si-action">
+              <% if (item.status === 'earned') { %><button class="btn btn-p btn-sm" type="button" data-pay data-id="<%= item.id %>" data-customer="<%= item.customer_name %>" data-sales="<%= item.sales_name_snapshot || '-' %>" data-amount="<%= Number(item.amount || 0) %>" data-return-to="<%= anchorReturn %>"><i class="bi bi-wallet2"></i> Bayar</button>
+              <% } else if (item.status === 'paid') { %><button class="btn btn-d btn-sm" type="button" data-void data-id="<%= item.id %>" data-customer="<%= item.customer_name %>" data-amount="<%= Number(item.amount || 0) %>" data-return-to="<%= anchorReturn %>"><i class="bi bi-arrow-counterclockwise"></i> Batalkan</button>
+              <% } else { %><span class="si-sub"><%= item.status === 'void' ? 'Tidak ada tindakan' : 'Menunggu invoice lunas' %></span><% } %>
+            </div>
+          </article>
+        <% }) %>
+      </div><% } %>
+    </section>
+  </div><div class="si-modal" id="payModal" role="dialog" aria-modal="true" aria-labelledby="payModalTitle" aria-hidden="true"><button class="si-backdrop" type="button" data-close-modal aria-label="Tutup dialog"></button><section class="si-dialog"><header class="si-dialog-head"><div><h2 id="payModalTitle">Bayar Insentif</h2><p>Pastikan pembayaran sudah diserahkan atau ditransfer ke sales, lalu catat di sini.</p></div><button class="si-close" type="button" data-close-modal aria-label="Tutup"><i class="bi bi-x-lg"></i></button></header><div class="si-context"><div><strong data-pay-customer>-</strong><span data-pay-sales>-</span></div><strong class="si-context-amount" data-pay-amount>Rp 0</strong></div><form class="si-form" method="post" enctype="multipart/form-data" data-submit-lock><div class="si-form-body"><input type="hidden" name="return_to"><input type="hidden" name="selection"><div class="si-pay-breakdown si-field is-full" data-pay-breakdown hidden></div><div class="si-field"><label for="paidAt">Tanggal Pembayaran</label><input id="paidAt" type="date" name="paid_at" required></div><div class="si-field"><label for="paymentMethod">Metode</label><select id="paymentMethod" name="payment_method"><option value="cash">Cash</option><option value="transfer">Transfer</option></select></div><div class="si-field is-full"><label for="paymentReference">Referensi</label><input id="paymentReference" name="payment_reference" maxlength="120" placeholder="Nomor transfer atau referensi (opsional)"></div><div class="si-field is-full"><label for="paymentNote">Catatan</label><textarea id="paymentNote" name="payment_note" maxlength="500" placeholder="Catatan internal pembayaran (opsional)"></textarea></div><div class="si-field is-full"><label for="paymentProof">Bukti Pembayaran</label><input id="paymentProof" type="file" name="payment_proof" accept="image/jpeg,image/png,image/webp"><small>Opsional. Gunakan JPG, PNG, atau WebP.</small></div></div><footer class="si-form-actions"><button class="btn btn-g" type="button" data-close-modal>Batal</button><button class="btn btn-p" type="submit" data-submit-label="Simpan Pembayaran" data-submit-icon="check2"><i class="bi bi-check2"></i> Simpan Pembayaran</button></footer></form></section></div>
+
+<div class="si-modal" id="voidModal" role="dialog" aria-modal="true" aria-labelledby="voidModalTitle" aria-hidden="true"><button class="si-backdrop" type="button" data-close-modal aria-label="Tutup dialog"></button><section class="si-dialog is-small"><header class="si-dialog-head"><div><h2 id="voidModalTitle">Batalkan Pembayaran</h2><p>Tindakan ini membuat jurnal pembatalan.</p></div><button class="si-close" type="button" data-close-modal aria-label="Tutup"><i class="bi bi-x-lg"></i></button></header><div class="si-danger-note">Pembayaran untuk <strong data-void-customer>-</strong> sebesar <strong data-void-amount>Rp 0</strong> akan dibatalkan. Hak insentif kembali menjadi siap dibayar.</div><form class="si-form" method="post" data-submit-lock><div class="si-form-body"><input type="hidden" name="return_to"><div class="si-field is-full"><label for="voidReason">Alasan Pembatalan</label><textarea id="voidReason" name="reason" required minlength="5" maxlength="500" placeholder="Jelaskan alasan koreksi pembayaran"></textarea><small>Wajib diisi agar riwayat koreksi dapat diaudit.</small></div></div><footer class="si-form-actions"><button class="btn btn-g" type="button" data-close-modal>Batal</button><button class="btn btn-d" type="submit" data-submit-label="Batalkan Pembayaran" data-submit-icon="arrow-counterclockwise"><i class="bi bi-arrow-counterclockwise"></i> Batalkan Pembayaran</button></footer></form></section></div>
+
+<script>
+(() => {
+  let activeModal = null;
+  let returnFocus = null;
+  const rupiah = (value) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
+  const setButtonContent = (button, iconName, label = '') => { const icon = document.createElement('i'); icon.className = `bi bi-${iconName}`; button.replaceChildren(icon); if (label) button.append(document.createTextNode(` ${label}`)); };
+  const localDate = () => new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const openModal = (modal, trigger) => { activeModal = modal; returnFocus = trigger || document.activeElement; modal.classList.add('is-open'); modal.setAttribute('aria-hidden','false'); document.body.style.overflow='hidden'; window.setTimeout(() => modal.querySelector('input:not([type="hidden"]),select,textarea')?.focus(), 20); };
+  const closeModal = () => { if (!activeModal) return; activeModal.classList.remove('is-open'); activeModal.setAttribute('aria-hidden','true'); document.body.style.overflow=''; const focusTarget = returnFocus; activeModal = null; returnFocus = null; focusTarget?.focus?.(); };
+  document.querySelectorAll('[data-pay]').forEach((button) => button.addEventListener('click', () => { const modal = document.getElementById('payModal'); const form = modal.querySelector('form'); form.reset(); form.elements.selection.value = ''; modal.querySelector('#payModalTitle').textContent = 'Bayar Insentif'; modal.querySelector('[data-pay-breakdown]').hidden = true; const submit = form.querySelector('button[type="submit"]'); submit.dataset.submitLabel = 'Simpan Pembayaran'; setButtonContent(submit, 'check2', submit.dataset.submitLabel); form.action = `/admin/sales-incentives/${encodeURIComponent(button.dataset.id)}/pay`; form.elements.return_to.value = button.dataset.returnTo || '/admin/sales-incentives'; form.elements.paid_at.value = localDate(); modal.querySelector('[data-pay-customer]').textContent = button.dataset.customer || '-'; modal.querySelector('[data-pay-sales]').textContent = `Sales: ${button.dataset.sales || '-'}`; modal.querySelector('[data-pay-amount]').textContent = rupiah(button.dataset.amount); openModal(modal, button); }));
+
+  const picks = [...document.querySelectorAll('[data-incentive-pick]')];
+  const selectAll = document.querySelector('[data-select-all]');
+  const bulkButton = document.querySelector('[data-pay-bulk]');
+  const chosen = () => picks.filter(input => input.checked);
+  const updateSelection = () => {
+    const selected = chosen();
+    const total = selected.reduce((sum, input) => sum + Number(input.dataset.amount), 0);
+    if (selectAll) { selectAll.checked = selected.length === picks.length; selectAll.indeterminate = selected.length > 0 && selected.length < picks.length; }
+    if (bulkButton) bulkButton.disabled = !selected.length || selected.length > 500;
+    const summary = document.querySelector('[data-selection-summary]');
+    if (summary) summary.textContent = selected.length > 500 ? 'Maksimal 500 komisi. Persempit filter atau kurangi pilihan.' : selected.length ? selected.length + ' komisi · ' + rupiah(total) : 'Belum ada komisi dipilih';
+    picks.forEach(input => input.closest('.si-row').classList.toggle('is-selected', input.checked));
+  };
+  picks.forEach(input => input.addEventListener('change', updateSelection));
+  selectAll?.addEventListener('change', () => { picks.forEach(input => { input.checked = selectAll.checked; }); updateSelection(); });
+  bulkButton?.addEventListener('click', () => {
+    const selected = chosen();
+    if (!selected.length || selected.length > 500) return;
+    const modal = document.getElementById('payModal');
+    const form = modal.querySelector('form');
+    form.reset();
+    form.action = '/admin/sales-incentives/bulk-pay';
+    form.elements.return_to.value = bulkButton.dataset.returnTo;
+    form.elements.paid_at.value = localDate();
+    form.elements.selection.value = JSON.stringify(selected.map(input => ({id:Number(input.value), amount:Number(input.dataset.amount), sales_id:Number(input.dataset.salesId)})));
+    const groups = new Map();
+    selected.forEach(input => {
+      const key = input.dataset.salesId;
+      const group = groups.get(key) || {name:input.dataset.sales, count:0, amount:0};
+      group.count++; group.amount += Number(input.dataset.amount); groups.set(key, group);
+    });
+    modal.querySelector('#payModalTitle').textContent = 'Bayar Komisi Sekaligus';
+    modal.querySelector('[data-pay-customer]').textContent = selected.length + ' komisi dipilih';
+    modal.querySelector('[data-pay-sales]').textContent = groups.size + ' sales · periksa rincian sebelum menyimpan';
+    modal.querySelector('[data-pay-amount]').textContent = rupiah(selected.reduce((sum,input) => sum + Number(input.dataset.amount),0));
+    const breakdown = modal.querySelector('[data-pay-breakdown]');
+    breakdown.replaceChildren(); breakdown.hidden = false;
+    for (const group of groups.values()) {
+      const row = document.createElement('div'); const label = document.createElement('span'); const amount = document.createElement('strong');
+      label.textContent = group.name + ' · ' + group.count + ' komisi'; amount.textContent = rupiah(group.amount); row.append(label, amount); breakdown.append(row);
+    }
+    const submit = form.querySelector('button[type="submit"]');
+    submit.dataset.submitLabel = 'Konfirmasi & Catat Pembayaran'; setButtonContent(submit, 'check2', submit.dataset.submitLabel);
+    openModal(modal, bulkButton);
+  });
+  updateSelection();
+
+  document.querySelectorAll('[data-void]').forEach((button) => button.addEventListener('click', () => { const modal = document.getElementById('voidModal'); const form = modal.querySelector('form'); form.reset(); form.action = `/admin/sales-incentives/${encodeURIComponent(button.dataset.id)}/void`; form.elements.return_to.value = button.dataset.returnTo || '/admin/sales-incentives'; modal.querySelector('[data-void-customer]').textContent = button.dataset.customer || '-'; modal.querySelector('[data-void-amount]').textContent = rupiah(button.dataset.amount); openModal(modal, button); }));
+  document.querySelectorAll('[data-close-modal]').forEach((button) => button.addEventListener('click', closeModal));
+  document.addEventListener('keydown', (event) => {
+    if (!activeModal) return;
+    if (event.key === 'Escape') closeModal();
+    if (event.key === 'Tab') {
+      const fields = [...activeModal.querySelectorAll('button,input:not([type="hidden"]),select,textarea,a[href]')].filter(el => !el.disabled && el.getClientRects().length && !el.classList.contains('si-backdrop'));
+      const first = fields[0], last = fields[fields.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }
+  });
+  document.querySelectorAll('[data-submit-lock]').forEach((form) => form.addEventListener('submit', () => { const button = form.querySelector('button[type="submit"]'); if (!button || button.disabled) return; button.disabled = true; button.classList.add('si-loading'); setButtonContent(button, 'arrow-repeat', 'Memproses...'); }));
+  window.addEventListener('pageshow', () => document.querySelectorAll('button[disabled].si-loading').forEach((button) => { button.disabled = false; button.classList.remove('si-loading'); const label = button.dataset.submitLabel; if (label) setButtonContent(button, button.dataset.submitIcon || 'check2', label); }));
+})();
+</script>

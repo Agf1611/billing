@@ -2138,7 +2138,7 @@ body[data-theme="light"] .bn-item.bn-main span {
   }
 }
 
-/* MSS brand system: light operational dashboard with royal-blue ISP chrome. */
+/* SICKAS brand system: light operational dashboard with dependable blue chrome. */
 body[data-theme="dark"] {
   color-scheme: dark;
   --bg: #06153a;
@@ -2871,7 +2871,7 @@ body[data-theme="light"] .sidebar .sb-item.active {
   }
 }
 
-/* MSS final sidebar guard: prevents older admin shell styles from washing out menus. */
+/* Final SICKAS sidebar guard: prevents older admin shell styles from washing out menus. */
 body[data-theme="light"] .sidebar,
 body[data-theme="dark"] .sidebar,
 .sidebar {
@@ -2956,7 +2956,7 @@ body[data-theme="dark"] .sidebar .sb-item.active i {
   color: #fff200 !important;
 }
 
-/* MSS final dark-mode guard: this must stay after all light/sidebar guards. */
+/* Final SICKAS dark-mode guard: this must stay after all light/sidebar guards. */
 html[data-admin-theme="dark"] body,
 body[data-theme="dark"] {
   background: #06153a !important;
@@ -3061,7 +3061,7 @@ body[data-theme="dark"] :is(.text-muted, .muted, .hint, small) {
   color: #b7c6ea !important;
 }
 
-/* MSS co-brand lockup: MSS remains primary, partner appears as a calm secondary identity. */
+/* Legacy co-brand lockup retained only for rollback compatibility. */
 .mss-partner-lockup,
 .mss-partner-badge {
   display: inline-flex !important;

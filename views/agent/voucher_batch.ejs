@@ -11,6 +11,11 @@
     <% } %>
     <%
       const priceText = 'Rp ' + Number(batch.price || 0).toLocaleString('id-ID');
+      const voucherBranding = typeof branding !== 'undefined' && branding ? branding : {};
+      const voucherProvider = voucherBranding.provider || { enabled: false };
+      const voucherProviderName = voucherProvider.enabled
+        ? String(voucherProvider.legalName || voucherProvider.displayName || voucherProvider.brandName || '').trim()
+        : '';
       function voucherTheme(price) {
         const value = Number(price || 0);
         const palettes = [
@@ -100,7 +105,8 @@
             <% if (firstState && firstState.key === 'ready') { %>
               <button class="btn-action" type="button" data-agent-mark-sold data-voucher-id="<%= firstVoucher.id %>"
               data-company="<%= company %>"
-              data-logo="<%= typeof logoUrl !== 'undefined' && logoUrl ? logoUrl : '/img/mss-logo.png' %>"
+              data-logo="<%= typeof logoUrl !== 'undefined' && logoUrl ? logoUrl : '/img/sickas-logo.png' %>"
+              data-provider="<%= voucherProviderName %>"
               data-profile="<%= batch.profile_name || firstVoucher.profile_name || '-' %>"
               data-code="<%= firstVoucher.code || '-' %>"
               data-password="<%= firstVoucher.password || '' %>"
@@ -115,7 +121,8 @@
             <% } else if (firstState && firstState.key === 'sold') { %>
               <button class="btn-action" data-agent-voucher-image data-voucher-id="<%= firstVoucher.id %>"
               data-company="<%= company %>"
-              data-logo="<%= typeof logoUrl !== 'undefined' && logoUrl ? logoUrl : '/img/mss-logo.png' %>"
+              data-logo="<%= typeof logoUrl !== 'undefined' && logoUrl ? logoUrl : '/img/sickas-logo.png' %>"
+              data-provider="<%= voucherProviderName %>"
               data-profile="<%= batch.profile_name || firstVoucher.profile_name || '-' %>"
               data-code="<%= firstVoucher.code || '-' %>"
               data-password="<%= firstVoucher.password || '' %>"
@@ -159,7 +166,7 @@
         </div>
         <div class="btn-row" style="margin-top:12px">
           <% if (!isSingleSale) { %>
-            <a class="btn-action" href="/agent/vouchers/batches/<%= batch.id %>/print" target="_blank" data-agent-print-confirm data-ready-count="<%= readyCount %>" data-total-count="<%= vouchers.length %>"><i class="bi bi-printer"></i> Print A4 & Tandai Cetak</a>
+            <a class="btn-action" href="/agent/vouchers/batches/<%= batch.id %>/print" data-agent-print-confirm data-ready-count="<%= readyCount %>" data-total-count="<%= vouchers.length %>"><i class="bi bi-printer"></i> Print A4 & Tandai Cetak</a>
           <% } %>
           <button class="btn-mini" data-agent-copy="<%= allText %>"><i class="bi bi-clipboard"></i> Salin Semua</button>
           <a class="btn-mini" href="/agent/vouchers/batches/<%= batch.id %>/export.csv"><i class="bi bi-filetype-csv"></i> CSV</a>
@@ -210,7 +217,8 @@
                   <% if (state.key === 'ready') { %>
                     <button class="btn-action" type="button" data-agent-mark-sold data-voucher-id="<%= v.id %>"
                     data-company="<%= company %>"
-                    data-logo="<%= typeof logoUrl !== 'undefined' && logoUrl ? logoUrl : '/img/mss-logo.png' %>"
+                    data-logo="<%= typeof logoUrl !== 'undefined' && logoUrl ? logoUrl : '/img/sickas-logo.png' %>"
+                    data-provider="<%= voucherProviderName %>"
                     data-profile="<%= batch.profile_name || v.profile_name || '-' %>"
                     data-code="<%= v.code || '-' %>"
                     data-password="<%= v.password || '' %>"
@@ -225,7 +233,8 @@
                   <% } else if (state.key === 'sold') { %>
                     <button class="btn-mini" data-agent-voucher-image data-voucher-id="<%= v.id %>"
                     data-company="<%= company %>"
-                    data-logo="<%= typeof logoUrl !== 'undefined' && logoUrl ? logoUrl : '/img/mss-logo.png' %>"
+                    data-logo="<%= typeof logoUrl !== 'undefined' && logoUrl ? logoUrl : '/img/sickas-logo.png' %>"
+                    data-provider="<%= voucherProviderName %>"
                     data-profile="<%= batch.profile_name || v.profile_name || '-' %>"
                     data-code="<%= v.code || '-' %>"
                     data-password="<%= v.password || '' %>"

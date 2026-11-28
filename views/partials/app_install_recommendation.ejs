@@ -1,0 +1,22 @@
+<%
+  const installAdmin = typeof appRole !== 'undefined' && appRole === 'admin';
+  const installSettings = typeof settings !== 'undefined' && settings ? settings : {};
+  const installFallback = installAdmin
+    ? '/downloads/SICKAS-Admin-latest.apk'
+    : '/downloads/SICKAS-Pelanggan-v1.5.3.apk';
+  const installConfigured = String(installAdmin ? installFallback : (installSettings.customer_app_download_url || installFallback)).trim();
+  const installUrl = /^(\/downloads\/[^\s\\]+\.apk(?:\?[^\s]*)?|https:\/\/[^\s]+)$/i.test(installConfigured) ? installConfigured : installFallback;
+%>
+<link rel="stylesheet" href="/css/app-install-recommendation.css?v=20261113-1">
+<aside class="app-install-recommendation" data-install-role="<%= installAdmin ? 'admin' : 'customer' %>" aria-label="Rekomendasi aplikasi <%= installAdmin ? 'admin' : 'pelanggan' %>">
+  <% if (installAdmin) { %><img class="app-install-icon" src="/img/sickas-admin-app.svg?v=20261113" width="40" height="40" alt="">
+  <% } else { %><svg class="app-install-icon" width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#edf3ff"/><rect x="12" y="7" width="16" height="26" rx="4" stroke="#073dcc" stroke-width="2"/><path d="M16 11h8" stroke="#073dcc" stroke-width="2" stroke-linecap="round"/><circle cx="20" cy="28" r="1.5" fill="#c59200"/></svg><% } %>
+  <div class="app-install-copy"><strong><%= installAdmin ? 'Lebih praktis dengan aplikasi Admin' : 'Lebih mudah lewat aplikasi pelanggan' %></strong><p><%= installAdmin ? 'Kelola pelanggan dan terima notifikasi di HP.' : 'Cek tagihan, pemakaian, dan bantuan dari HP.' %></p><small>Untuk Android · Tetap bisa menggunakan browser</small></div>
+  <a href="<%= installUrl %>" download>Unduh aplikasi<span class="app-install-sr"> <%= installAdmin ? 'Admin' : 'Pelanggan' %> untuk Android</span></a>
+</aside>
+<script>
+  document.querySelectorAll('[data-install-role]').forEach(function (notice) {
+    var nativeApp = notice.dataset.installRole === 'admin' ? /SICKASAdminApp\//i : /MSSCustomerApp\//i;
+    notice.hidden = nativeApp.test(navigator.userAgent || '');
+  });
+</script>

@@ -11,10 +11,14 @@
     { value: 'ewallet', label: 'E-Wallet' },
     { value: 'other', label: 'Lainnya' }
   ];
+  const pageFinancialAccounts = Array.isArray(typeof financialAccounts !== 'undefined' && financialAccounts) ? financialAccounts : [];
+  const pagePaymentChannels = Array.isArray(typeof paymentChannels !== 'undefined' && paymentChannels) ? paymentChannels : [];
+  const pageGatewayProviders = Array.isArray(typeof gatewayProviders !== 'undefined' && gatewayProviders) ? gatewayProviders : [];
   const entryForm = formData || {};
   const entryFormAction = typeof formAction !== 'undefined' && formAction ? formAction : '/admin/bookkeeping/new';
   const entryFormMode = String(typeof formMode !== 'undefined' ? formMode : 'create');
   const isEditMode = entryFormMode === 'edit';
+  const isCashierCorrection = Boolean(typeof cashierRestrictedEdit !== 'undefined' && cashierRestrictedEdit);
   const entryAttachments = Array.isArray(typeof attachments !== 'undefined' ? attachments : []) ? attachments : [];
   const entryAttachmentLimits = (typeof attachmentLimits !== 'undefined' && attachmentLimits) ? attachmentLimits : { maxFiles: 5, maxPdfBytes: 2 * 1024 * 1024 };
   const remainingAttachmentSlots = Math.max(0, Number(entryAttachmentLimits.maxFiles || 5) - entryAttachments.length);
@@ -95,6 +99,16 @@
       flex-wrap: wrap;
       margin-top: 18px;
     }
+    .bk-kind { display:flex; gap:10px; margin-bottom:20px; }
+    .bk-kind button { flex:1; padding:14px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); font:inherit; font-weight:600; cursor:pointer; }
+    .bk-kind button[aria-pressed="true"] { border-color:var(--primary); background:var(--surface-soft); box-shadow:inset 0 0 0 1px var(--primary); }
+    .bk-extra { border-top:1px solid var(--border); margin-top:18px; padding-top:16px; }
+    .bk-extra summary { cursor:pointer; color:var(--text); font-size:13px; font-weight:600; padding:4px 0; }
+    .bk-extra[open] summary { margin-bottom:14px; }
+    .bk-help { margin:7px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
+    .bk-review { margin-top:20px; padding:14px 16px; border:1px solid var(--border); background:var(--surface-soft); border-radius:12px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+    .bk-review strong { font-size:20px; color:var(--text); white-space:nowrap; }
+    [hidden] { display:none !important; }
     .bk-attachment-box {
       display: grid;
       gap: 10px;
@@ -154,6 +168,7 @@
       box-shadow: 0 16px 36px rgba(165, 162, 211, 0.12);
     }
     @media (max-width: 768px) {
+      .bk-form-wrap { padding-bottom:90px; }
       .bk-form-head,
       .bk-form-body {
         padding: 16px;
@@ -174,8 +189,9 @@
       }
     }
   </style>
+  <link rel="stylesheet" href="/css/bookkeeping-compact.css?v=20261103-compact1">
 </head>
-<body>
+<body class="bk-compact-ui">
 <%- include('partials/sidebar', { activePage: 'bookkeeping', company }) %>
 <div class="mw">
   <div class="topbar">
@@ -203,52 +219,97 @@
       <section class="bk-form-card">
         <div class="bk-form-head">
           <div>
-            <h3><%= isEditMode ? 'Edit Pemasukan / Pengeluaran' : 'Input Pemasukan / Pengeluaran' %></h3>
-            <p>Isi nominal, kategori, posisi uang, dan keterangan transaksi.</p>
+            <h3><%= isEditMode ? 'Koreksi catatan uang' : 'Catat uang masuk atau keluar' %></h3>
+            <p>Pilih jenis transaksi, isi nominal, lalu tentukan uangnya dari atau ke mana.</p>
           </div>
           <a href="/admin/bookkeeping" class="btn btn-g btn-sm"><i class="bi bi-arrow-left"></i> Kembali</a>
         </div>
         <div class="bk-form-body">
+          <% if (pageSession.isCashier) { %>
+            <div class="bk-form-note" style="margin:0 0 16px">
+              <i class="bi bi-shield-check"></i>
+              Anda hanya mencatat transaksi; sumber uang mengikuti akun yang dipilih, bukan akun kasir. Nama Anda tetap tercatat sebagai petugas pencatat.
+              <% if (isCashierCorrection) { %> Anda dapat mengoreksi pada hari pencatatan sebelum transaksi masuk setoran.<% } %>
+            </div>
+          <% } %>
           <form method="POST" action="<%= entryFormAction %>" enctype="multipart/form-data">
             <input type="hidden" name="month" value="<%= entryForm.month || '' %>">
             <input type="hidden" name="year" value="<%= entryForm.year || '' %>">
 
+            <select name="type" id="entryType" hidden>
+              <option value="expense" <%= entryForm.type !== 'income' ? 'selected' : '' %>>Pengeluaran</option>
+              <option value="income" <%= entryForm.type === 'income' ? 'selected' : '' %>>Pemasukan</option>
+            </select>
+            <div class="bk-kind" role="group" aria-label="Jenis transaksi">
+              <button type="button" data-kind="expense" onclick="chooseEntryType('expense')" aria-pressed="<%= entryForm.type !== 'income' %>">Uang keluar</button>
+              <button type="button" data-kind="income" onclick="chooseEntryType('income')" aria-pressed="<%= entryForm.type === 'income' %>">Uang masuk</button>
+            </div>
             <div class="bk-form-grid">
               <div>
-                <label class="fl">Jenis</label>
-                <select class="fc" name="type" id="entryType" onchange="syncCategoryOptions()">
-                  <option value="expense" <%= entryForm.type === 'expense' ? 'selected' : '' %>>Pengeluaran</option>
-                  <option value="income" <%= entryForm.type === 'income' ? 'selected' : '' %>>Pemasukan</option>
-                </select>
+                <label class="fl" for="entryAmount">Berapa nominalnya?</label>
+                <input class="fc" id="entryAmount" type="number" name="amount" min="1" step="1" inputmode="numeric" required placeholder="Contoh: 150000" value="<%= entryForm.amount || '' %>">
+                <p class="bk-help">Isi angka saja, tanpa titik. Contoh: 150000 untuk Rp150.000.</p>
               </div>
               <div>
-                <label class="fl">Tanggal</label>
-                <input class="fc" type="date" name="entry_date" value="<%= entryForm.entry_date || '' %>">
-              </div>
-              <div>
-                <label class="fl">Nominal</label>
-                <input class="fc" type="number" min="0" name="amount" required placeholder="Contoh: 250000" value="<%= entryForm.amount || '' %>">
-              </div>
-              <div>
-                <label class="fl">Kategori</label>
-                <select class="fc" name="category" id="entryCategory" data-selected="<%= entryForm.category || '' %>"></select>
-              </div>
-              <div>
-                <label class="fl">Posisi Uang</label>
-                <select class="fc" name="payment_method">
-                  <% pagePaymentMethods.forEach((method) => { %>
-                    <option value="<%= method.value %>" <%= String(entryForm.payment_method || 'cash') === String(method.value) ? 'selected' : '' %>><%= method.label %></option>
+                <label class="fl" id="sourceLabel" for="entryAccount"><%= entryForm.type === 'income' ? 'Uang masuk ke mana?' : 'Dibayar dari mana?' %></label>
+                <select class="fc" id="entryAccount" name="financial_account_id" required onchange="syncFinancialAccount(this)">
+                  <option value="">Pilih sumber uang</option>
+                  <% pageFinancialAccounts.forEach((account) => { %>
+                    <option value="<%= account.id %>" data-code="<%= account.code %>" <%= String(entryForm.financial_account_id || '') === String(account.id) ? 'selected' : '' %>><%= account.name %></option>
                   <% }) %>
                 </select>
+                <p class="bk-help"><span id="accountDirectionLabel"><%= entryForm.type === 'income' ? 'Uang masuk ke akun ini.' : 'Uang dibayar dari akun ini.' %></span></p>
+              </div>
+
+              <div class="full">
+                <label class="fl" for="entryCategory">Untuk keperluan apa?</label>
+                <select class="fc" name="category" id="entryCategory" required data-selected="<%= entryForm.category || '' %>"></select>
+                <p class="bk-help" id="entryCategoryHelp" aria-live="polite"></p>
+              </div>
+              <div class="full" id="customCategoryWrap" hidden>
+                <label class="fl" for="entryCustomCategory">Nama keperluan lainnya</label>
+                <input class="fc" id="entryCustomCategory" name="custom_category" placeholder="Contoh: iuran lingkungan" value="<%= entryForm.custom_category || '' %>">
               </div>
               <div class="full">
-                <label class="fl">Kategori Lainnya</label>
-                <input class="fc" name="custom_category" placeholder="Isi jika kategori belum tersedia" value="<%= entryForm.custom_category || '' %>">
+                <label class="fl" for="entryDescription">Keterangan singkat <span class="bk-help">(opsional)</span></label>
+                <textarea class="fc" id="entryDescription" name="description" rows="2" placeholder="Contoh: bayar listrik kantor bulan Oktober"><%= entryForm.description || '' %></textarea>
               </div>
-              <div class="full">
-                <label class="fl">Keterangan</label>
-                <textarea class="fc" rows="5" name="description" placeholder="Contoh: pembayaran pelanggan, listrik kantor, gaji teknisi"><%= entryForm.description || '' %></textarea>
+            </div>
+            <details class="bk-extra" id="entryDetails">
+              <summary>Tanggal &amp; rincian pembayaran</summary>
+              <div class="bk-form-grid">
+                <div>
+                  <label class="fl" for="entryDate">Tanggal transaksi</label>
+                  <input class="fc" id="entryDate" type="date" name="entry_date" value="<%= entryForm.entry_date || '' %>" <%= isCashierCorrection ? 'readonly' : '' %>>
+                  <p class="bk-help">Otomatis hari ini untuk catatan baru. Ubah jika mencatat transaksi sebelumnya.</p>
+                </div>
+              <div>
+                <label class="fl">Kanal transaksi</label>
+                <select class="fc" id="entryPaymentChannel" aria-describedby="channelHelp" disabled>
+                  <% pagePaymentChannels.forEach((channel) => { %>
+                    <option value="<%= channel.value %>" <%= String(entryForm.payment_channel || (entryForm.payment_method === 'cash' ? 'cash' : 'bank_transfer')) === String(channel.value) ? 'selected' : '' %>><%= channel.label %></option>
+                  <% }) %>
+                </select>
+                <input type="hidden" name="payment_channel" id="entryChannelValue" value="<%= entryForm.payment_channel || 'cash' %>">
+                <p class="bk-help" id="channelHelp">Otomatis mengikuti sumber uang. Tunai → Kas Tunai; transfer dan QRIS statis/kode unik → Saldo Bank; DOKU/Tripay → Saldo Payment.</p>
+                <input type="hidden" name="payment_method" id="entryPaymentMethod" value="<%= entryForm.payment_method || 'cash' %>">
               </div>
+              <div id="entryGatewayProviderWrap" hidden>
+                <label class="fl">Provider payment gateway</label>
+                <select class="fc" name="payment_provider" id="entryGatewayProvider">
+                  <option value="">Pilih DOKU atau Tripay</option>
+                  <% pageGatewayProviders.filter((provider) => provider.value).forEach((provider) => { %>
+                    <option value="<%= provider.value %>" <%= String(entryForm.payment_provider || '') === String(provider.value) ? 'selected' : '' %>><%= provider.label %></option>
+                  <% }) %>
+                </select>
+                <div class="bk-form-note" style="margin-top:8px">DOKU dan Tripay dicatat sebagai kanal, bukan sebagai tempat uang.</div>
+              </div>
+
+              </div>
+            </details>
+            <details class="bk-extra" <%= entryAttachments.length ? 'open' : '' %>>
+              <summary>Tambahkan bukti <span class="bk-help">(opsional)</span></summary>
+              <div class="bk-form-grid">
               <div class="full">
                 <label class="fl">Bukti Transaksi</label>
                 <div class="bk-attachment-box">
@@ -264,7 +325,7 @@
                             <span><%= formatAttachmentSize(attachment.size_bytes) %> - <%= attachment.uploaded_by_name || 'Admin' %> - <%= attachment.created_at || '' %></span>
                           </div>
                           <div class="bk-attachment-actions">
-                            <a class="btn btn-g btn-sm" href="/admin/accounting-attachments/<%= attachment.id %>/download" target="_blank" rel="noopener"><i class="bi bi-eye"></i></a>
+                            <a class="btn btn-g btn-sm" href="/admin/accounting-attachments/<%= attachment.id %>/download" target="_blank" rel="noopener" <% if (!String(attachment.mime_type || '').includes('pdf')) { %>data-image-preview data-image-preview-title="<%= attachment.original_name || attachment.stored_name || 'Bukti transaksi' %>"<% } %>><i class="bi bi-eye"></i></a>
                             <% if (!pageSession.isCashier) { %>
                               <button class="btn btn-g btn-sm" type="button" onclick="archiveAttachment(<%= Number(attachment.id || 0) %>)"><i class="bi bi-archive"></i></button>
                             <% } %>
@@ -285,15 +346,17 @@
                   <% } %>
                 </div>
               </div>
-            </div>
+              </div>
+            </details>
 
+            <div class="bk-review" aria-live="polite"><span id="entryReviewLabel">Pilih sumber uang untuk melanjutkan.</span><strong id="entryReviewAmount">Rp0</strong></div>
             <div class="bk-form-note">
-              Pemasukan manual dipakai untuk kas masuk non otomatis. Jika pembayaran berasal dari Tripay atau QRIS webhook, data itu akan masuk sendiri dari sistem dan tidak perlu diinput ulang di sini.
+              Pembayaran tagihan: gunakan Tagihan → Lunaskan. Jangan catat ulang pembayaran otomatis.
             </div>
 
             <div class="bk-form-actions">
               <a href="/admin/bookkeeping" class="btn btn-g"><i class="bi bi-arrow-left"></i> Batal</a>
-              <button class="btn btn-p" type="submit"><i class="bi bi-save2"></i> <%= isEditMode ? 'Update Pembukuan' : 'Simpan Pembukuan' %></button>
+              <button class="btn btn-p" type="submit"><i class="bi bi-save2"></i> <%= isEditMode ? 'Simpan perubahan' : 'Simpan catatan' %></button>
             </div>
           </form>
         </div>
@@ -307,9 +370,12 @@
   function syncCategoryOptions() {
     const type = document.getElementById('entryType').value === 'income' ? 'income' : 'expense';
     const select = document.getElementById('entryCategory');
-    const selected = select.dataset.selected || '';
+    const selected = select.dataset.selected || (document.getElementById('entryCustomCategory').value ? (type === 'income' ? 'Pendapatan Lainnya' : 'Lainnya') : '');
     const options = Array.isArray(CATEGORY_OPTIONS[type]) ? CATEGORY_OPTIONS[type] : [];
     select.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = ''; placeholder.textContent = 'Pilih keperluan transaksi';
+    select.appendChild(placeholder);
     options.forEach((item) => {
       const option = document.createElement('option');
       option.value = String(item);
@@ -317,11 +383,79 @@
       if (String(item) === selected) option.selected = true;
       select.appendChild(option);
     });
-    if (!select.value && options.length) {
-      select.value = String(selected || options[0]);
+    select.value = options.includes(selected) ? selected : '';
+    syncCustomCategory();
+  }
+
+  function syncCustomCategory() {
+    const value = document.getElementById('entryCategory').value;
+    const custom = document.getElementById('entryCustomCategory');
+    const visible = /lain/i.test(value);
+    document.getElementById('customCategoryWrap').hidden = !visible;
+    custom.disabled = !visible;
+    const help = {
+      'Pembelian Peralatan & Material': 'Untuk pembelian modem, ONT, kabel dan material. Barang untuk dijual/dipasang dicatat sebagai stok; perangkat milik usaha yang dipakai jangka panjang dapat menjadi aset. Catatan ini mencatat arus uang keluar.',
+      'Aktivasi ISP / OTC': 'Biaya registrasi atau aktivasi ISP satu kali. Gunakan Bandwidth untuk tagihan ISP bulanan. Ikuti masa manfaat/kontrak jika biaya dibayar di muka.',
+      'Biaya Pemasangan Pelanggan': 'Untuk jasa dan operasional pemasangan pelanggan. Pembelian stok modem/kabel dicatat di Pembelian Peralatan & Material.',
+      'Pemasangan Baru': 'Penerimaan biaya pemasangan dari pelanggan. Pembelian perangkat dicatat sebagai uang keluar pada kategori peralatan.',
+      'Bandwidth': 'Tagihan langganan/upstream ISP bulanan. Biaya aktivasi satu kali gunakan Aktivasi ISP / OTC.',
+      'Perbaikan Alat': 'Biaya servis atau perbaikan perangkat yang sudah digunakan.'
+    };
+    document.getElementById('entryCategoryHelp').textContent = help[value] || 'Pilih keperluan sesuai transaksi. Gunakan Lainnya jika belum ada kategori yang cocok.';
+  }
+
+  function chooseEntryType(type) {
+    const select = document.getElementById('entryType');
+    if (select.value !== type) {
+      select.value = type;
+      document.getElementById('entryCategory').dataset.selected = '';
+      document.getElementById('entryCustomCategory').value = '';
+      syncCategoryOptions();
     }
+    document.querySelectorAll('[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === type)));
+    document.getElementById('sourceLabel').textContent = type === 'income' ? 'Uang masuk ke mana?' : 'Dibayar dari mana?';
+    document.getElementById('accountDirectionLabel').textContent = type === 'income' ? 'Uang masuk ke akun ini.' : 'Uang dibayar dari akun ini.';
+    updateEntryReview();
+  }
+
+  function updateEntryReview() {
+    const income = document.getElementById('entryType').value === 'income';
+    const account = document.getElementById('entryAccount');
+    const amount = Math.max(0, Number(document.getElementById('entryAmount').value || 0));
+    document.getElementById('entryReviewAmount').textContent = 'Rp' + amount.toLocaleString('id-ID');
+    document.getElementById('entryReviewLabel').textContent = account.value
+      ? `${income ? 'Uang masuk ke' : 'Uang keluar dari'} ${account.selectedOptions[0].textContent.trim()}`
+      : 'Pilih sumber uang untuk melanjutkan.';
+  }
+
+  function syncPaymentChannel() {
+    const channel = document.getElementById('entryPaymentChannel');
+    const providerWrap = document.getElementById('entryGatewayProviderWrap');
+    const provider = document.getElementById('entryGatewayProvider');
+    const method = document.getElementById('entryPaymentMethod');
+    document.getElementById('entryChannelValue').value = channel.value;
+    const isGateway = channel?.value === 'payment_gateway';
+    if (providerWrap) providerWrap.hidden = !isGateway;
+    if (provider) {
+      provider.required = Boolean(isGateway);
+      provider.disabled = !isGateway;
+    }
+    if (isGateway) document.getElementById('entryDetails').open = true;
+    if (method) method.value = channel?.value === 'cash' ? 'cash' : channel?.value === 'bank_transfer' ? 'transfer' : isGateway ? 'qris' : 'other';
+  }
+  function syncFinancialAccount(select) {
+    const code = select.selectedOptions[0]?.dataset.code;
+    const channel = document.getElementById('entryPaymentChannel');
+    const defaultChannels = { CASH_OFFICE: 'cash', BANK_MAIN: 'bank_transfer', PAYMENT_BALANCE: 'payment_gateway' };
+    if (channel && defaultChannels[code]) channel.value = defaultChannels[code];
+    syncPaymentChannel();
+    updateEntryReview();
   }
   syncCategoryOptions();
+  syncFinancialAccount(document.getElementById('entryAccount'));
+  updateEntryReview();
+  document.getElementById('entryCategory').addEventListener('change', syncCustomCategory);
+  document.getElementById('entryAmount').addEventListener('input', updateEntryReview);
 
   function archiveAttachment(id) {
     if (!id) return;

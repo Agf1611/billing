@@ -1,8 +1,8 @@
 ﻿{
   "id": "/pwa/agent",
-  "name": "Portal Agent",
-  "short_name": "Agent",
-  "description": "Portal Agent PT Media Solusi Sukses",
+  "name": "SICKAS Agen",
+  "short_name": "SICKAS Agen",
+  "description": "Portal agen SICKAS",
   "start_url": "/agent/login?source=pwa",
   "scope": "/agent/",
   "display": "standalone",
@@ -14,8 +14,8 @@
   "background_color": "#f5f8ff",
   "theme_color": "#073dcc",
   "icons": [
-    { "src": "/img/mss-logo.png", "sizes": "192x192", "purpose": "any maskable" },
-    { "src": "/img/mss-logo.png", "sizes": "512x512", "purpose": "any maskable" },
+    { "src": "/img/sickas-pwa-192.png", "sizes": "192x192", "purpose": "any maskable" },
+    { "src": "/img/sickas-pwa-512.png", "sizes": "512x512", "purpose": "any maskable" },
     { "src": "/img/pwa-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }

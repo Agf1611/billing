@@ -1,0 +1,2 @@
+<% const statusKey=typeof submissionState!=='undefined'&&submissionState==='draft'?'draft':status; const statusMeta={draft:['Draft','draft'],pending:['Menunggu Review','pending'],reviewed:['Siap Dipasang','ready'],rejected:['Batal','cancelled'],converted:['Terpasang','installed']}[statusKey]||['Prospek','pending']; %>
+<span class="sales-badge is-<%= statusMeta[1] %>"><i aria-hidden="true"></i><%= statusMeta[0] %></span>
